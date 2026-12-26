@@ -167,7 +167,6 @@ local function createRuntimeDestructor(deps: any): any
     local allFeatures = deps.allFeatures
     local featureConnections = deps.featureConnections
     local TaskManager = deps.TaskManager
-    local cleanupMM2Runtime = deps.cleanupMM2Runtime
     local closeConfigSave = deps.closeConfigSave
     local setMenuCursorUnlocked = deps.setMenuCursorUnlocked
     local disconnectFeatureConnection = deps.disconnectFeatureConnection
@@ -290,8 +289,10 @@ local function createRuntimeDestructor(deps: any): any
             picker.inputEnded:Disconnect()
         end
     end)
-    cleanupStep("MM2 runtime", cleanupMM2Runtime)
     for _, key: string in ipairs({
+        -- Read from `state` at destruct time: the game module loads after the
+        -- destructor is built, so passing its cleanup by value captured a no-op.
+        "cleanupMM2Runtime",
         "cleanupFrameworkRuntime",
         "cleanupTRSRuntime",
         "cleanupVDRuntime",
@@ -1353,8 +1354,6 @@ local state: any = {
     fireTouchInterest = (getfenv() :: any).firetouchinterest,
     requireModule = require,
     uiConnections = {} :: {RBXScriptConnection},
-    styledButtons = {} :: {TextButton},
-    styledTextBoxes = {} :: {TextBox},
     gameModulePaths = {} :: {[string]: {string}},
 }
 
@@ -2397,29 +2396,6 @@ state.customFontAssets = {
 
     ["Valve"] = "valveFont",
 }
-
-state.listInterfaceFonts = function(): {string}
-    local names: {string} = {"Menu default"}
-
-    for _, item: EnumItem in ipairs(Enum.Font:GetEnumItems()) do
-        if item ~= Enum.Font.Unknown then
-            table.insert(names, item.Name)
-        end
-    end
-    for name: string in pairs(state.customFontAssets) do
-        table.insert(names, name)
-    end
-    table.sort(names, function(first: string, second: string): boolean
-        if first == "Menu default" then
-            return true
-        end
-        if second == "Menu default" then
-            return false
-        end
-        return first < second
-    end)
-    return names
-end
 
 state.resolveInterfaceFont = function(name: string): Font?
     if name == "Menu default" then
@@ -3633,7 +3609,6 @@ local function makeButton(
         "PressedColor",
         isDefaultStyle and Theme.buttonPressed or Theme.surfacePressed
     )
-    table.insert(state.styledButtons, button)
 
     trackUiConnection(button.MouseEnter:Connect(function()
         if button:GetAttribute("NoHover") or button:GetAttribute("Disabled") then
@@ -3844,50 +3819,6 @@ state.applyLinesGlyph = function(
     end
 end
 
-state.restyleButtons = function(isDefault: boolean): ()
-    for _, button: TextButton in ipairs(state.styledButtons) do
-        if button.Parent then
-            local role: any = button:GetAttribute("ThemeRole")
-            if role ~= "Navigation" and role ~= "Icon" then
-                local idleColor: Color3 = isDefault
-                    and Theme.button
-                    or DEFAULT_SURFACE_COLOR
-                button:SetAttribute("IdleColor", idleColor)
-                button:SetAttribute(
-                    "HoverColor",
-                    isDefault and Theme.buttonHover or Theme.surfaceHover
-                )
-                button:SetAttribute(
-                    "PressedColor",
-                    isDefault and Theme.buttonPressed or Theme.surfacePressed
-                )
-                if button:GetAttribute("Selected") ~= true then
-                    button.BackgroundColor3 = idleColor
-                end
-                button.TextColor3 = isDefault and Theme.text or Theme.text
-                local stroke: UIStroke? =
-                    button:FindFirstChild("StyleStroke") :: UIStroke?
-                if stroke then
-                    stroke.Enabled = true
-                    stroke.Color = isDefault and Theme.outline or Theme.outline
-                    stroke.Transparency = isDefault and 0.32 or 0.48
-                end
-                if role == "KeySlot" then
-                    button.BackgroundColor3 = Theme.surface
-                    button.BackgroundTransparency = 0.54
-                    button.TextColor3 = Theme.textMuted
-                    local keyStroke: UIStroke? =
-                        button:FindFirstChild("StyleStroke") :: UIStroke?
-                    if keyStroke then
-                        keyStroke.Color = Theme.outline
-                        keyStroke.Transparency = 0.78
-                    end
-                end
-            end
-        end
-    end
-end
-
 local KEY_DISPLAY_NAMES: {[string]: string} = {
     RightShift = "RShift", LeftShift = "LShift",
     RightControl = "RCtrl", LeftControl = "LCtrl",
@@ -3989,7 +3920,6 @@ local function makeTextBox(parent: Instance, defaultText: any): TextBox
         TextXAlignment = Enum.TextXAlignment.Center,
     }), 13) :: any) :: TextBox
     addRoundedStyle(textBox, 9, 0.5)
-    table.insert(state.styledTextBoxes, textBox)
     trackUiConnection(textBox.Focused:Connect(function(): ()
         TweenService:Create(
             textBox,
@@ -4009,26 +3939,6 @@ local function makeTextBox(parent: Instance, defaultText: any): TextBox
         ):Play()
     end))
     return textBox
-end
-
-state.restyleTextBoxes = function(isDefault: boolean): ()
-    for _, textBox: TextBox in ipairs(state.styledTextBoxes) do
-        if textBox.Parent then
-            textBox.BackgroundColor3 = isDefault
-                and Theme.buttonPressed
-                or Theme.surface
-            textBox.TextColor3 = isDefault and Theme.text or Theme.text
-            textBox.PlaceholderColor3 = isDefault
-                and Theme.textMuted
-                or Theme.textMuted
-            local stroke: UIStroke? =
-                textBox:FindFirstChild("StyleStroke") :: UIStroke?
-            if stroke then
-                stroke.Color = isDefault and Theme.outline or Theme.outline
-                stroke.Transparency = isDefault and 0.3 or 0.5
-            end
-        end
-    end
 end
 
 local ToastContainer: Frame = (create("Frame", {
@@ -4276,7 +4186,7 @@ local function confirmDialog(options: any): Frame?
         ZIndex = 402,
     }) :: any) :: TextLabel
 
-    local messageLabel: TextLabel = (create("TextLabel", {
+    create("TextLabel", {
         Parent = panel,
         Name = "Message",
         LayoutOrder = 2,
@@ -4291,7 +4201,7 @@ local function confirmDialog(options: any): Frame?
         TextYAlignment = Enum.TextYAlignment.Top,
         Size = UDim2.new(1, 0, 0, 0),
         ZIndex = 402,
-    }) :: any) :: TextLabel
+    })
 
     if type(rememberLabel) == "string" and rememberLabel ~= "" then
         local row: TextButton = (create("TextButton", {
@@ -4429,12 +4339,10 @@ local CardBin: Frame = (create("Frame", {
     Visible = false,
 }) :: any) :: Frame
 
-state.universalScroll = CardBin
 state.trsScroll = CardBin
 state.vdScroll = CardBin
 state.mvsdScroll = CardBin
 state.bedFightScroll = CardBin
-state.spoofScroll = CardBin
 
 print("[" .. PRODUCT.logPrefix .. ":Bootstrap] Base GUI visible; building universal features")
 
@@ -4445,22 +4353,12 @@ state.movementFeatures = movementFeatures
 local mm2Features = {}
 state.trsFeatures = {}
 
-state.spoofFeatures = {}
 state.vdFeatures = {}
 state.bedFightFeatures = {}
 state.bedWarsFeatures = {}
 state.mvsdFeatures = {}
 local allFeatures: {any} = {}
 local featureConnections = {}
-
-state.invokeModuleSearch = function(query: string): boolean
-    local search: any = state.moduleSearch
-    if type(search) ~= "table" or type(search.Execute) ~= "function" then
-        return false
-    end
-    local result: any = search.Execute(query)
-    return type(result) == "table" and result.status == "success"
-end
 
 state.onLayout(function(): ()
     for _, feature: any in ipairs(allFeatures) do
@@ -5147,12 +5045,6 @@ local function applyFeaturePresentation(feature: any, isDefault: boolean): ()
             or Theme.text
     end
 end
-state.restyleAllFeatures = function(isDefault: boolean): ()
-    for _, feature: any in ipairs(allFeatures) do
-        applyFeaturePresentation(feature, isDefault)
-    end
-end
-
 state.applyCardSkin = function(feature: any, hovered: boolean?): ()
     local row: Frame? = feature.row
     if not row then
@@ -6048,8 +5940,6 @@ end
 
 local MM2Scroll: Frame = CardBin
 
-local cleanupMM2Runtime = function() end
-
 type GameModule = {
     Name: string,
     PlaceId: number,
@@ -6204,7 +6094,6 @@ local function createGameModuleEnvironment(
         bedWarsFeatures = state.bedWarsFeatures,
         mvsdFeatures = state.mvsdFeatures,
         allFeatures = allFeatures,
-        cleanupMM2Runtime = cleanupMM2Runtime,
     }
 
     for builderName: string, builder: any in pairs(widgetBuilders or {}) do
@@ -6437,17 +6326,7 @@ local function registerPlaceModule(
                 )
             end
         end
-        if tabName == "MM2" then
-            cleanupMM2Runtime = destroyModule
-        elseif tabName == "TRS" then
-            state.cleanupTRSRuntime = destroyModule
-        elseif tabName == "VD" then
-            state.cleanupVDRuntime = destroyModule
-        elseif tabName == "BedFight" then
-            state.cleanupBedFightRuntime = destroyModule
-        elseif tabName == "X2Duels" then
-            state.cleanupX2DuelsRuntime = destroyModule
-        end
+        state["cleanup" .. tabName .. "Runtime"] = destroyModule
     end)
 end
 
@@ -7356,7 +7235,6 @@ local runtime: any = createRuntimeDestructor({
     allFeatures = allFeatures,
     featureConnections = featureConnections,
     TaskManager = TaskManager,
-    cleanupMM2Runtime = cleanupMM2Runtime,
     closeConfigSave = closeConfigSave,
     setMenuCursorUnlocked = setMenuCursorUnlocked,
     disconnectFeatureConnection = disconnectFeatureConnection,
