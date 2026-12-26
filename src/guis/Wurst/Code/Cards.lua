@@ -28,7 +28,6 @@ function Module.init(context: any): any
 
     local FEATURE_CATEGORIES: any = host.FEATURE_CATEGORIES
     local DEFAULT_FEATURE_CATEGORY: any = host.DEFAULT_FEATURE_CATEGORY
-    local normalizeFeatureCategory: any = host.normalizeFeatureCategory
 
     local universalFeatures: any = host.universalFeatures
     local movementFeatures: any = host.movementFeatures
@@ -38,7 +37,6 @@ function Module.init(context: any): any
 
     local applyFeaturePresentation: any = host.applyFeaturePresentation
     local refreshFeatureToggle: any = host.refreshFeatureToggle
-    local addFeatureTooltip: any = host.addFeatureTooltip
 
     local drawPixelIcon: any = host.drawPixelIcon
         or function(parent: Instance, _kind: string, _color: Color3?): Frame
@@ -83,9 +81,7 @@ function Module.init(context: any): any
             and configuration.categoryName
             or FEATURE_CATEGORIES[name]
             or DEFAULT_FEATURE_CATEGORY
-        local categoryName: string = type(normalizeFeatureCategory) == "function"
-            and normalizeFeatureCategory(rawCategory)
-            or tostring(rawCategory)
+        local categoryName: string = tostring(rawCategory)
 
         local feature: any = {
             name = name,
@@ -930,10 +926,6 @@ function Module.init(context: any): any
             state.clickGui.place(feature)
         end
         applyFeaturePresentation(feature, state.guiStyle == "Default")
-
-        if type(addFeatureTooltip) == "function" and description ~= "" then
-            addFeatureTooltip(feature, description)
-        end
 
         local search: any = state.moduleSearch
         if search and type(search.Register) == "function" then

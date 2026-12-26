@@ -53,11 +53,10 @@ runtime = re.search(r'local RUNTIME_BRANCH: string = "([^"]+)"', WURST)
 check(runtime is not None, "src/Wurst.lua declares RUNTIME_BRANCH")
 branch = runtime.group(1)
 
-check(branch.startswith("arena/"), f"RUNTIME_BRANCH is an arena branch (got {branch})")
-# The branch this file ships on. Arena tracks the session by this name and the
+# The branch this file ships on. The
 # loader URL is built from it, so a rename here is a loader regression, not a
-# cosmetic edit. Update it in one place only: this check and src/Wurst.lua.
-EXPECTED_BRANCH = "arena/0ce50d99-arandommenu"
+# cosmetic edit. Update it here and in loader/main.lua.
+EXPECTED_BRANCH = "cleanup/v199-tidy"
 check(branch == EXPECTED_BRANCH,
       f"RUNTIME_BRANCH is this session's branch (got {branch})")
 
@@ -70,7 +69,7 @@ def instruction_branches(text: str) -> set:
         if ("raw.githubusercontent" in line
                 or "getgenv().WURST_BRANCH" in line
                 or "/src/Wurst.lua" in line):
-            found |= set(re.findall(r"arena/[0-9a-f]{8}-arandommenu", line))
+            found |= set(re.findall(r"(?:arena|cleanup)/[\w.-]+", line))
     return found
 
 
@@ -89,7 +88,7 @@ check(safety.group(1).strip() == 'RUNTIME_RAW_BASE .. "src/Wurst.lua"',
       "RUNTIME_SAFETY_SOURCE_URL is derived from RUNTIME_BRANCH, not hardcoded")
 hardcoded = [
     line for line in WURST.splitlines()
-    if "raw.githubusercontent.com" in line and "arena/" in line
+    if "raw.githubusercontent.com" in line and branch in line
 ]
 check(hardcoded == [], f"no hardcoded branch URL survives in src/Wurst.lua: {hardcoded}")
 
@@ -102,7 +101,7 @@ check(f'getgenv().WURST_BRANCH = "{branch}"' in block
       and '.. branch' in block
       and '"/src/Wurst.lua"' in block,
       "the documented loader URL is built from that same branch")
-check(block.count("arena/") == 2,
+check(block.count(branch) == 2,
       "the loader block has exactly two branch mentions (env var and URL)")
 
 # A stale session branch in the docs is what broke the load; the runtime must

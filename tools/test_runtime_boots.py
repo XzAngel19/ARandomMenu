@@ -175,9 +175,9 @@ print('[BROKEN-DOCK] ok')
 
     # The full boot harness runs task.defer immediately. Independently exercise
     # the actual section manager with queued tasks to verify readiness ordering.
-    wurst = (Path(__file__).resolve().parents[1] / 'src/Wurst.lua').read_text(encoding='utf-8')
+    wurst = (Path(__file__).resolve().parents[1] / 'loader/sections.lua').read_text(encoding='utf-8')
     manager = 'local SectionManager = {' + wurst.split('local SectionManager = {', 1)[1].split(
-        '\nlocal function create(className, properties)', 1
+        '\nreturn SectionManager\n', 1
     )[0]
     before = r'''
 local spawned, deferred = {}, {}

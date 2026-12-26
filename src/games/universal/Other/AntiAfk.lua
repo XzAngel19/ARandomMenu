@@ -19,7 +19,6 @@ function Module.init(context: Runtime): any
     local featureConnections: any = host.featureConnections
     local disconnectFeatureConnection: any = host.disconnectFeatureConnection
     local createUniversalFeature: any = host.createUniversalFeature
-    local addFeatureTooltip: any = host.addFeatureTooltip
 
     -- Try the available executor input methods in order. A successful API
     -- call alone does not prove that Roblox reset its server idle timer.
@@ -107,9 +106,6 @@ function Module.init(context: Runtime): any
             categoryName = "World",
         }
     )
-    addFeatureTooltip(AntiAfkFeature, "Attempts input every ~150 seconds and on Idled. "
-        .. "Tries VirtualUser first, then VirtualInputManager; availability depends on the executor. "
-        .. "Disconnects immediately when disabled.")
 
     activeCleanup = function(): ()
         disconnectFeatureConnection("AntiAFK")

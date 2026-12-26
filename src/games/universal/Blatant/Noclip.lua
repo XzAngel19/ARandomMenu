@@ -20,7 +20,6 @@ function Module.init(context: Runtime): any
     local featureConnections: any = host.featureConnections
     local disconnectFeatureConnection: any = host.disconnectFeatureConnection
     local createUniversalFeature: any = host.createUniversalFeature
-    local addFeatureTooltip: any = host.addFeatureTooltip
     local originalCollision = setmetatable({}, {__mode = "k"})
 
     local function restoreCollision()
@@ -118,8 +117,6 @@ function Module.init(context: Runtime): any
         toggleNoclip,
         {noOptions = true, categoryName = "Exploits"}
     )
-    addFeatureTooltip(NoclipFeature, "Disables collisions for every local character part. "
-        .. "Original collision states are restored when turned off.")
 
     activeCleanup = function(): ()
         toggleNoclip(false)

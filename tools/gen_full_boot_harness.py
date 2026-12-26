@@ -592,8 +592,8 @@ game = {
     HttpGet = function(_self, url, _nocache)
         local path = tostring(url):gsub("?.-$", "")
         path = path:gsub("^.-ARandomMenu/", "")
-        path = path:gsub("^.-arena/[^/]+/", "")
-        path = path:gsub("^.-refs/heads/[^/]+/", "")
+        -- Branch names may contain slashes: keep everything from src/ on.
+        path = path:gsub("^refs/heads/.-/(src/)", "%1")
         local body = SOURCES[path]
         if type(body) ~= "string" then
             error("harness HttpGet: unknown source " .. tostring(path), 0)

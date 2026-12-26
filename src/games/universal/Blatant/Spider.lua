@@ -27,7 +27,6 @@ function Module.init(context: Runtime): any
     local addToggleOption: any = host.addToggleOption
     local addNumberOption: any = host.addNumberOption
     local addCycleOption: any = host.addCycleOption
-    local addFeatureTooltip: any = host.addFeatureTooltip
     local workspace: Workspace = host.workspace or workspace
 
     type SpiderSettings = {
@@ -215,10 +214,6 @@ function Module.init(context: Runtime): any
         "Seconds between bounded upward impulses. Only used by Impulse mode.", 0.05)
     if impulseRow then modeRows["Impulse interval"] = impulseRow end
     refreshModeRows()
-    addFeatureTooltip(
-        SpiderFeature,
-        "Climb only when pushing into a nearby vertical wall. No wall rotation or ceiling walking."
-    )
 
     activeCleanup = function(): ()
         toggleSpider(false)

@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-WURST = (ROOT / "src/Wurst.lua").read_text()
+WURST = (ROOT / "loader/shortcuts.lua").read_text()
 
 START = "local function bindActionShortcut("
 END = "state.bindFeatureActivationKey = function("
@@ -25,7 +25,7 @@ assert WURST.count(START) == 1 and WURST.count(END) == 1
 BIND = WURST[WURST.index(START):WURST.index(END)]
 
 START = "local function setShortcutPressed(binding: any, pressed: boolean): ()"
-END = "state.itemEspProviders = {}"
+END = "\nreturn bindActionShortcut\n"
 assert WURST.count(START) == 1 and WURST.count(END) == 1
 DISPATCH = WURST[WURST.index(START):WURST.index(END)]
 

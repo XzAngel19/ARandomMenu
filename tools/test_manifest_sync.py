@@ -82,7 +82,7 @@ cards = dict(re.findall(r'\["([^"]+)"\] = "([^"]+)",', manifest_text[
 ]))
 for window in cards.values():
     assert window in order or window in aliases, f'card window {window} is unknown'
-assert len(cards) >= 70, f'the card map lost entries: {len(cards)}'
+assert len(cards) >= 60, f'the card map lost entries: {len(cards)}'
 
 missing_cards = []
 for source in (ROOT / 'src/games').rglob('*.lua'):

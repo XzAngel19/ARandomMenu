@@ -7,6 +7,7 @@ from pathlib import Path
 from test_mm2_precision import section
 ROOT=Path(__file__).resolve().parents[1]
 SOURCE=(ROOT/'src/Wurst.lua').read_text()
+THEME=(ROOT/'loader/theme.lua').read_text()
 script=r'''
 local Color3={}
 local mt={__eq=function(a,b) return a.R==b.R and a.G==b.G and a.B==b.B end}
@@ -24,7 +25,7 @@ local function object(name)
  local properties={Parent=true,Destroying=signal()}
  return setmetatable({}, {__index=properties,__newindex=function(_,k,v) properties[k]=v;writes[name]=(writes[name] or 0)+1 end})
 end
-'''+section(SOURCE,'local ThemeEngine = {','local DEFAULT_HEADER_COLOR:')+r'''
+'''+section(THEME,'local ThemeEngine = {','return {\n    Theme = Theme,')+r'''
 local a,t=object('accent'),object('text')
 ThemeEngine.Bind(a,'BackgroundColor3','accent');ThemeEngine.Bind(a,'BackgroundColor3','accent')
 ThemeEngine.Bind(t,'TextColor3','text')

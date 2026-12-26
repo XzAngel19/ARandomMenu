@@ -20,13 +20,13 @@ for name in ('HarnessRoundStart', 'HarnessRoundEnd', 'HarnessRoleRemote'):
     source = source.replace(old, f'{name}.Parent = nil', 1)
 # Retain the production worker verbatim, but start it only when this test has
 # inserted replicated objects, as would happen after the initial boot in game.
-old = 'if PENDING_FINGERPRINT then\n    task.spawn(function(): ()\n        local attempts: number = 0'
-new = 'if PENDING_FINGERPRINT then\n    GENV.__runLateFingerprint = function(): ()\n        local attempts: number = 0'
+old = 'if Games.pending then\n    task.spawn(function(): ()\n        local attempts: number = 0'
+new = 'if Games.pending then\n    GENV.__runLateFingerprint = function(): ()\n        local attempts: number = 0'
 assert source.count(old) == 1
 source = source.replace(old, new, 1)
-old = '    end)\nend\n\nstate.boot = {'
+old = '    end)\nend\n\ninclude("sources")({'
 assert source.count(old) == 1
-source = source.replace(old, '    end\nend\n\nstate.boot = {', 1)
+source = source.replace(old, '    end\nend\n\ninclude("sources")({', 1)
 old = '''    states = { ["ClickGUI.Showdock"] = false },
     values = { ["ClickGUI.Arrows"] = {255, 255, 255}, ["Universal.Speed.Speed"] = 5000 },
     ui = {},'''

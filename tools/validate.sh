@@ -32,6 +32,9 @@ export LUAU
 # The source tree is UTF-8; on Windows Python otherwise opens it as cp1252.
 export PYTHONUTF8=1
 
+# src/Wurst.lua is built from loader/; an edit made in the wrong file shows here.
+python3 tools/build_loader.py --check
+
 stamp="$(python3 -c 'import re; from pathlib import Path; print(re.search(r"local SOURCE_STAMP: string = \"([^\"]+)\"", Path("src/Wurst.lua").read_text()).group(1))')"
 python3 tools/build_bundle.py --check --stamp "$stamp"
 

@@ -71,7 +71,6 @@ function Module.init(context: any): any
     useCatalog(state)
     local create: any = host.create
     local allFeatures: {any} = host.allFeatures
-    local normalizeFeatureCategory: any = host.normalizeFeatureCategory
 
     local function viewportSize(): Vector2
         -- Wurst stores the last valid viewport during camera swaps, so a
@@ -282,9 +281,7 @@ function Module.init(context: any): any
         end
 
         local raw: any = (row :: Frame):GetAttribute("FeatureCategory")
-        local name: string = type(normalizeFeatureCategory) == "function"
-            and normalizeFeatureCategory(raw)
-            or fallbackNormalize(raw)
+        local name: string = fallbackNormalize(raw)
         local record: CategoryWindow = categoryWindow(name)
         record.count += 1;
         (row :: Frame).Parent = record.window.body;
@@ -351,9 +348,6 @@ function Module.init(context: any): any
     local function resolvedCategory(feature: any): string
         local row: any = feature and feature.row
         local raw: any = row and row:GetAttribute("FeatureCategory")
-        if type(normalizeFeatureCategory) == "function" then
-            return normalizeFeatureCategory(raw)
-        end
         return fallbackNormalize(raw)
     end
     for _, name: string in ipairs(order()) do

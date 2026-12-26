@@ -230,7 +230,7 @@ def run_integration_contracts() -> None:
     catalog = (ROOT / "src/libraries/Manifest.lua").read_text()
     require(catalog, "{placeId = 92876937625630, module = \"X2Duels\"", "legacy X2 PlaceId registration")
     require(catalog, "{placeId = 135856908115931, module = \"X2Duels\"", "current MVS PlaceId registration")
-    require(wurst, 'X2DuelsActive = ACTIVE_GAME_MODULE == "X2Duels"', "GAME_CHECK")
+    require(wurst, 'local GAME_NAMES: {string} = {"MM2", "TRS", "VD", "BedFight", "X2Duels"}', "GAME_CHECK")
     require(catalog, '"src/games/X2Duels/Rules.lua"', "rules loader path")
     require(catalog, '"src/games/X2Duels/base.lua"', "base loader path")
     require(catalog, '"src/games/X2Duels/Other/AutoFarm.lua"', "farm loader path")
@@ -258,7 +258,7 @@ def run_integration_contracts() -> None:
     # matrix separately verifies the MVSD cards for both IDs.
     for place_id in (92876937625630, 135856908115931):
         require(wurst, f'[{place_id}] = "X2Duels"', f"initial detection for {place_id}")
-    require(wurst, 'registerPlaceModule("X2Duels", GAME_CHECK.X2Duels)',
+    require(wurst, 'registerPlaceModule(moduleName, GAME_CHECK[moduleName])',
             "X2Duels section registration")
     print("X2Duels architecture, MM2 structure, farm and decompiler contracts: PASS")
 

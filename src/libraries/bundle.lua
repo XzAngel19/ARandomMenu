@@ -1,5 +1,5 @@
 return {
-    stamp = "v199-20261108-aim-camera-fire",
+    stamp = "v199-20261226-tidy",
     files = {
         ["src/games/BedFight/Combat/AutoSwing.lua"] = [[
 local Module = {Name = "BedFight Auto Swing", Initialized = false, Connection = nil}
@@ -30230,7 +30230,6 @@ function Module.init(context: Runtime): any
     local featureConnections: any = host.featureConnections
     local disconnectFeatureConnection: any = host.disconnectFeatureConnection
     local createUniversalFeature: any = host.createUniversalFeature
-    local addFeatureTooltip: any = host.addFeatureTooltip
     local originalCollision = setmetatable({}, {__mode = "k"})
 
     local function restoreCollision()
@@ -30328,8 +30327,6 @@ function Module.init(context: Runtime): any
         toggleNoclip,
         {noOptions = true, categoryName = "Exploits"}
     )
-    addFeatureTooltip(NoclipFeature, "Disables collisions for every local character part. "
-        .. "Original collision states are restored when turned off.")
 
     activeCleanup = function(): ()
         toggleNoclip(false)
@@ -30379,7 +30376,6 @@ function Module.init(context: Runtime): any
     local addToggleOption: any = host.addToggleOption
     local addNumberOption: any = host.addNumberOption
     local addCycleOption: any = host.addCycleOption
-    local addFeatureTooltip: any = host.addFeatureTooltip
     local workspace: Workspace = host.workspace or workspace
 
     type SpiderSettings = {
@@ -30567,10 +30563,6 @@ function Module.init(context: Runtime): any
         "Seconds between bounded upward impulses. Only used by Impulse mode.", 0.05)
     if impulseRow then modeRows["Impulse interval"] = impulseRow end
     refreshModeRows()
-    addFeatureTooltip(
-        SpiderFeature,
-        "Climb only when pushing into a nearby vertical wall. No wall rotation or ceiling walking."
-    )
 
     activeCleanup = function(): ()
         toggleSpider(false)
@@ -30687,7 +30679,6 @@ function Module.init(context: Runtime): any
     local LocalPlayer: any = host.LocalPlayer
     local RunService: any = host.RunService or game:GetService("RunService")
     local createUniversalFeature: any = host.createUniversalFeature
-    local addFeatureTooltip: any = host.addFeatureTooltip
     local addInformationOption: any = host.addInformationOption
     local configData: any = host.configData
     local services: any = (context :: any).services
@@ -30888,13 +30879,6 @@ function Module.init(context: Runtime): any
             "Collisions are restored and the body parked when the card is turned off."
         )
     end
-    addFeatureTooltip(
-        walkFlingFeature,
-        "While ON, every physics frame the local character is noclipped and given a "
-            .. "huge velocity for one frame, which launches whoever you walk into. "
-            .. "Collisions are restored when it stops. It never starts on injection. "
-            .. "In MM2 it refuses to start while Anti Fling is ON."
-    )
 
     activeCleanup = function(): ()
         stopWalkFling()
@@ -32882,8 +32866,6 @@ function Module.init(context: Runtime): any
         nextScan = 0
         if not playerShield and not impactShield then destroyLinks() end
     end, "Temporarily avoid nearby extreme-speed loose objects; support platforms, seated vehicles and ordinary tools are left alone.")
-    host.addFeatureTooltip(feature,
-        "Collision Shield only changes local collision pairs. Extremely fast/streamed objects and server-owned physics can still launch you.")
 
     activeCleanup = function(): ()
         toggleAntiFling(false)
@@ -35472,7 +35454,6 @@ function Module.init(context: Runtime): any
     local featureConnections: any = host.featureConnections
     local disconnectFeatureConnection: any = host.disconnectFeatureConnection
     local createUniversalFeature: any = host.createUniversalFeature
-    local addFeatureTooltip: any = host.addFeatureTooltip
 
     -- Try the available executor input methods in order. A successful API
     -- call alone does not prove that Roblox reset its server idle timer.
@@ -35560,9 +35541,6 @@ function Module.init(context: Runtime): any
             categoryName = "World",
         }
     )
-    addFeatureTooltip(AntiAfkFeature, "Attempts input every ~150 seconds and on Idled. "
-        .. "Tries VirtualUser first, then VirtualInputManager; availability depends on the executor. "
-        .. "Disconnects immediately when disabled.")
 
     activeCleanup = function(): ()
         disconnectFeatureConnection("AntiAFK")
@@ -43105,7 +43083,6 @@ function Module.init(context: any): any
 
     local FEATURE_CATEGORIES: any = host.FEATURE_CATEGORIES
     local DEFAULT_FEATURE_CATEGORY: any = host.DEFAULT_FEATURE_CATEGORY
-    local normalizeFeatureCategory: any = host.normalizeFeatureCategory
 
     local universalFeatures: any = host.universalFeatures
     local movementFeatures: any = host.movementFeatures
@@ -43115,7 +43092,6 @@ function Module.init(context: any): any
 
     local applyFeaturePresentation: any = host.applyFeaturePresentation
     local refreshFeatureToggle: any = host.refreshFeatureToggle
-    local addFeatureTooltip: any = host.addFeatureTooltip
 
     local drawPixelIcon: any = host.drawPixelIcon
         or function(parent: Instance, _kind: string, _color: Color3?): Frame
@@ -43160,9 +43136,7 @@ function Module.init(context: any): any
             and configuration.categoryName
             or FEATURE_CATEGORIES[name]
             or DEFAULT_FEATURE_CATEGORY
-        local categoryName: string = type(normalizeFeatureCategory) == "function"
-            and normalizeFeatureCategory(rawCategory)
-            or tostring(rawCategory)
+        local categoryName: string = tostring(rawCategory)
 
         local feature: any = {
             name = name,
@@ -44008,10 +43982,6 @@ function Module.init(context: any): any
         end
         applyFeaturePresentation(feature, state.guiStyle == "Default")
 
-        if type(addFeatureTooltip) == "function" and description ~= "" then
-            addFeatureTooltip(feature, description)
-        end
-
         local search: any = state.moduleSearch
         if search and type(search.Register) == "function" then
             search.Register(feature)
@@ -44155,7 +44125,6 @@ function Module.init(context: any): any
     useCatalog(state)
     local create: any = host.create
     local allFeatures: {any} = host.allFeatures
-    local normalizeFeatureCategory: any = host.normalizeFeatureCategory
 
     local function viewportSize(): Vector2
         -- Wurst stores the last valid viewport during camera swaps, so a
@@ -44366,9 +44335,7 @@ function Module.init(context: any): any
         end
 
         local raw: any = (row :: Frame):GetAttribute("FeatureCategory")
-        local name: string = type(normalizeFeatureCategory) == "function"
-            and normalizeFeatureCategory(raw)
-            or fallbackNormalize(raw)
+        local name: string = fallbackNormalize(raw)
         local record: CategoryWindow = categoryWindow(name)
         record.count += 1;
         (row :: Frame).Parent = record.window.body;
@@ -44435,9 +44402,6 @@ function Module.init(context: any): any
     local function resolvedCategory(feature: any): string
         local row: any = feature and feature.row
         local raw: any = row and row:GetAttribute("FeatureCategory")
-        if type(normalizeFeatureCategory) == "function" then
-            return normalizeFeatureCategory(raw)
-        end
         return fallbackNormalize(raw)
     end
     for _, name: string in ipairs(order()) do
@@ -44569,7 +44533,6 @@ function Module.init(context: any): any
     local UserInputService: any = host.UserInputService
     local Players: any = host.Players
     local LocalPlayer: any = host.LocalPlayer
-    local Stats: any = host.Stats
     local TaskManager: any = host.TaskManager
     local allFeatures: any = host.allFeatures
 
@@ -47862,7 +47825,7 @@ function Module.init(context: any): any
     local cornerRadius: any = host.cornerRadius
     local trackUiConnection: any = host.trackUiConnection
 
-    local initialViewport: any = host.initialViewport or Vector2.new(1280, 720)
+    local initialViewport: any = Vector2.new(1280, 720)
 
     type MobileActionRecord = {
         id: string,
@@ -50712,34 +50675,7 @@ function Module.init(context: any): any
     state.uiSettings = uiSettingsValues
 
     -- Palette defaults come from the LIVE theme so the swatches always show
-    -- what the UI is actually drawing (the old constants drifted from the
-    -- real preset and misled the colour pickers).
-    local CLICKGUI_ENABLED: Color3 = Theme.enabled
-    -- Theme.arrows is a v26 token: older saved themes (and the default
-    -- "Wurst" preset before v26.1) never wrote it. Missing token must
-    -- never abort this page — fall back to the enabled colour.
-    local CLICKGUI_ARROWS: Color3 = Theme.arrows or Theme.enabled
-        or Color3.fromRGB(0, 204, 0)
-    local uiPaletteRows: {[string]: Frame} = {}
-    local function paintPalette(labelText: string, color: Color3): ()
-        local option: Frame? = uiPaletteRows[labelText]
-        if not option then
-            return
-        end
-        local bar: Frame? = option:FindFirstChild("ColorBar") :: Frame?
-        local hex: TextLabel? = option:FindFirstChild("HexValue") :: TextLabel?
-        if bar then
-            bar.BackgroundColor3 = color
-        end
-        if hex then
-            hex.Text = string.format(
-                "#%02X%02X%02X",
-                math.floor(color.R * 255 + 0.5),
-                math.floor(color.G * 255 + 0.5),
-                math.floor(color.B * 255 + 0.5)
-            )
-        end
-    end
+    -- what the UI is actually drawing.
     -- A single bad palette row (missing theme token, malformed saved
     -- colour) must never kill the whole Settings window — v26 regressed
     -- exactly here when Theme.arrows was nil and hexOf(nil) aborted
@@ -50803,9 +50739,6 @@ function Module.init(context: any): any
                 end,
                 row.key
             )
-            if swatch and swatch.Parent and swatch.Parent:IsA("Frame") then
-                uiPaletteRows[labelText] = swatch.Parent :: Frame
-            end
         end
     end)
     if not paletteOk then
@@ -53780,87 +53713,6 @@ function Module.init(context: any): WidgetLibrary
         return false
     end
 
-    -- Panel switching for calibration cards. Each producer
-    -- calls begin with its panel name and gets a finish closure; a "Mode"
-    -- cycle at the top of the card selects which panel's rows are visible.
-    -- Switching views never changes any recorded preference. `pinToFront`
-    -- moves the panel to the front of the selector and selects it (used by
-    -- the MM2 Calibration panel, which registers after the universal ones).
-    state.beginCardPanel = function(
-        feature: any,
-        name: string,
-        pinToFront: boolean?
-    ): () -> ()
-        local panels: any = feature.cardPanels
-        if not panels then
-            panels = {selected = name, values = {}, groups = {}}
-            feature.cardPanels = panels
-            function panels:refresh(): ()
-                for group: any, rows: any in pairs(self.groups) do
-                    for _, row: any in ipairs(rows) do
-                        row.Visible = group == self.selected
-                    end
-                end
-                feature.updateExpandedSize()
-            end
-            function panels:buildSelector(): ()
-                if self.selector then
-                    if state.closeChoiceList then
-                        state.closeChoiceList()
-                    end
-                    local oldRow: any = self.selector.Parent
-                    local index: number? = table.find(feature.optionRows, oldRow)
-                    if index then
-                        table.remove(feature.optionRows, index :: number)
-                    end
-                    oldRow:Destroy()
-                end
-                self.selector = addCycleOption(
-                    feature,
-                    "Mode",
-                    self.values,
-                    table.find(self.values, self.selected) or 1,
-                    function(value: string): ()
-                        self.selected = value
-                        self:refresh()
-                    end,
-                    "Select controls to display. Recording toggles stay "
-                        .. "independent; switching views never discards "
-                        .. "data or stops an enabled observer."
-                )
-                if self.selector then
-                    -- addCycleOption restores the persisted value on its own;
-                    -- keep the visible panel in sync with what it shows.
-                    local restored: any = (self.selector :: any).Text
-                    if type(restored) == "string"
-                        and table.find(self.values, restored) then
-                        self.selected = restored
-                    end
-                    (self.selector :: any).Parent.LayoutOrder = -1
-                end
-                self:refresh()
-            end
-        end
-        if not table.find(panels.values, name) then
-            if pinToFront then
-                table.insert(panels.values, 1, name)
-                panels.selected = name
-            else
-                table.insert(panels.values, name)
-            end
-            panels:buildSelector()
-        end
-        local first: number = #feature.optionRows + 1
-        return function(): ()
-            local rows: {any} = {}
-            for index: number = first, #feature.optionRows do
-                table.insert(rows, feature.optionRows[index])
-            end
-            panels.groups[name] = rows
-            panels:refresh()
-        end
-    end
-
     Module.Initialized = true
     return {
         addToggleOption = addToggleOption,
@@ -54150,13 +54002,6 @@ function Module.init(context: any): any
             height = math.max(root.Size.Y.Offset, tonumber(window.fullHeight) or 0)
         end
         return Vector2.new(width, height)
-    end
-
-    function manager.AbsoluteRect(window: any): (number, number, number, number)
-        local x: number, y: number, w: number, h: number = windowRect(window)
-        local origin: Vector2 = logicalToScreen(Vector2.new(x, y))
-        local extent: Vector2 = logicalToScreen(Vector2.new(w, h))
-        return origin.X, origin.Y, extent.X, extent.Y
     end
 
     manager.LogicalViewport = logicalViewport
@@ -54757,18 +54602,6 @@ function Module.init(context: any): any
         return manager.byId[id]
     end
 
-    function manager.SetMenuVisible(visible: boolean): ()
-        for _, window: any in ipairs(manager.list) do
-            if not visible and window.pinned then
-                continue
-            end
-            window.root.Visible = visible and window.wasVisible == true
-            if visible == false then
-                window.wasVisible = window.root.Visible
-            end
-        end
-    end
-
     local function intersects(
         ax: number, ay: number, aw: number, ah: number,
         bx: number, by: number, bw: number, bh: number
@@ -54950,11 +54783,7 @@ function Module.init(context: any): any
         local gui: any = state.clickGui
         if row and gui and type(gui.categories) == "table"
             and type(row.GetAttribute) == "function" then
-            local raw: any = row:GetAttribute("FeatureCategory")
-            local name: any = raw
-            if type(host.normalizeFeatureCategory) == "function" then
-                name = host.normalizeFeatureCategory(raw)
-            end
+            local name: any = row:GetAttribute("FeatureCategory")
             local record: any = name and gui.categories[name]
             if record and record.window then
                 return record.window
@@ -55115,31 +54944,6 @@ function Module.init(context: any): any
         window.root.Visible = true
         raise(window)
         return window
-    end
-
-    function manager.BringToFront(window: any): ()
-        if window then
-            raise(window)
-        end
-    end
-
-    function manager.DebugRects(): any
-        local rects: {any} = {}
-        for _, window: any in ipairs(manager.list) do
-            local x: number, y: number, w: number, h: number = windowRect(window)
-            table.insert(rects, {
-                id = window.id,
-                x = x, y = y, width = w, height = h,
-                visible = window.root.Visible == true,
-                userMoved = window.userMoved == true,
-                collapsed = window.collapsed == true,
-            })
-        end
-        return {
-            scale = layerScale(),
-            viewport = logicalViewport(),
-            windows = rects,
-        }
     end
 
     do
@@ -57233,8 +57037,6 @@ local Manifest: Manifest = {
         ["Anti AFK"] = "World",
         ["Anti Fling"] = "Utilities",
         ["Anti Void"] = "Utilities",
-        ["Anti-AFK"] = "Other",
-        ["Anti-Fling"] = "Movement",
         ["AntiAFK"] = "Other",
         ["Auto Buy"] = "Other",
         ["Auto Dribble"] = "Exploits",
@@ -57264,7 +57066,6 @@ local Manifest: Manifest = {
         ["Gun Aimbot"] = "Exploits",
         ["Improve FPS"] = "World",
         ["Invisibility"] = "Utilities",
-        ["Invisible"] = "Exploits",
         ["Jump Settings"] = "Exploits",
         ["KillAura"] = "Exploits",
         ["Killer Hit Aura"] = "Exploits",
@@ -57272,7 +57073,6 @@ local Manifest: Manifest = {
         ["Killer Proximity Visualizer"] = "Render",
         ["Knife Stab"] = "Exploits",
         ["Knife Throw"] = "Exploits",
-        ["Lag Switch"] = "Exploits",
         ["Large Shoot"] = "Exploits",
         ["Line of Sight ESP"] = "Render",
         ["Locker & Hideout Detector"] = "Render",
@@ -57281,12 +57081,10 @@ local Manifest: Manifest = {
         ["Notifications"] = "Utilities",
         ["Optimize Blind / Flash Protection"] = "Movement",
         ["Pass Assist"] = "Exploits",
-        ["Player ESP"] = "Render",
         ["Power Shot"] = "Exploits",
         ["Proximity Prompts"] = "Exploits",
         ["Quick Actions"] = "Other",
         ["Rejoin Server"] = "Other",
-        ["Remote Logger"] = "Other",
         ["Round Info"] = "Render",
         ["Scaffold"] = "Movement",
         ["Server Aura"] = "Exploits",
@@ -57294,16 +57092,11 @@ local Manifest: Manifest = {
         ["Server Scaffold"] = "Movement",
         ["Server Settings"] = "Utilities",
         ["Shoot Assist"] = "Exploits",
-        ["Silent Aim"] = "Exploits",
         ["Silent Steps / Anti-Sound"] = "Movement",
-        ["SilentAIM"] = "Exploits",
         ["Speed Settings"] = "Exploits",
         ["Spider"] = "Exploits",
         ["Teleport"] = "Utilities",
         ["Time Changer"] = "Render",
-        ["VD Field of View"] = "Render",
-        ["VD Fullbright"] = "Render",
-        ["Walk Speed"] = "World",
         ["WalkSpeed Hack"] = "Exploits",
         ["X-Ray"] = "Render",
         ["Zoom Unlocker"] = "Render",

@@ -59,7 +59,7 @@ function Module.init(context: any): any
     local cornerRadius: any = host.cornerRadius
     local trackUiConnection: any = host.trackUiConnection
 
-    local initialViewport: any = host.initialViewport or Vector2.new(1280, 720)
+    local initialViewport: any = Vector2.new(1280, 720)
 
     type MobileActionRecord = {
         id: string,

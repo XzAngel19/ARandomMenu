@@ -38,7 +38,6 @@ function Module.init(context: any): any
     local UserInputService: any = host.UserInputService
     local Players: any = host.Players
     local LocalPlayer: any = host.LocalPlayer
-    local Stats: any = host.Stats
     local TaskManager: any = host.TaskManager
     local allFeatures: any = host.allFeatures
 

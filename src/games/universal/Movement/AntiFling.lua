@@ -401,8 +401,6 @@ function Module.init(context: Runtime): any
         nextScan = 0
         if not playerShield and not impactShield then destroyLinks() end
     end, "Temporarily avoid nearby extreme-speed loose objects; support platforms, seated vehicles and ordinary tools are left alone.")
-    host.addFeatureTooltip(feature,
-        "Collision Shield only changes local collision pairs. Extremely fast/streamed objects and server-owned physics can still launch you.")
 
     activeCleanup = function(): ()
         toggleAntiFling(false)

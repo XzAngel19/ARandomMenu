@@ -255,13 +255,6 @@ function Module.init(context: any): any
         return Vector2.new(width, height)
     end
 
-    function manager.AbsoluteRect(window: any): (number, number, number, number)
-        local x: number, y: number, w: number, h: number = windowRect(window)
-        local origin: Vector2 = logicalToScreen(Vector2.new(x, y))
-        local extent: Vector2 = logicalToScreen(Vector2.new(w, h))
-        return origin.X, origin.Y, extent.X, extent.Y
-    end
-
     manager.LogicalViewport = logicalViewport
     manager.ScreenToLogical = screenToLogical
     manager.LogicalToScreen = logicalToScreen
@@ -860,18 +853,6 @@ function Module.init(context: any): any
         return manager.byId[id]
     end
 
-    function manager.SetMenuVisible(visible: boolean): ()
-        for _, window: any in ipairs(manager.list) do
-            if not visible and window.pinned then
-                continue
-            end
-            window.root.Visible = visible and window.wasVisible == true
-            if visible == false then
-                window.wasVisible = window.root.Visible
-            end
-        end
-    end
-
     local function intersects(
         ax: number, ay: number, aw: number, ah: number,
         bx: number, by: number, bw: number, bh: number
@@ -1053,11 +1034,7 @@ function Module.init(context: any): any
         local gui: any = state.clickGui
         if row and gui and type(gui.categories) == "table"
             and type(row.GetAttribute) == "function" then
-            local raw: any = row:GetAttribute("FeatureCategory")
-            local name: any = raw
-            if type(host.normalizeFeatureCategory) == "function" then
-                name = host.normalizeFeatureCategory(raw)
-            end
+            local name: any = row:GetAttribute("FeatureCategory")
             local record: any = name and gui.categories[name]
             if record and record.window then
                 return record.window
@@ -1218,31 +1195,6 @@ function Module.init(context: any): any
         window.root.Visible = true
         raise(window)
         return window
-    end
-
-    function manager.BringToFront(window: any): ()
-        if window then
-            raise(window)
-        end
-    end
-
-    function manager.DebugRects(): any
-        local rects: {any} = {}
-        for _, window: any in ipairs(manager.list) do
-            local x: number, y: number, w: number, h: number = windowRect(window)
-            table.insert(rects, {
-                id = window.id,
-                x = x, y = y, width = w, height = h,
-                visible = window.root.Visible == true,
-                userMoved = window.userMoved == true,
-                collapsed = window.collapsed == true,
-            })
-        end
-        return {
-            scale = layerScale(),
-            viewport = logicalViewport(),
-            windows = rects,
-        }
     end
 
     do

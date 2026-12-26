@@ -18,7 +18,6 @@ function Module.init(context: Runtime): any
     local LocalPlayer: any = host.LocalPlayer
     local RunService: any = host.RunService or game:GetService("RunService")
     local createUniversalFeature: any = host.createUniversalFeature
-    local addFeatureTooltip: any = host.addFeatureTooltip
     local addInformationOption: any = host.addInformationOption
     local configData: any = host.configData
     local services: any = (context :: any).services
@@ -219,13 +218,6 @@ function Module.init(context: Runtime): any
             "Collisions are restored and the body parked when the card is turned off."
         )
     end
-    addFeatureTooltip(
-        walkFlingFeature,
-        "While ON, every physics frame the local character is noclipped and given a "
-            .. "huge velocity for one frame, which launches whoever you walk into. "
-            .. "Collisions are restored when it stops. It never starts on injection. "
-            .. "In MM2 it refuses to start while Anti Fling is ON."
-    )
 
     activeCleanup = function(): ()
         stopWalkFling()

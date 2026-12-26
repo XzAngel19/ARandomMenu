@@ -1963,34 +1963,7 @@ function Module.init(context: any): any
     state.uiSettings = uiSettingsValues
 
     -- Palette defaults come from the LIVE theme so the swatches always show
-    -- what the UI is actually drawing (the old constants drifted from the
-    -- real preset and misled the colour pickers).
-    local CLICKGUI_ENABLED: Color3 = Theme.enabled
-    -- Theme.arrows is a v26 token: older saved themes (and the default
-    -- "Wurst" preset before v26.1) never wrote it. Missing token must
-    -- never abort this page — fall back to the enabled colour.
-    local CLICKGUI_ARROWS: Color3 = Theme.arrows or Theme.enabled
-        or Color3.fromRGB(0, 204, 0)
-    local uiPaletteRows: {[string]: Frame} = {}
-    local function paintPalette(labelText: string, color: Color3): ()
-        local option: Frame? = uiPaletteRows[labelText]
-        if not option then
-            return
-        end
-        local bar: Frame? = option:FindFirstChild("ColorBar") :: Frame?
-        local hex: TextLabel? = option:FindFirstChild("HexValue") :: TextLabel?
-        if bar then
-            bar.BackgroundColor3 = color
-        end
-        if hex then
-            hex.Text = string.format(
-                "#%02X%02X%02X",
-                math.floor(color.R * 255 + 0.5),
-                math.floor(color.G * 255 + 0.5),
-                math.floor(color.B * 255 + 0.5)
-            )
-        end
-    end
+    -- what the UI is actually drawing.
     -- A single bad palette row (missing theme token, malformed saved
     -- colour) must never kill the whole Settings window — v26 regressed
     -- exactly here when Theme.arrows was nil and hexOf(nil) aborted
@@ -2054,9 +2027,6 @@ function Module.init(context: any): any
                 end,
                 row.key
             )
-            if swatch and swatch.Parent and swatch.Parent:IsA("Frame") then
-                uiPaletteRows[labelText] = swatch.Parent :: Frame
-            end
         end
     end)
     if not paletteOk then
