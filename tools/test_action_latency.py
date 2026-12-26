@@ -11,6 +11,7 @@ pins both halves so nobody reintroduces a silent 0.5 s poll, and
 nobody "optimizes" away a deliberate gate either.
 """
 from pathlib import Path
+from mm2_source import core_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -34,7 +35,7 @@ assert "autoGetGunTick()" in teleport, "enable must react the same frame"
 assert "Gun pickup delay" not in teleport
 assert "autoGetGunDelay" not in teleport
 assert "task.wait" not in teleport, "manual and automatic gun pickup are immediate"
-base = read("src/games/MM2/base.lua")
+base = core_source()
 assert "autoGetGunDelay" not in base
 assert "droppedGunCache.at < 0.05" in base
 assert "droppedGunCache.at < 0.4" not in base

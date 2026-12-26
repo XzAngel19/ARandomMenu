@@ -10,9 +10,10 @@ import tempfile
 import sys
 sys.dont_write_bytecode = True
 from test_mm2_precision import PRELUDE, section
+from mm2_source import core_source
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE = (ROOT / 'src/games/MM2/base.lua').read_text()
+BASE = core_source()
 
 
 def build():

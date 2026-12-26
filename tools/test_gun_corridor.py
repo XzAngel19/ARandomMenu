@@ -11,9 +11,10 @@ import tempfile
 from pathlib import Path
 
 from test_mm2_precision import PRELUDE, section
+from mm2_source import core_source
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE = (ROOT / "src/games/MM2/base.lua").read_text()
+BASE = core_source()
 SHOOT = (ROOT / "src/games/MM2/Blatant/GunAimbot.lua").read_text()
 for token in ("avoidInnocents", "bystanderBlocks", "corridorSafePoint", "describeRayBeyond"):
     assert token not in SHOOT and token not in BASE, token

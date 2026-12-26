@@ -11,9 +11,10 @@ import os
 import subprocess
 import tempfile
 from pathlib import Path
+from mm2_source import core_source
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE = (ROOT / "src/games/MM2/base.lua").read_text()
+BASE = core_source()
 SHOOT = (ROOT / "src/games/MM2/Blatant/GunAimbot.lua").read_text()
 KNIFE = (ROOT / "src/games/MM2/Combat/KnifeThrow.lua").read_text()
 PREDICTION = (ROOT / "src/games/MM2/Prediction.lua").read_text()
@@ -968,7 +969,7 @@ def main() -> None:
     # v180: gun and knife prediction are back to the pre-v179 policy the user
     # asked for. What must survive is the measurement side, and the guarantee
     # that a blade sample never retunes a gun: the knife keeps its own bucket
-    # and base.lua keeps feeding it (that data lands in the calibration file).
+    # and the MM2 core keeps feeding it (that data lands in the calibration file).
     assert "aimRoot = aimInfo and aimInfo.rootPosition" not in KNIFE, \
         "v180 restored the previous knife throw; it must not carry the v179 aim root"
     assert "knifeLeadErrorSeconds" in BASE and "noteLeadError" in BASE, \

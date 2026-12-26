@@ -3,9 +3,10 @@
 import os, subprocess, tempfile
 from pathlib import Path
 from test_mm2_precision import PRELUDE, section
+from mm2_source import core_source
 
 ROOT = Path(__file__).resolve().parents[1]
-B = (ROOT / 'src/games/MM2/base.lua').read_text()
+B = core_source()
 S = (ROOT / 'src/games/MM2/Blatant/GunAimbot.lua').read_text()
 
 code = PRELUDE + r'''
@@ -34,7 +35,7 @@ local function getPlayerRole(p) return p.role end
 local function getRoundRole(p) return p.roundRole end
 local function getPlayerWeapon(p) return p.knife end
 local function hasMurdererCollisionGroup(m) return m.murdererGroup end
-local roundLifecycleActive=true
+local round={active=true}
 local tagged={}
 local CollectionService={GetTagged=function() return tagged end}
 local RaycastParams={new=function() return {} end}
@@ -70,7 +71,7 @@ local workspace={Raycast=function(_,origin,delta,params)
  end
  return hit and {Instance=hit,Position=origin+delta*(nearest or 0)} or nil
 end}
-''' + section(B, 'local function isWeaponPathClear(', 'local function getWeaponFromContainer(') + section(B, 'local function validateGunShot(', 'local function disconnectGunFiredObserver') + r'''
+''' + section(B, 'local function isWeaponPathClear(', 'local function getWeaponFromContainer(') + section(B, 'local function validateGunShot(', '\nregisterMM2Roles()') + r'''
 local mm2SettingsWallsDefault=true
 local muzzle=Vector3.zero
 local function check(walls,origin,finish)
@@ -120,7 +121,7 @@ target.knife={};assert(check());target.role='Murderer'
 target.protected=true;assert(not check());target.protected=nil
 target.alive=false;assert(not check());target.alive=true
 target.Character=model(Vector3.new(20,0,0));assert(not check());target.Character=victim
-roundLifecycleActive=false;assert(not check());roundLifecycleActive=true
+round.active=false;assert(not check());round.active=true
 LocalPlayer.Character={};assert(not check());LocalPlayer.Character=own
 own.humanoid.Health=0;assert(not check());own.humanoid.Health=100
 assert(not check(true,muzzle,Vector3.new(0/0,0,0)))

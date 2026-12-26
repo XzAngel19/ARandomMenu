@@ -14,9 +14,10 @@ import subprocess
 import tempfile
 from pathlib import Path
 from test_mm2_precision import PRELUDE, section
+from mm2_source import core_source
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE = (ROOT / 'src/games/MM2/base.lua').read_text()
+BASE = core_source()
 PREDICTION = (ROOT / 'src/games/MM2/Prediction.lua').read_text()
 
 code = PRELUDE + '\n' + section(BASE, 'local predictionMath = {}', 'local lastLatencyReadAt') + r'''

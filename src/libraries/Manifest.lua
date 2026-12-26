@@ -171,6 +171,15 @@ local Manifest: Manifest = {
 
     gameModules = {
         MM2 = {
+            -- Order matters: Core/ first, then base.lua, then the cards.
+            "src/games/MM2/Core/WeaponInfo.lua",
+            "src/games/MM2/Core/Roles.lua",
+            "src/games/MM2/Core/MapFinder.lua",
+            "src/games/MM2/Core/Markers.lua",
+            "src/games/MM2/Core/RoundState.lua",
+            "src/games/MM2/Core/AimMath.lua",
+            "src/games/MM2/Core/Calibration.lua",
+            "src/games/MM2/Core/ShotFeedback.lua",
             "src/games/MM2/base.lua",
             "src/games/MM2/Prediction.lua",
             "src/games/MM2/Blatant/GunAimbot.lua",

@@ -3,8 +3,9 @@
 import argparse,json,os,subprocess,tempfile,hashlib
 from pathlib import Path
 from test_mm2_precision import PRELUDE, section
+from mm2_source import core_source
 ROOT=Path(__file__).resolve().parents[1]
-BASE=(ROOT/'src/games/MM2/base.lua').read_text(); SHOOT=(ROOT/'src/games/MM2/Blatant/GunAimbot.lua').read_text()
+BASE=core_source(); SHOOT=(ROOT/'src/games/MM2/Blatant/GunAimbot.lua').read_text()
 def lua(v):
  if isinstance(v,dict):return '{'+','.join('['+json.dumps(str(k))+']='+lua(x) for k,x in v.items())+'}'
  if isinstance(v,list):return '{'+','.join(lua(x) for x in v)+'}'

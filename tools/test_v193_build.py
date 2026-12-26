@@ -23,6 +23,7 @@ edit could silently undo:
 """
 
 from pathlib import Path
+from mm2_source import core_source
 
 ROOT = Path(__file__).resolve().parents[1]
 WURST = (ROOT / "src/Wurst.lua").read_text(encoding="utf-8")
@@ -31,7 +32,7 @@ CLICKGUI = (ROOT / "src/guis/Wurst/Code/ClickGui.lua").read_text(encoding="utf-8
 SERVER = (ROOT / "src/games/universal/Other/ServerTools.lua").read_text(encoding="utf-8")
 DISGUISE = (ROOT / "src/games/universal/Other/Disguise.lua").read_text(encoding="utf-8")
 FLING = (ROOT / "src/games/MM2/Other/Fling.lua").read_text(encoding="utf-8")
-BASE = (ROOT / "src/games/MM2/base.lua").read_text(encoding="utf-8")
+BASE = core_source()
 
 
 def check(condition: bool, message: str) -> None:

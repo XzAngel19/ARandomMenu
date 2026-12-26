@@ -14,6 +14,7 @@ import os
 import subprocess
 import tempfile
 from pathlib import Path
+from mm2_source import core_source
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / 'src/games/MM2/Render/CoinESP.lua').read_text()
@@ -31,7 +32,7 @@ assert "state.mm2CoinPickups" in SOURCE, "AutoFarm shares this pickup list"
 # nothing" while detection ran fine. The opacity is capped and the
 # core default is the 0.35 the last visible build used.
 assert "markerTransparency" in SOURCE and "0, 0.6" in SOURCE
-BASE = (ROOT / 'src/games/MM2/base.lua').read_text()
+BASE = core_source()
 assert "coinTransparency = 0.35," in BASE
 # Performance contract (live report: the ESP still lagged): the Auto
 # Farm pickup list is cached instead of rescanning per poll, the

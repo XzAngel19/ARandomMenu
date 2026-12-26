@@ -8,9 +8,10 @@ import os
 import subprocess
 import tempfile
 from pathlib import Path
+from mm2_source import core_source
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE = (ROOT / "src/games/MM2/base.lua").read_text()
+BASE = core_source()
 AUTO_WIN = (ROOT / "src/games/MM2/Other/AutoWin.lua").read_text()
 
 

@@ -14,6 +14,7 @@ run its own code.
 
 import re
 from pathlib import Path
+from mm2_source import core_source
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -47,10 +48,10 @@ for path, text in sources.items():
             offenders.append(f"{path.relative_to(ROOT)}:{number}: {line.strip()}")
 assert not offenders, "Plugin-capability Stats reads are back:\n" + "\n".join(offenders)
 
-base = (SRC / "games/MM2/base.lua").read_text(encoding="utf-8")
+base = core_source()
 assert "GetNetworkPing" in base, "the latency source must be Player:GetNetworkPing"
 assert 'FindFirstChild("Data Ping")' not in base, "base.lua must not resolve Data Ping"
-assert "getLatencyReadings = readLatencyReadings" in base, "the predictor keeps its API"
+assert "getLatencyReadings = aimMath.readLatencyReadings" in base, "the predictor keeps its API"
 
 overlay = (SRC / "guis/Wurst/Code/FloatingWindows.lua").read_text(encoding="utf-8")
 assert "Data Ping" not in overlay, "the overlay must not read Data Ping"

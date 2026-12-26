@@ -32,12 +32,13 @@ import tempfile
 from pathlib import Path
 
 from test_mm2_precision import PRELUDE, section
+from mm2_source import core_source
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE = (ROOT / "src/games/MM2/base.lua").read_text()
+BASE = core_source()
 KNIFE = (ROOT / "src/games/MM2/Combat/KnifeThrow.lua").read_text()
 
-ALIVE = section(BASE, "local function isPlayerAlive", "local function playerFromRoundKey")
+ALIVE = section(BASE, "local function isPlayerAlive", "\nreturn {")
 WALLCHECK = section(BASE, "local function isWeaponPathClear", "local function describeRayHit")
 LANES = section(KNIFE, "    -- Check if player is valid target", "    -- Toggle function")
 
