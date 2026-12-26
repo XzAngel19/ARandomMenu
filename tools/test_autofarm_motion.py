@@ -26,6 +26,7 @@ import os
 import subprocess
 import tempfile
 from pathlib import Path
+from mm2_source import core_source
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "src/games/MM2/Other/AutoFarm.lua").read_text()
@@ -464,7 +465,14 @@ local function near(a, b, epsilon)
 end
 '''
 
-SCRIPT = PRELUDE + "\nlocal Module = (function()\n" + SOURCE + "\nend)()\n" + r'''
+# The two real lookups that AutoFarm takes from Core/MapFinder.lua.
+MAP_PARTS = "local function findLobbyReferencePart" + core_source().split(
+    "local function findLobbyReferencePart", 1)[1].split("\nreturn {", 1)[0] + """
+state.mm2Core.findLobbyReferencePart = findLobbyReferencePart
+state.mm2Core.mapReferencePart = mapReferencePart
+"""
+
+SCRIPT = PRELUDE + "\n" + MAP_PARTS + "\nlocal Module = (function()\n" + SOURCE + "\nend)()\n" + r'''
 Module.init(nil)
 assert(feature.onToggle, "AutoFarm must build its card")
 -- Prior movement/transition suites do not exercise the optional safe platform.

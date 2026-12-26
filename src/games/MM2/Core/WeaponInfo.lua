@@ -217,11 +217,60 @@ local function isPlayerAlive(player: Player): boolean
     return true
 end
 
+-- Calls `onTool` the moment a tool with one of these names reaches the player's
+-- own character or Backpack, also after a respawn. Returns the function that
+-- stops it. Shared by AutoShoot and AutoWin.
+local function watchOwnTools(names: {string}, onTool: () -> ()): () -> ()
+    local connections: {RBXScriptConnection} = {}
+    local function watchContainer(container: Instance?): ()
+        if not container
+            or (type((container :: any).ChildAdded) ~= "table"
+                and typeof((container :: any).ChildAdded) ~= "RBXScriptSignal") then
+            return
+        end
+        pcall(function(): ()
+            table.insert(connections, (container :: any).ChildAdded:Connect(function(child: Instance): ()
+                if child and table.find(names, child.Name) then
+                    onTool()
+                end
+            end))
+        end)
+    end
+    if LocalPlayer then
+        watchContainer(LocalPlayer.Character)
+        watchContainer(LocalPlayer:FindFirstChildOfClass("Backpack"))
+        pcall(function(): ()
+            if LocalPlayer.CharacterAdded then
+                table.insert(connections, LocalPlayer.CharacterAdded:Connect(function(newChar: Model): ()
+                    watchContainer(newChar)
+                    watchContainer(LocalPlayer:FindFirstChildOfClass("Backpack"))
+                end))
+            end
+            if LocalPlayer.ChildAdded then
+                table.insert(connections, LocalPlayer.ChildAdded:Connect(function(child: Instance): ()
+                    if child and child:IsA("Backpack") then
+                        watchContainer(child)
+                    end
+                end))
+            end
+        end)
+    end
+    return function(): ()
+        for _, connection: RBXScriptConnection in ipairs(connections) do
+            pcall(function(): ()
+                connection:Disconnect()
+            end)
+        end
+        table.clear(connections)
+    end
+end
+
 return {
     isWeaponPathClear = isWeaponPathClear,
     describeRayHit = describeRayHit,
     getPlayerWeapon = getPlayerWeapon,
     isPlayerAlive = isPlayerAlive,
+    watchOwnTools = watchOwnTools,
 }
 end
 

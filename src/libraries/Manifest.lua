@@ -170,8 +170,8 @@ local Manifest: Manifest = {
     },
 
     gameModules = {
+        -- Loaded in this order: Core/ first, then base.lua, then the cards.
         MM2 = {
-            -- Order matters: Core/ first, then base.lua, then the cards.
             "src/games/MM2/Core/WeaponInfo.lua",
             "src/games/MM2/Core/Roles.lua",
             "src/games/MM2/Core/MapFinder.lua",

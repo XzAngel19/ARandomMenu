@@ -1077,7 +1077,6 @@ function Module.init(runtime: any): any
 
     local function toggleShootMurderer(enabled: boolean): ()
         shootFeatureActive = enabled
-        state.mm2SilentAimEnabled = enabled
         if state.mm2KnifeThrowRefresh then state.mm2KnifeThrowRefresh() end
         autoShootActive = shootFeatureActive and autoShootWanted
         if enabled and not state.isMobile then
@@ -2027,6 +2026,7 @@ function Module.init(runtime: any): any
     local isProtectedTarget: any = core.isProtectedTarget
     local isWeaponPathClear: any = core.isWeaponPathClear
     local getGunOriginCFrame: any = core.getGunOriginCFrame
+    local watchOwnTools: any = core.watchOwnTools
 
     local settings = {
         mode = "Bullet",
@@ -2037,18 +2037,9 @@ function Module.init(runtime: any): any
 
     local autoShootActive: boolean = false
     local AutoShootFeature: any = nil
-    local toolConnections: {RBXScriptConnection} = {}
+    local stopWatchingTools: () -> () = function(): () end
     local lastShotSentAt: number = 0
     local AUTO_SHOT_PACE_SECONDS: number = 0.22
-
-    local function clearToolConnections(): ()
-        for _, conn: RBXScriptConnection in ipairs(toolConnections) do
-            pcall(function(): ()
-                conn:Disconnect()
-            end)
-        end
-        table.clear(toolConnections)
-    end
 
     local function findLocalGun(): (Tool?, Model?, Humanoid?, BasePart?)
         local character: Model? = LocalPlayer and LocalPlayer.Character
@@ -2429,53 +2420,6 @@ function Module.init(runtime: any): any
         end
     end
 
-    local function watchToolContainer(container: Instance?): ()
-        if not container or type((container :: any).ChildAdded) ~= "table"
-            and typeof((container :: any).ChildAdded) ~= "RBXScriptSignal" then
-            return
-        end
-        pcall(function(): ()
-            local conn: RBXScriptConnection = (container :: any).ChildAdded:Connect(
-                function(child: Instance): ()
-                    if autoShootActive and child and child.Name == "Gun" then
-                        autoShootTick()
-                    end
-                end
-            )
-            table.insert(toolConnections, conn)
-        end)
-    end
-
-    local function setupInstantGunWatchers(): ()
-        clearToolConnections()
-        if not LocalPlayer then
-            return
-        end
-        watchToolContainer(LocalPlayer.Character)
-        watchToolContainer(LocalPlayer:FindFirstChildOfClass("Backpack"))
-        pcall(function(): ()
-            if LocalPlayer.CharacterAdded then
-                table.insert(
-                    toolConnections,
-                    LocalPlayer.CharacterAdded:Connect(function(newChar: Model): ()
-                        watchToolContainer(newChar)
-                        watchToolContainer(LocalPlayer:FindFirstChildOfClass("Backpack"))
-                    end)
-                )
-            end
-            if LocalPlayer.ChildAdded then
-                table.insert(
-                    toolConnections,
-                    LocalPlayer.ChildAdded:Connect(function(child: Instance): ()
-                        if child and child:IsA("Backpack") then
-                            watchToolContainer(child)
-                        end
-                    end)
-                )
-            end
-        end)
-    end
-
     local function updateStatus(): ()
         -- The feature's UI flag is flipped after its callback returns, so use
         -- our controller state during the initial enable as well.
@@ -2501,7 +2445,12 @@ function Module.init(runtime: any): any
         autoShootActive = enabled == true
         if enabled then
             updateStatus()
-            setupInstantGunWatchers()
+            stopWatchingTools()
+            stopWatchingTools = watchOwnTools({"Gun"}, function(): ()
+                if autoShootActive then
+                    autoShootTick()
+                end
+            end)
             disconnectFeatureConnection(CONNECTION_KEY)
             featureConnections[CONNECTION_KEY] = TaskManager:Connect(
                 autoShootTick,
@@ -2510,7 +2459,7 @@ function Module.init(runtime: any): any
             )
             autoShootTick()
         else
-            clearToolConnections()
+            stopWatchingTools()
             disconnectFeatureConnection(CONNECTION_KEY)
             if AutoShootFeature then
                 AutoShootFeature:SetStatus(nil)
@@ -2649,7 +2598,6 @@ function Module.init(runtime: any): any
     assert(type(core) == "table", "MM2 KnifeThrow requires the MM2 core module")
     Module.Runtime = runtime
 
-    local findMurderer: any = core.findMurderer
     local getPlayerRole: any = core.getPlayerRole
     local getPlayerWeapon: any = core.getPlayerWeapon
     local isPlayerAlive: any = core.isPlayerAlive
@@ -4298,26 +4246,6 @@ local function createTrajectoryCalibration(): any
         stats.maximum = stats.count > 0
             and (tonumber(payload.maximum) or 0)
             or -math.huge
-    end
-
-    local function restoreMotionBucket(bucket: any): any
-        local count: number = tonumber(bucket.count) or 0
-        local residual: any = bucket.meanConstantVelocityResidual or {}
-        local errors: any = bucket.meanModelError or {}
-        return {
-            count = count,
-            durationSum = bucket.durationSum or (bucket.meanDurationSeconds or 0) * count,
-            horizontalLeadCount = bucket.horizontalLeadCount or (bucket.meanHorizontalLeadSeconds and count or 0),
-            horizontalLeadSum = bucket.horizontalLeadSum or (bucket.meanHorizontalLeadSeconds or 0) * count,
-            verticalLeadCount = bucket.verticalLeadCount or (bucket.meanVerticalLeadSeconds and count or 0),
-            verticalLeadSum = bucket.verticalLeadSum or (bucket.meanVerticalLeadSeconds or 0) * count,
-            residualXSum = bucket.residualXSum or (residual[1] or 0) * count,
-            residualYSum = bucket.residualYSum or (residual[2] or 0) * count,
-            residualZSum = bucket.residualZSum or (residual[3] or 0) * count,
-            constantVelocityErrorSum = bucket.constantVelocityErrorSum or (errors.constantVelocity or 0) * count,
-            observedAccelerationErrorSum = bucket.observedAccelerationErrorSum or (errors.observedAcceleration or 0) * count,
-            airborneBallisticErrorSum = bucket.airborneBallisticErrorSum or (errors.airborneBallistic or 0) * count,
-        }
     end
 
     -- Push the buckets measured in earlier sessions into the predictor. Safe to
@@ -7354,12 +7282,64 @@ local function findDroppedGun(): (Model | BasePart)?
     return droppedGunCache.gun
 end
 
+-- A part inside the lobby and one inside a map, to measure how far away the
+-- player is. Shared by AutoFarm and AutoWin.
+local function findLobbyReferencePart(): BasePart?
+    local okChildren: boolean, children: any = pcall(function(): any
+        return workspace:GetChildren()
+    end)
+    if not okChildren or type(children) ~= "table" then
+        return nil
+    end
+    for _, child: Instance in ipairs(children) do
+        local lowerName: string = string.lower(tostring(child.Name))
+        local isLobby: boolean = string.find(lowerName, "lobby", 1, true) ~= nil
+            or child:FindFirstChild("VotePads", true) ~= nil
+            or child:FindFirstChild("VotePad1", true) ~= nil
+            or child:FindFirstChild("VoteIcons", true) ~= nil
+        if isLobby then
+            local votePads: Instance? = child:FindFirstChild("VotePads", true)
+            if votePads then
+                local padPart: BasePart? = votePads:FindFirstChildWhichIsA("BasePart", true)
+                if padPart then
+                    return padPart
+                end
+            end
+            local spawns: Instance? = child:FindFirstChild("Spawns", true)
+            if spawns then
+                local spawnPart: BasePart? = spawns:FindFirstChildWhichIsA("BasePart", true)
+                if spawnPart then
+                    return spawnPart
+                end
+            end
+            local anyPart: BasePart? = child:FindFirstChildWhichIsA("BasePart", true)
+            if anyPart then
+                return anyPart
+            end
+        end
+    end
+    return nil
+end
+
+local function mapReferencePart(map: Instance): BasePart?
+    for _, name: string in ipairs({"Spawns", "CoinContainer"}) do
+        local container: Instance? = map:FindFirstChild(name)
+        local part: BasePart? = container and container:FindFirstChildWhichIsA("BasePart", true) or nil
+        if part then
+            return part
+        end
+    end
+    return map:FindFirstChildWhichIsA("BasePart", true)
+end
+
 return {
     isLobbyName = isLobbyName,
     isLobbyModel = isLobbyModel,
     mapCache = mm2MapCache,
     findMM2Map = findMM2Map,
     findDroppedGun = findDroppedGun,
+    findLobbyReferencePart = findLobbyReferencePart,
+    mapReferencePart = mapReferencePart,
 }
 end
 
@@ -9346,11 +9326,60 @@ local function isPlayerAlive(player: Player): boolean
     return true
 end
 
+-- Calls `onTool` the moment a tool with one of these names reaches the player's
+-- own character or Backpack, also after a respawn. Returns the function that
+-- stops it. Shared by AutoShoot and AutoWin.
+local function watchOwnTools(names: {string}, onTool: () -> ()): () -> ()
+    local connections: {RBXScriptConnection} = {}
+    local function watchContainer(container: Instance?): ()
+        if not container
+            or (type((container :: any).ChildAdded) ~= "table"
+                and typeof((container :: any).ChildAdded) ~= "RBXScriptSignal") then
+            return
+        end
+        pcall(function(): ()
+            table.insert(connections, (container :: any).ChildAdded:Connect(function(child: Instance): ()
+                if child and table.find(names, child.Name) then
+                    onTool()
+                end
+            end))
+        end)
+    end
+    if LocalPlayer then
+        watchContainer(LocalPlayer.Character)
+        watchContainer(LocalPlayer:FindFirstChildOfClass("Backpack"))
+        pcall(function(): ()
+            if LocalPlayer.CharacterAdded then
+                table.insert(connections, LocalPlayer.CharacterAdded:Connect(function(newChar: Model): ()
+                    watchContainer(newChar)
+                    watchContainer(LocalPlayer:FindFirstChildOfClass("Backpack"))
+                end))
+            end
+            if LocalPlayer.ChildAdded then
+                table.insert(connections, LocalPlayer.ChildAdded:Connect(function(child: Instance): ()
+                    if child and child:IsA("Backpack") then
+                        watchContainer(child)
+                    end
+                end))
+            end
+        end)
+    end
+    return function(): ()
+        for _, connection: RBXScriptConnection in ipairs(connections) do
+            pcall(function(): ()
+                connection:Disconnect()
+            end)
+        end
+        table.clear(connections)
+    end
+end
+
 return {
     isWeaponPathClear = isWeaponPathClear,
     describeRayHit = describeRayHit,
     getPlayerWeapon = getPlayerWeapon,
     isPlayerAlive = isPlayerAlive,
+    watchOwnTools = watchOwnTools,
 }
 end
 
@@ -10097,6 +10126,8 @@ function Module.init(_runtime: any): any
     local findDroppedGun: any = core.findDroppedGun
     local isRoundLifecycleActive: any = core.isRoundLifecycleActive
     local findMM2Map: any = core.findMM2Map
+    local findLobbyReferencePart: any = core.findLobbyReferencePart
+    local mapReferencePart: any = core.mapReferencePart
     local getEstimatedLatency: any = core.getEstimatedLatency
 
     -- v138.7 renamed the two full-bag fling toggles ("after reset" ->
@@ -10608,43 +10639,6 @@ function Module.init(_runtime: any): any
             return math.atan2(-look.X, -look.Z)
         end
 
-        local function findLobbyReferencePart(): BasePart?
-            local okChildren: boolean, children: any = pcall(function(): any
-                return workspace:GetChildren()
-            end)
-            if not okChildren or type(children) ~= "table" then
-                return nil
-            end
-            for _, child: Instance in ipairs(children) do
-                local lowerName: string = string.lower(tostring(child.Name))
-                local isLobby: boolean = string.find(lowerName, "lobby", 1, true) ~= nil
-                    or child:FindFirstChild("VotePads", true) ~= nil
-                    or child:FindFirstChild("VotePad1", true) ~= nil
-                    or child:FindFirstChild("VoteIcons", true) ~= nil
-                if isLobby then
-                    local votePads: Instance? = child:FindFirstChild("VotePads", true)
-                    if votePads then
-                        local padPart: BasePart? = votePads:FindFirstChildWhichIsA("BasePart", true)
-                        if padPart then
-                            return padPart
-                        end
-                    end
-                    local spawns: Instance? = child:FindFirstChild("Spawns", true)
-                    if spawns then
-                        local spawnPart: BasePart? = spawns:FindFirstChildWhichIsA("BasePart", true)
-                        if spawnPart then
-                            return spawnPart
-                        end
-                    end
-                    local anyPart: BasePart? = child:FindFirstChildWhichIsA("BasePart", true)
-                    if anyPart then
-                        return anyPart
-                    end
-                end
-            end
-            return nil
-        end
-
         local function isNearLobby(root: BasePart?, lobby: BasePart?): boolean
             if not root or not lobby then return false end
             local ok: boolean, near: any = pcall(function(): boolean
@@ -10977,20 +10971,7 @@ function Module.init(_runtime: any): any
                     return true
                 end
             end
-            local refPart: BasePart? = nil
-            local spawns: Instance? = (map :: Instance):FindFirstChild("Spawns")
-            if spawns then
-                refPart = spawns:FindFirstChildWhichIsA("BasePart", true)
-            end
-            if not refPart then
-                local coinContainer: Instance? = (map :: Instance):FindFirstChild("CoinContainer")
-                if coinContainer then
-                    refPart = coinContainer:FindFirstChildWhichIsA("BasePart", true)
-                end
-            end
-            if not refPart then
-                refPart = (map :: Instance):FindFirstChildWhichIsA("BasePart", true)
-            end
+            local refPart: BasePart? = mapReferencePart(map :: Instance)
             if refPart then
                 local okDist: boolean, dist: any = pcall(function(): any
                     return (root.Position - refPart.Position).Magnitude
@@ -13976,6 +13957,9 @@ function Module.init(runtime: any): any
 
     local findDroppedGun: any = core.findDroppedGun
     local findMM2Map: any = core.findMM2Map
+    local findLobbyReferencePart: any = core.findLobbyReferencePart
+    local mapReferencePart: any = core.mapReferencePart
+    local watchOwnTools: any = core.watchOwnTools
     local findMurderer: any = core.findMurderer
     local findSheriff: any = core.findSheriff
     local getGunOriginCFrame: any = core.getGunOriginCFrame
@@ -14023,7 +14007,7 @@ function Module.init(runtime: any): any
     local savedCollide: {[Instance]: boolean} = {}
     local savedCustomProps: {[BasePart]: PhysicalProperties?} = {}
     local victimSnapshots: {[BasePart]: {cframe: CFrame, anchored: boolean, canCollide: boolean}} = {}
-    local toolConnections: {RBXScriptConnection} = {}
+    local stopWatchingTools: () -> () = function(): () end
     local flingAngle: number = 0
 
     local function updateWinOverlay(): ()
@@ -14082,37 +14066,6 @@ function Module.init(runtime: any): any
         return character, humanoid, root
     end
 
-    local function findLobbyReferencePart(): BasePart?
-        for _, child: Instance in ipairs(workspace:GetChildren()) do
-            local lowerName: string = string.lower(tostring(child.Name))
-            local isLobby: boolean = string.find(lowerName, "lobby", 1, true) ~= nil
-                or child:FindFirstChild("VotePads", true) ~= nil
-                or child:FindFirstChild("VotePad1", true) ~= nil
-                or child:FindFirstChild("VoteIcons", true) ~= nil
-            if isLobby then
-                local votePads: Instance? = child:FindFirstChild("VotePads", true)
-                if votePads then
-                    local padPart: BasePart? = votePads:FindFirstChildWhichIsA("BasePart", true)
-                    if padPart then
-                        return padPart
-                    end
-                end
-                local spawns: Instance? = child:FindFirstChild("Spawns", true)
-                if spawns then
-                    local spawnPart: BasePart? = spawns:FindFirstChildWhichIsA("BasePart", true)
-                    if spawnPart then
-                        return spawnPart
-                    end
-                end
-                local anyPart: BasePart? = child:FindFirstChildWhichIsA("BasePart", true)
-                if anyPart then
-                    return anyPart
-                end
-            end
-        end
-        return nil
-    end
-
     -- True as soon as the player's character is on the MM2 map, even during
     -- the pre-round countdown before roles or weapons have been handed out.
     local function isCharacterOnMap(root: BasePart): (boolean, Vector3?)
@@ -14128,20 +14081,7 @@ function Module.init(runtime: any): any
         if lobbyPart and (rootPos - lobbyPart.Position).Magnitude <= 350 then
             return false, nil
         end
-        local refPart: BasePart? = nil
-        local spawns: Instance? = (map :: Instance):FindFirstChild("Spawns")
-        if spawns then
-            refPart = spawns:FindFirstChildWhichIsA("BasePart", true)
-        end
-        if not refPart then
-            local coinContainer: Instance? = (map :: Instance):FindFirstChild("CoinContainer")
-            if coinContainer then
-                refPart = coinContainer:FindFirstChildWhichIsA("BasePart", true)
-            end
-        end
-        if not refPart then
-            refPart = (map :: Instance):FindFirstChildWhichIsA("BasePart", true)
-        end
+        local refPart: BasePart? = mapReferencePart(map :: Instance)
         if refPart then
             if (rootPos - refPart.Position).Magnitude > 1500 then
                 return false, nil
@@ -14910,69 +14850,10 @@ function Module.init(runtime: any): any
         setStatus("AutoWin: safe above map")
     end
 
-    local function clearToolConnections(): ()
-        for _, conn: RBXScriptConnection in ipairs(toolConnections) do
-            pcall(function(): ()
-                conn:Disconnect()
-            end)
-        end
-        table.clear(toolConnections)
-    end
-
-    local function watchToolContainer(container: Instance?): ()
-        if not container
-            or (type((container :: any).ChildAdded) ~= "table"
-                and typeof((container :: any).ChildAdded) ~= "RBXScriptSignal") then
-            return
-        end
-        pcall(function(): ()
-            local conn: RBXScriptConnection = (container :: any).ChildAdded:Connect(
-                function(child: Instance): ()
-                    if autoWinActive
-                        and child
-                        and (child.Name == "Gun" or child.Name == "Knife") then
-                        autoWinTick()
-                    end
-                end
-            )
-            table.insert(toolConnections, conn)
-        end)
-    end
-
-    local function setupInstantWeaponWatchers(): ()
-        clearToolConnections()
-        if not LocalPlayer then
-            return
-        end
-        watchToolContainer(LocalPlayer.Character)
-        watchToolContainer(LocalPlayer:FindFirstChildOfClass("Backpack"))
-        pcall(function(): ()
-            if LocalPlayer.CharacterAdded then
-                table.insert(
-                    toolConnections,
-                    LocalPlayer.CharacterAdded:Connect(function(newChar: Model): ()
-                        watchToolContainer(newChar)
-                        watchToolContainer(LocalPlayer:FindFirstChildOfClass("Backpack"))
-                    end)
-                )
-            end
-            if LocalPlayer.ChildAdded then
-                table.insert(
-                    toolConnections,
-                    LocalPlayer.ChildAdded:Connect(function(child: Instance): ()
-                        if child and child:IsA("Backpack") then
-                            watchToolContainer(child)
-                        end
-                    end)
-                )
-            end
-        end)
-    end
-
     local function toggleAutoWin(enabled: boolean): ()
         autoWinActive = enabled == true
         disconnectFeatureConnection("MM2AutoWin")
-        clearToolConnections()
+        stopWatchingTools()
         if not enabled then
             wasOnMap = false
             participatedInRound = false
@@ -14985,7 +14866,11 @@ function Module.init(runtime: any): any
             setStatus(nil)
             return
         end
-        setupInstantWeaponWatchers()
+        stopWatchingTools = watchOwnTools({"Gun", "Knife"}, function(): ()
+            if autoWinActive then
+                autoWinTick()
+            end
+        end)
         featureConnections.MM2AutoWin = TaskManager:Connect(autoWinTick, nil, "MM2 AutoWin")
         autoWinTick()
     end
@@ -16112,22 +15997,6 @@ function Module.init(runtime: any): any
         return nil
     end
 
-    -- What the card is showing, readable by the offline suite: the labels it
-    -- publishes and the player the current selection resolves to.
-    state.mm2FlingRoster = function(): {any}
-        local snapshot: {any} = {}
-        for _, entry: any in ipairs(rosterEntries(false)) do
-            table.insert(snapshot, {
-                name = tostring(entry.player.Name),
-                label = entry.label,
-            })
-        end
-        return snapshot
-    end
-    state.mm2FlingSelection = function(): string?
-        return if selectedPlayer then tostring(selectedPlayer.Name) else nil
-    end
-
     local function performFling(target: any, options: {[string]: any}?): boolean
         if antiFlingOn() then
             -- Turning AntiFling off is the documented answer; without this
@@ -16303,9 +16172,8 @@ function Module.init(runtime: any): any
 
     -- The roster is a live list of the players in this round, already labelled
     -- with their role, sorted murderer first.
-    local listHandle: any = nil
     if type(addListOption) == "function" then
-        listHandle = addListOption(FlingFeature, "Fling target", {
+        addListOption(FlingFeature, "Fling target", {
             items = function(): {string}
                 local labels: {string} = {}
                 for _, entry: any in ipairs(rosterEntries()) do
@@ -17761,7 +17629,6 @@ function Module.init(runtime: any): any
     local lastSheriff: Player? = nil
     local defeatNotified: boolean = false
     local sheriffNotified: boolean = false
-    local nearMurderer: boolean = false
     local lastCloseAt: number = -math.huge
     local gunWasDropped: boolean = false
     local gunLastSeenAt: number = -math.huge
@@ -17777,7 +17644,6 @@ function Module.init(runtime: any): any
         lastSheriff = nil
         defeatNotified = false
         sheriffNotified = false
-        nearMurderer = false
         lastCloseAt = -math.huge
         gunWasDropped = false
         gunLastSeenAt = -math.huge
@@ -17897,21 +17763,18 @@ function Module.init(runtime: any): any
     local function updateProximity(murderer: Player?): ()
         if not settings.murderClose or not murderer or murderer == LocalPlayer
             or not isAlive(LocalPlayer) or not isAlive(murderer) then
-            nearMurderer = false
             return
         end
         local localRoot: BasePart? = rootOf(LocalPlayer)
         local murderRoot: BasePart? = rootOf(murderer)
-        if not localRoot or not murderRoot then nearMurderer = false; return end
+        if not localRoot or not murderRoot then return end
         local delta: Vector3 = murderRoot.Position - localRoot.Position
         local distance: number = delta.Magnitude
         local radius: number = math.clamp(tonumber(settings.closeRadius) or 30, 10, 120)
         local cooldown: number = math.clamp(tonumber(settings.closeCooldown) or 8, 2, 30)
         local now: number = os.clock()
-        -- Still-close re-warns after the cooldown (the v190 behaviour the
-        -- suite pins); leaving the radius re-arms it immediately.
+        -- One warning per cooldown, whether the murderer stays close or comes back.
         if distance <= radius and now - lastCloseAt >= cooldown then
-            nearMurderer = true
             lastCloseAt = now
             notify(
                 "Murderer close: " .. murderer.Name
@@ -17920,8 +17783,6 @@ function Module.init(runtime: any): any
                     .. (distance <= radius * 0.4 and " · VERY close" or ""),
                 "danger"
             )
-        elseif distance > radius * 1.25 then
-            nearMurderer = false
         end
     end
 
@@ -18042,7 +17903,6 @@ function Module.init(runtime: any): any
     end, "Warns when the living Murderer gets close, with the distance and the compass side. Off = no proximity alerts.")
     addNumberOption(feature, "Close radius", 30, 10, 120, function(value: number): ()
         settings.closeRadius = math.clamp(tonumber(value) or 30, 10, 120)
-        nearMurderer = false
         lastCloseAt = -math.huge
         if enabled and settings.murderClose then trySample() end
     end, "Studs at which the Murder Close warning fires. The alert repeats when you get closer or after the cooldown.", 10, true)
@@ -21015,9 +20875,6 @@ function Module.init(runtime: any): any
         featureConnections.MM2TrapAdded = workspace.DescendantAdded:Connect(addTrap)
     end
 
-    core.toggleGunEsp = toggleGunEsp
-    core.toggleTrapEsp = toggleTrapEsp
-
     local unregister = {}
     local itemEsp = services and services.itemEsp
     assert(itemEsp and type(itemEsp.register) == "function", "MM2 GunTrapESP requires the provider service")
@@ -21453,6 +21310,7 @@ state.mm2Core = {
 
     getPlayerWeapon = getPlayerWeapon,
     isPlayerAlive = isPlayerAlive,
+    watchOwnTools = weapons.watchOwnTools,
     getRoundRole = getRoundRole,
     getPlayerRole = getPlayerRole,
     hasActiveRoundRoles = hasActiveRoundRoles,
@@ -21462,6 +21320,8 @@ state.mm2Core = {
 
     findMM2Map = mapFinder.findMM2Map,
     findDroppedGun = mapFinder.findDroppedGun,
+    findLobbyReferencePart = mapFinder.findLobbyReferencePart,
+    mapReferencePart = mapFinder.mapReferencePart,
 
     isWeaponPathClear = isWeaponPathClear,
     -- v161: the untouched first hit of the muzzle line, so the aim can notice
@@ -49655,8 +49515,8 @@ local Manifest: Manifest = {
     },
 
     gameModules = {
+        -- Loaded in this order: Core/ first, then base.lua, then the cards.
         MM2 = {
-            -- Order matters: Core/ first, then base.lua, then the cards.
             "src/games/MM2/Core/WeaponInfo.lua",
             "src/games/MM2/Core/Roles.lua",
             "src/games/MM2/Core/MapFinder.lua",

@@ -16,7 +16,6 @@ function Module.init(runtime: any): any
     assert(type(core) == "table", "MM2 KnifeThrow requires the MM2 core module")
     Module.Runtime = runtime
 
-    local findMurderer: any = core.findMurderer
     local getPlayerRole: any = core.getPlayerRole
     local getPlayerWeapon: any = core.getPlayerWeapon
     local isPlayerAlive: any = core.isPlayerAlive

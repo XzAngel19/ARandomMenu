@@ -53,7 +53,7 @@ state.mm2FireGunShot = function(player, opts)
     table.insert(calls, {player=player, opts=opts})
     return result
 end
-''' + section(AUTO, '    local function autoShootTick()', '    local function watchToolContainer(') + r'''
+''' + section(AUTO, '    local function autoShootTick()', '    local function updateStatus(') + r'''
 now = 1
 root.AssemblyLinearVelocity = Vector3.zero
 autoShootTick()

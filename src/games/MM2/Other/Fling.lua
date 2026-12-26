@@ -325,22 +325,6 @@ function Module.init(runtime: any): any
         return nil
     end
 
-    -- What the card is showing, readable by the offline suite: the labels it
-    -- publishes and the player the current selection resolves to.
-    state.mm2FlingRoster = function(): {any}
-        local snapshot: {any} = {}
-        for _, entry: any in ipairs(rosterEntries(false)) do
-            table.insert(snapshot, {
-                name = tostring(entry.player.Name),
-                label = entry.label,
-            })
-        end
-        return snapshot
-    end
-    state.mm2FlingSelection = function(): string?
-        return if selectedPlayer then tostring(selectedPlayer.Name) else nil
-    end
-
     local function performFling(target: any, options: {[string]: any}?): boolean
         if antiFlingOn() then
             -- Turning AntiFling off is the documented answer; without this
@@ -516,9 +500,8 @@ function Module.init(runtime: any): any
 
     -- The roster is a live list of the players in this round, already labelled
     -- with their role, sorted murderer first.
-    local listHandle: any = nil
     if type(addListOption) == "function" then
-        listHandle = addListOption(FlingFeature, "Fling target", {
+        addListOption(FlingFeature, "Fling target", {
             items = function(): {string}
                 local labels: {string} = {}
                 for _, entry: any in ipairs(rosterEntries()) do

@@ -82,7 +82,7 @@ local warn=function() end
 -- import path has nothing to publish. The learned lead buckets are the part
 -- that carries over, and this mock has no predictor to receive them.
 local state={}
-''', section(BASE, '    local function applyStatsPayload(', '    local function restoreMotionBucket('),
+''', section(BASE, '    local function applyStatsPayload(', '    -- Push the buckets measured in earlier sessions'),
               section(BASE, '    local function applyLearnedSeeds(): boolean', '    local function loadSavedHistory(): ()'),
               section(BASE, '    local function loadSavedHistory()', '    local function vectorArray('), r'''
 loadSavedHistory()

@@ -395,6 +395,7 @@ state.mm2Core = {
 
     getPlayerWeapon = getPlayerWeapon,
     isPlayerAlive = isPlayerAlive,
+    watchOwnTools = weapons.watchOwnTools,
     getRoundRole = getRoundRole,
     getPlayerRole = getPlayerRole,
     hasActiveRoundRoles = hasActiveRoundRoles,
@@ -404,6 +405,8 @@ state.mm2Core = {
 
     findMM2Map = mapFinder.findMM2Map,
     findDroppedGun = mapFinder.findDroppedGun,
+    findLobbyReferencePart = mapFinder.findLobbyReferencePart,
+    mapReferencePart = mapFinder.mapReferencePart,
 
     isWeaponPathClear = isWeaponPathClear,
     -- v161: the untouched first hit of the muzzle line, so the aim can notice

@@ -54,7 +54,6 @@ function Module.init(runtime: any): any
     local lastSheriff: Player? = nil
     local defeatNotified: boolean = false
     local sheriffNotified: boolean = false
-    local nearMurderer: boolean = false
     local lastCloseAt: number = -math.huge
     local gunWasDropped: boolean = false
     local gunLastSeenAt: number = -math.huge
@@ -70,7 +69,6 @@ function Module.init(runtime: any): any
         lastSheriff = nil
         defeatNotified = false
         sheriffNotified = false
-        nearMurderer = false
         lastCloseAt = -math.huge
         gunWasDropped = false
         gunLastSeenAt = -math.huge
@@ -190,21 +188,18 @@ function Module.init(runtime: any): any
     local function updateProximity(murderer: Player?): ()
         if not settings.murderClose or not murderer or murderer == LocalPlayer
             or not isAlive(LocalPlayer) or not isAlive(murderer) then
-            nearMurderer = false
             return
         end
         local localRoot: BasePart? = rootOf(LocalPlayer)
         local murderRoot: BasePart? = rootOf(murderer)
-        if not localRoot or not murderRoot then nearMurderer = false; return end
+        if not localRoot or not murderRoot then return end
         local delta: Vector3 = murderRoot.Position - localRoot.Position
         local distance: number = delta.Magnitude
         local radius: number = math.clamp(tonumber(settings.closeRadius) or 30, 10, 120)
         local cooldown: number = math.clamp(tonumber(settings.closeCooldown) or 8, 2, 30)
         local now: number = os.clock()
-        -- Still-close re-warns after the cooldown (the v190 behaviour the
-        -- suite pins); leaving the radius re-arms it immediately.
+        -- One warning per cooldown, whether the murderer stays close or comes back.
         if distance <= radius and now - lastCloseAt >= cooldown then
-            nearMurderer = true
             lastCloseAt = now
             notify(
                 "Murderer close: " .. murderer.Name
@@ -213,8 +208,6 @@ function Module.init(runtime: any): any
                     .. (distance <= radius * 0.4 and " · VERY close" or ""),
                 "danger"
             )
-        elseif distance > radius * 1.25 then
-            nearMurderer = false
         end
     end
 
@@ -335,7 +328,6 @@ function Module.init(runtime: any): any
     end, "Warns when the living Murderer gets close, with the distance and the compass side. Off = no proximity alerts.")
     addNumberOption(feature, "Close radius", 30, 10, 120, function(value: number): ()
         settings.closeRadius = math.clamp(tonumber(value) or 30, 10, 120)
-        nearMurderer = false
         lastCloseAt = -math.huge
         if enabled and settings.murderClose then trySample() end
     end, "Studs at which the Murder Close warning fires. The alert repeats when you get closer or after the cooldown.", 10, true)

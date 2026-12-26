@@ -18,6 +18,8 @@ function Module.init(_runtime: any): any
     local findDroppedGun: any = core.findDroppedGun
     local isRoundLifecycleActive: any = core.isRoundLifecycleActive
     local findMM2Map: any = core.findMM2Map
+    local findLobbyReferencePart: any = core.findLobbyReferencePart
+    local mapReferencePart: any = core.mapReferencePart
     local getEstimatedLatency: any = core.getEstimatedLatency
 
     -- v138.7 renamed the two full-bag fling toggles ("after reset" ->
@@ -529,43 +531,6 @@ function Module.init(_runtime: any): any
             return math.atan2(-look.X, -look.Z)
         end
 
-        local function findLobbyReferencePart(): BasePart?
-            local okChildren: boolean, children: any = pcall(function(): any
-                return workspace:GetChildren()
-            end)
-            if not okChildren or type(children) ~= "table" then
-                return nil
-            end
-            for _, child: Instance in ipairs(children) do
-                local lowerName: string = string.lower(tostring(child.Name))
-                local isLobby: boolean = string.find(lowerName, "lobby", 1, true) ~= nil
-                    or child:FindFirstChild("VotePads", true) ~= nil
-                    or child:FindFirstChild("VotePad1", true) ~= nil
-                    or child:FindFirstChild("VoteIcons", true) ~= nil
-                if isLobby then
-                    local votePads: Instance? = child:FindFirstChild("VotePads", true)
-                    if votePads then
-                        local padPart: BasePart? = votePads:FindFirstChildWhichIsA("BasePart", true)
-                        if padPart then
-                            return padPart
-                        end
-                    end
-                    local spawns: Instance? = child:FindFirstChild("Spawns", true)
-                    if spawns then
-                        local spawnPart: BasePart? = spawns:FindFirstChildWhichIsA("BasePart", true)
-                        if spawnPart then
-                            return spawnPart
-                        end
-                    end
-                    local anyPart: BasePart? = child:FindFirstChildWhichIsA("BasePart", true)
-                    if anyPart then
-                        return anyPart
-                    end
-                end
-            end
-            return nil
-        end
-
         local function isNearLobby(root: BasePart?, lobby: BasePart?): boolean
             if not root or not lobby then return false end
             local ok: boolean, near: any = pcall(function(): boolean
@@ -898,20 +863,7 @@ function Module.init(_runtime: any): any
                     return true
                 end
             end
-            local refPart: BasePart? = nil
-            local spawns: Instance? = (map :: Instance):FindFirstChild("Spawns")
-            if spawns then
-                refPart = spawns:FindFirstChildWhichIsA("BasePart", true)
-            end
-            if not refPart then
-                local coinContainer: Instance? = (map :: Instance):FindFirstChild("CoinContainer")
-                if coinContainer then
-                    refPart = coinContainer:FindFirstChildWhichIsA("BasePart", true)
-                end
-            end
-            if not refPart then
-                refPart = (map :: Instance):FindFirstChildWhichIsA("BasePart", true)
-            end
+            local refPart: BasePart? = mapReferencePart(map :: Instance)
             if refPart then
                 local okDist: boolean, dist: any = pcall(function(): any
                     return (root.Position - refPart.Position).Magnitude

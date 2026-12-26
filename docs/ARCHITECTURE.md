@@ -37,3 +37,24 @@ esto a otra rama, cambia ese nombre, regenera y actualiza `docs/LOADER.md`,
 
 Todos en una palabra, `ModuleName`. La lista, con los nombres antiguos, está en
 `docs/MODULE-NAMES.md`.
+
+## MM2: `base.lua` y `Core/`
+
+`src/games/MM2/base.lua` es la entrada: construye las partes de `Core/`, publica
+`state.mm2Core` para las tarjetas y lo desmonta todo al cerrar.
+
+| Parte | Qué hace |
+| --- | --- |
+| `Core/WeaponInfo.lua` | Quién lleva qué arma, quién está vivo, línea de visión |
+| `Core/Roles.lua` | El rol de cada jugador |
+| `Core/MapFinder.lua` | Mapa, lobby y pistola en el suelo |
+| `Core/Markers.lua` | Carpetas y marcas que dibujan los ESP |
+| `Core/RoundState.lua` | Lobby o mapa, eventos y reloj de la ronda |
+| `Core/AimMath.lua` | Matemática común, latencia y origen del arma |
+| `Core/Calibration.lua` | El registro opcional de disparos, que pregunta antes |
+| `Core/ShotFeedback.lua` | La barra de espera tras fallar |
+
+Cada parte recibe sus dependencias por nombre en `build("Parte", {...})`, y si
+abre conexiones devuelve `stop`. El orden de carga está en `Manifest.lua`:
+primero `Core/`, luego `base.lua`, luego las tarjetas. Las pruebas leen el
+núcleo con `tools/mm2_source.py`, sin depender de en qué fichero está cada función.

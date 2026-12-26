@@ -24,6 +24,7 @@ function Module.init(runtime: any): any
     local isProtectedTarget: any = core.isProtectedTarget
     local isWeaponPathClear: any = core.isWeaponPathClear
     local getGunOriginCFrame: any = core.getGunOriginCFrame
+    local watchOwnTools: any = core.watchOwnTools
 
     local settings = {
         mode = "Bullet",
@@ -34,18 +35,9 @@ function Module.init(runtime: any): any
 
     local autoShootActive: boolean = false
     local AutoShootFeature: any = nil
-    local toolConnections: {RBXScriptConnection} = {}
+    local stopWatchingTools: () -> () = function(): () end
     local lastShotSentAt: number = 0
     local AUTO_SHOT_PACE_SECONDS: number = 0.22
-
-    local function clearToolConnections(): ()
-        for _, conn: RBXScriptConnection in ipairs(toolConnections) do
-            pcall(function(): ()
-                conn:Disconnect()
-            end)
-        end
-        table.clear(toolConnections)
-    end
 
     local function findLocalGun(): (Tool?, Model?, Humanoid?, BasePart?)
         local character: Model? = LocalPlayer and LocalPlayer.Character
@@ -426,53 +418,6 @@ function Module.init(runtime: any): any
         end
     end
 
-    local function watchToolContainer(container: Instance?): ()
-        if not container or type((container :: any).ChildAdded) ~= "table"
-            and typeof((container :: any).ChildAdded) ~= "RBXScriptSignal" then
-            return
-        end
-        pcall(function(): ()
-            local conn: RBXScriptConnection = (container :: any).ChildAdded:Connect(
-                function(child: Instance): ()
-                    if autoShootActive and child and child.Name == "Gun" then
-                        autoShootTick()
-                    end
-                end
-            )
-            table.insert(toolConnections, conn)
-        end)
-    end
-
-    local function setupInstantGunWatchers(): ()
-        clearToolConnections()
-        if not LocalPlayer then
-            return
-        end
-        watchToolContainer(LocalPlayer.Character)
-        watchToolContainer(LocalPlayer:FindFirstChildOfClass("Backpack"))
-        pcall(function(): ()
-            if LocalPlayer.CharacterAdded then
-                table.insert(
-                    toolConnections,
-                    LocalPlayer.CharacterAdded:Connect(function(newChar: Model): ()
-                        watchToolContainer(newChar)
-                        watchToolContainer(LocalPlayer:FindFirstChildOfClass("Backpack"))
-                    end)
-                )
-            end
-            if LocalPlayer.ChildAdded then
-                table.insert(
-                    toolConnections,
-                    LocalPlayer.ChildAdded:Connect(function(child: Instance): ()
-                        if child and child:IsA("Backpack") then
-                            watchToolContainer(child)
-                        end
-                    end)
-                )
-            end
-        end)
-    end
-
     local function updateStatus(): ()
         -- The feature's UI flag is flipped after its callback returns, so use
         -- our controller state during the initial enable as well.
@@ -498,7 +443,12 @@ function Module.init(runtime: any): any
         autoShootActive = enabled == true
         if enabled then
             updateStatus()
-            setupInstantGunWatchers()
+            stopWatchingTools()
+            stopWatchingTools = watchOwnTools({"Gun"}, function(): ()
+                if autoShootActive then
+                    autoShootTick()
+                end
+            end)
             disconnectFeatureConnection(CONNECTION_KEY)
             featureConnections[CONNECTION_KEY] = TaskManager:Connect(
                 autoShootTick,
@@ -507,7 +457,7 @@ function Module.init(runtime: any): any
             )
             autoShootTick()
         else
-            clearToolConnections()
+            stopWatchingTools()
             disconnectFeatureConnection(CONNECTION_KEY)
             if AutoShootFeature then
                 AutoShootFeature:SetStatus(nil)

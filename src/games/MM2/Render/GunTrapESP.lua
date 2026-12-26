@@ -125,9 +125,6 @@ function Module.init(runtime: any): any
         featureConnections.MM2TrapAdded = workspace.DescendantAdded:Connect(addTrap)
     end
 
-    core.toggleGunEsp = toggleGunEsp
-    core.toggleTrapEsp = toggleTrapEsp
-
     local unregister = {}
     local itemEsp = services and services.itemEsp
     assert(itemEsp and type(itemEsp.register) == "function", "MM2 GunTrapESP requires the provider service")

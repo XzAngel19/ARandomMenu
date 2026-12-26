@@ -26,9 +26,8 @@ door to that catalog:
     # remove it again
     python3 tools/card.py remove "Combat Logger" --delete-file
 
-Every command rewrites the catalog in a canonical, alphabetically sorted form,
-so two people adding cards never produce a merge conflict in the middle of the
-list. Run tools/validate.sh afterwards; tools/test_registry.py checks that the
+Universal entries and card windows are kept in alphabetical order. A game section
+keeps its own order, which is the load order, and a new file goes last. Run tools/validate.sh afterwards; tools/test_registry.py checks that the
 catalog and the disk agree.
 """
 from __future__ import annotations
@@ -126,7 +125,8 @@ def game_paths(text: str, game: str) -> list[str]:
 def write_game_section(text: str, game: str, paths: list[str]) -> str:
     match = re.search(rf"(\n        {game} = \{{\n)(.*?)(\n        \}},)", text, re.S)
     assert match, game
-    body = "".join(f'            "{path}",\n' for path in sorted(paths))
+    # Kept in order, not sorted: base.lua has to load before the cards.
+    body = "".join(f'            "{path}",\n' for path in paths)
     return text[: match.start(2)] + body.rstrip("\n") + text[match.end(2):]
 
 

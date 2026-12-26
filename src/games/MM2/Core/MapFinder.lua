@@ -189,12 +189,64 @@ local function findDroppedGun(): (Model | BasePart)?
     return droppedGunCache.gun
 end
 
+-- A part inside the lobby and one inside a map, to measure how far away the
+-- player is. Shared by AutoFarm and AutoWin.
+local function findLobbyReferencePart(): BasePart?
+    local okChildren: boolean, children: any = pcall(function(): any
+        return workspace:GetChildren()
+    end)
+    if not okChildren or type(children) ~= "table" then
+        return nil
+    end
+    for _, child: Instance in ipairs(children) do
+        local lowerName: string = string.lower(tostring(child.Name))
+        local isLobby: boolean = string.find(lowerName, "lobby", 1, true) ~= nil
+            or child:FindFirstChild("VotePads", true) ~= nil
+            or child:FindFirstChild("VotePad1", true) ~= nil
+            or child:FindFirstChild("VoteIcons", true) ~= nil
+        if isLobby then
+            local votePads: Instance? = child:FindFirstChild("VotePads", true)
+            if votePads then
+                local padPart: BasePart? = votePads:FindFirstChildWhichIsA("BasePart", true)
+                if padPart then
+                    return padPart
+                end
+            end
+            local spawns: Instance? = child:FindFirstChild("Spawns", true)
+            if spawns then
+                local spawnPart: BasePart? = spawns:FindFirstChildWhichIsA("BasePart", true)
+                if spawnPart then
+                    return spawnPart
+                end
+            end
+            local anyPart: BasePart? = child:FindFirstChildWhichIsA("BasePart", true)
+            if anyPart then
+                return anyPart
+            end
+        end
+    end
+    return nil
+end
+
+local function mapReferencePart(map: Instance): BasePart?
+    for _, name: string in ipairs({"Spawns", "CoinContainer"}) do
+        local container: Instance? = map:FindFirstChild(name)
+        local part: BasePart? = container and container:FindFirstChildWhichIsA("BasePart", true) or nil
+        if part then
+            return part
+        end
+    end
+    return map:FindFirstChildWhichIsA("BasePart", true)
+end
+
 return {
     isLobbyName = isLobbyName,
     isLobbyModel = isLobbyModel,
     mapCache = mm2MapCache,
     findMM2Map = findMM2Map,
     findDroppedGun = findDroppedGun,
+    findLobbyReferencePart = findLobbyReferencePart,
+    mapReferencePart = mapReferencePart,
 }
 end
 

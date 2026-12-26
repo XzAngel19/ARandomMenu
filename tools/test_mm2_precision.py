@@ -565,7 +565,28 @@ local OUTPUT_PATH,OUTPUT_ROOT,OUTPUT_FOLDER,trajectoryLogPrefix="test","test","t
 local warn=function() end
 local saveSnapshot
 ''', section(BASE, "    local function statsPayload(", "    local function getPingMilliseconds"),
-               section(BASE, "    local function restoreMotionBucket(", "    local function loadSavedHistory"),
+               r'''
+-- Turns a saved bucket back into sums, to check that the writer round-trips.
+    local function restoreMotionBucket(bucket: any): any
+        local count: number = tonumber(bucket.count) or 0
+        local residual: any = bucket.meanConstantVelocityResidual or {}
+        local errors: any = bucket.meanModelError or {}
+        return {
+            count = count,
+            durationSum = bucket.durationSum or (bucket.meanDurationSeconds or 0) * count,
+            horizontalLeadCount = bucket.horizontalLeadCount or (bucket.meanHorizontalLeadSeconds and count or 0),
+            horizontalLeadSum = bucket.horizontalLeadSum or (bucket.meanHorizontalLeadSeconds or 0) * count,
+            verticalLeadCount = bucket.verticalLeadCount or (bucket.meanVerticalLeadSeconds and count or 0),
+            verticalLeadSum = bucket.verticalLeadSum or (bucket.meanVerticalLeadSeconds or 0) * count,
+            residualXSum = bucket.residualXSum or (residual[1] or 0) * count,
+            residualYSum = bucket.residualYSum or (residual[2] or 0) * count,
+            residualZSum = bucket.residualZSum or (residual[3] or 0) * count,
+            constantVelocityErrorSum = bucket.constantVelocityErrorSum or (errors.constantVelocity or 0) * count,
+            observedAccelerationErrorSum = bucket.observedAccelerationErrorSum or (errors.observedAcceleration or 0) * count,
+            airborneBallisticErrorSum = bucket.airborneBallisticErrorSum or (errors.airborneBallistic or 0) * count,
+        }
+    end
+''',
                section(BASE, "    local function motionModelPayload(", "    local function median("),
                section(BASE, "    local function preserveFailedSnapshot", "    local function normalizeGun"), r'''
 local MAX_EVENTS=2400

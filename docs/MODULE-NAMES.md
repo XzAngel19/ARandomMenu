@@ -1,7 +1,7 @@
 # Module names
 
-Every universal module now has one name in one style, `ModuleName`: no spaces,
-and the menu shows the same name as the file in `src/games/universal/`.
+Every module now has one name in one style, `ModuleName`: no spaces, and the menu
+shows the same name as the file. Universal modules come first, then MM2.
 
 The saved key does **not** change with the name. Your settings and keybinds from
 before keep working, and the menu's search still finds a card by its old name
@@ -63,3 +63,37 @@ others were renamed and nothing else.
 | AnimationPlayer | Fixed: turning it on raised an error and a saved ID did nothing when picked. Also loops reliably, survives a respawn and changes speed at once. |
 | RejoinServer | Joins another server when yours is full or closed. |
 | ServerTools | Asks for the place name once instead of every second, and marks subplaces correctly. |
+
+## MM2
+
+| Old name in the menu | New name | Old file | Saved key |
+| --- | --- | --- | --- |
+| Gun Aimbot | **GunAimbot** | Blatant/Shoot.lua | `MM2.Shoot` |
+| KnifeStab | same | Blatant/KnifeAura.lua | `Universal.KillAura` |
+| Auto Shoot | **AutoShoot** | same | `MM2.AutoShoot` |
+| Knife Throw | **KnifeThrow** | same | `MM2.KnifeThrow` |
+| Coin ESP | **CoinESP** | Render/CoinEsp.lua | `MM2.CoinESP` |
+| Blurt Roles | **BlurtRoles** | same | `MM2.BlurtRoles` |
+| Notifications | **RoundAlerts** | Other/Notifications.lua | `MM2.Notifications` |
+| Auto Unbox | **AutoUnbox** | same | `MM2.AutoUnbox` |
+| Auto Farm | **AutoFarm** | same | `MM2.AutoFarm` |
+| Auto Vote | **AutoVote** | same | `MM2.AutoVote` |
+| Auto Win | **AutoWin** | same | `MM2.AutoWin` |
+| Coins Aura | **CoinAura** | Other/CoinsAura.lua | `MM2.CoinsAura` |
+| Gun Aura | **GunAura** | same | `MM2.GunAura` |
+| Get All Emotes | **EmoteUnlocker** | Other/GetAllEmotes.lua | `MM2.GetAllEmotes` |
+| Fling | same | same | `MM2.Fling` |
+
+These have no card of their own; they add options to another card or serve the rest:
+
+| New file | Old file | What it is |
+| --- | --- | --- |
+| Render/GunTrapESP.lua | Render/RoundEsp.lua | the Gun ESP and Trap ESP options of ItemESP |
+| Movement/MapTeleport.lua | Movement/Teleport.lua | the MM2 options of Teleport |
+| Movement/Sprint.lua | same | the Sprint button of SpeedControl |
+| Other/FlingEngine.lua | same | the engine behind Fling |
+| Prediction.lua | same | shared by the gun and knife cards |
+
+The MM2 cards work as before; only their names and files changed. The one thing
+that behaves differently is the cleanup: unloading MM2 now also closes the
+role-select events and removes the marker folder and the cooldown bar.

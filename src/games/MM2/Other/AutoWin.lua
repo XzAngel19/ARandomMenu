@@ -18,6 +18,9 @@ function Module.init(runtime: any): any
 
     local findDroppedGun: any = core.findDroppedGun
     local findMM2Map: any = core.findMM2Map
+    local findLobbyReferencePart: any = core.findLobbyReferencePart
+    local mapReferencePart: any = core.mapReferencePart
+    local watchOwnTools: any = core.watchOwnTools
     local findMurderer: any = core.findMurderer
     local findSheriff: any = core.findSheriff
     local getGunOriginCFrame: any = core.getGunOriginCFrame
@@ -65,7 +68,7 @@ function Module.init(runtime: any): any
     local savedCollide: {[Instance]: boolean} = {}
     local savedCustomProps: {[BasePart]: PhysicalProperties?} = {}
     local victimSnapshots: {[BasePart]: {cframe: CFrame, anchored: boolean, canCollide: boolean}} = {}
-    local toolConnections: {RBXScriptConnection} = {}
+    local stopWatchingTools: () -> () = function(): () end
     local flingAngle: number = 0
 
     local function updateWinOverlay(): ()
@@ -124,37 +127,6 @@ function Module.init(runtime: any): any
         return character, humanoid, root
     end
 
-    local function findLobbyReferencePart(): BasePart?
-        for _, child: Instance in ipairs(workspace:GetChildren()) do
-            local lowerName: string = string.lower(tostring(child.Name))
-            local isLobby: boolean = string.find(lowerName, "lobby", 1, true) ~= nil
-                or child:FindFirstChild("VotePads", true) ~= nil
-                or child:FindFirstChild("VotePad1", true) ~= nil
-                or child:FindFirstChild("VoteIcons", true) ~= nil
-            if isLobby then
-                local votePads: Instance? = child:FindFirstChild("VotePads", true)
-                if votePads then
-                    local padPart: BasePart? = votePads:FindFirstChildWhichIsA("BasePart", true)
-                    if padPart then
-                        return padPart
-                    end
-                end
-                local spawns: Instance? = child:FindFirstChild("Spawns", true)
-                if spawns then
-                    local spawnPart: BasePart? = spawns:FindFirstChildWhichIsA("BasePart", true)
-                    if spawnPart then
-                        return spawnPart
-                    end
-                end
-                local anyPart: BasePart? = child:FindFirstChildWhichIsA("BasePart", true)
-                if anyPart then
-                    return anyPart
-                end
-            end
-        end
-        return nil
-    end
-
     -- True as soon as the player's character is on the MM2 map, even during
     -- the pre-round countdown before roles or weapons have been handed out.
     local function isCharacterOnMap(root: BasePart): (boolean, Vector3?)
@@ -170,20 +142,7 @@ function Module.init(runtime: any): any
         if lobbyPart and (rootPos - lobbyPart.Position).Magnitude <= 350 then
             return false, nil
         end
-        local refPart: BasePart? = nil
-        local spawns: Instance? = (map :: Instance):FindFirstChild("Spawns")
-        if spawns then
-            refPart = spawns:FindFirstChildWhichIsA("BasePart", true)
-        end
-        if not refPart then
-            local coinContainer: Instance? = (map :: Instance):FindFirstChild("CoinContainer")
-            if coinContainer then
-                refPart = coinContainer:FindFirstChildWhichIsA("BasePart", true)
-            end
-        end
-        if not refPart then
-            refPart = (map :: Instance):FindFirstChildWhichIsA("BasePart", true)
-        end
+        local refPart: BasePart? = mapReferencePart(map :: Instance)
         if refPart then
             if (rootPos - refPart.Position).Magnitude > 1500 then
                 return false, nil
@@ -952,69 +911,10 @@ function Module.init(runtime: any): any
         setStatus("AutoWin: safe above map")
     end
 
-    local function clearToolConnections(): ()
-        for _, conn: RBXScriptConnection in ipairs(toolConnections) do
-            pcall(function(): ()
-                conn:Disconnect()
-            end)
-        end
-        table.clear(toolConnections)
-    end
-
-    local function watchToolContainer(container: Instance?): ()
-        if not container
-            or (type((container :: any).ChildAdded) ~= "table"
-                and typeof((container :: any).ChildAdded) ~= "RBXScriptSignal") then
-            return
-        end
-        pcall(function(): ()
-            local conn: RBXScriptConnection = (container :: any).ChildAdded:Connect(
-                function(child: Instance): ()
-                    if autoWinActive
-                        and child
-                        and (child.Name == "Gun" or child.Name == "Knife") then
-                        autoWinTick()
-                    end
-                end
-            )
-            table.insert(toolConnections, conn)
-        end)
-    end
-
-    local function setupInstantWeaponWatchers(): ()
-        clearToolConnections()
-        if not LocalPlayer then
-            return
-        end
-        watchToolContainer(LocalPlayer.Character)
-        watchToolContainer(LocalPlayer:FindFirstChildOfClass("Backpack"))
-        pcall(function(): ()
-            if LocalPlayer.CharacterAdded then
-                table.insert(
-                    toolConnections,
-                    LocalPlayer.CharacterAdded:Connect(function(newChar: Model): ()
-                        watchToolContainer(newChar)
-                        watchToolContainer(LocalPlayer:FindFirstChildOfClass("Backpack"))
-                    end)
-                )
-            end
-            if LocalPlayer.ChildAdded then
-                table.insert(
-                    toolConnections,
-                    LocalPlayer.ChildAdded:Connect(function(child: Instance): ()
-                        if child and child:IsA("Backpack") then
-                            watchToolContainer(child)
-                        end
-                    end)
-                )
-            end
-        end)
-    end
-
     local function toggleAutoWin(enabled: boolean): ()
         autoWinActive = enabled == true
         disconnectFeatureConnection("MM2AutoWin")
-        clearToolConnections()
+        stopWatchingTools()
         if not enabled then
             wasOnMap = false
             participatedInRound = false
@@ -1027,7 +927,11 @@ function Module.init(runtime: any): any
             setStatus(nil)
             return
         end
-        setupInstantWeaponWatchers()
+        stopWatchingTools = watchOwnTools({"Gun", "Knife"}, function(): ()
+            if autoWinActive then
+                autoWinTick()
+            end
+        end)
         featureConnections.MM2AutoWin = TaskManager:Connect(autoWinTick, nil, "MM2 AutoWin")
         autoWinTick()
     end

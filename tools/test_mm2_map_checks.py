@@ -23,6 +23,8 @@ def section(text, start, end):
 lobby = section(BASE, "local function isRootNearLobby", "local function detectRoundPhase")
 map_check = section(AUTO_WIN, "    local function isCharacterOnMap", "    local function restoreVictims")
 
+map_part = section(BASE, "local function mapReferencePart", "\nreturn {")
+
 script = r'''
 type BasePart = any
 type Instance = any
@@ -44,7 +46,7 @@ local activeMap = map
 local function findMM2Map() return activeMap end
 local function findLobbyReferencePart() return lobbyPart end
 local function lobbyReferencePart() return lobbyPart end
-''' + lobby + "\n" + map_check + r'''
+''' + lobby + "\n" + map_part + "\n" + map_check + r'''
 assert(isRootNearLobby(root, {}) == true, "350 studs is still lobby")
 local onMap = isCharacterOnMap(root)
 assert(not onMap, "AutoWin must not treat the nearby lobby as a map")

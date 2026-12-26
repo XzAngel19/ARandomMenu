@@ -44,7 +44,7 @@ local function fireCFrameShotImmediate() table.insert(sends, 'CFrame'); return t
 local state = {mm2FireGunShot=function(_, opts) table.insert(sends, opts.silent and 'CFrame' or 'Bullet'); return true end}
 local function getGunOriginCFrame() return CFrame.new(Vector3.zero) end
 local AutoShootFeature = {enabled=true, SetStatus=function() end, updateExpandedSize=function() end}
-''' + section(AUTO, '    local function autoShootTick()', '    local function watchToolContainer(') + r'''
+''' + section(AUTO, '    local function autoShootTick()', '    local function updateStatus(') + r'''
 for _, mode in ipairs({'Bullet','CFrame','Experimental'}) do
     settings.mode=mode; settings.proximity=false; now+=1
     local count=#sends; autoShootTick()
