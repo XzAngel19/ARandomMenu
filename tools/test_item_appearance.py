@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
-source = (ROOT / 'src/games/universal/Render/ItemRender.lua').read_text().split('function Module.init(', 1)[0]
+source = (ROOT / 'src/games/universal/Render/ItemESP.lua').read_text().split('function Module.init(', 1)[0]
 script = r'''
 local V={};local mt={}
 function V.new(x,y,z) return setmetatable({X=x,Y=y,Z=z},mt) end

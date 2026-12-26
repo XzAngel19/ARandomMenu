@@ -47,12 +47,12 @@ fling = (ROOT / 'src/games/MM2/Other/FlingEngine.lua').read_text()
 assert '\n        "Auto Fling Selected Target",\n' not in fling, 'Auto Fling must stay deleted'
 assert 'configData.states["MM2.Fling.AutoFlingSelectedTarget"] = nil' in fling, \
     'the stale Auto Fling key must be dropped at boot'
-assert '"Touch Fling"' not in fling, 'Walk Fling is its own card now, not an option here'
+assert '"Touch Fling"' not in fling, 'WalkFling is its own card now, not an option here'
 assert 'FLING_VELOCITY' in fling and '9e7' in fling, 'Fling must use the SkidFling velocity'
 walkfling = (ROOT / 'src/games/universal/Blatant/WalkFling.lua').read_text()
-assert '"Walk Fling"' in walkfling, 'Walk Fling must be its own module'
+assert '"WalkFling"' in walkfling, 'WalkFling must be its own module'
 assert 'configData.states["Universal.WalkFling"] = false' in walkfling, \
-    'Walk Fling must never be restored from the saved config'
+    'WalkFling must never be restored from the saved config'
 assert 'MAP_FLING_WARMUP_SECONDS' in auto_win, 'Auto Win must wait for map load before Fling Sheriff'
 
 print('PASS Auto Shoot and Knife Throw are independent Utilities/Exploits modules with required options')

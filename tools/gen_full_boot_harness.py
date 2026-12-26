@@ -841,18 +841,18 @@ do
     assert(Lighting.EnvironmentSpecularScale == 0.1 and Lighting.GlobalShadows == false,
       "removing Shaders must leave the place lighting untouched")
     print("[HARNESS] SHADERS REMOVED")
-    local freeze = findFeature("Freeze Animations")
-    assert(freeze, "Freeze Animations feature must exist after boot")
+    local freeze = findFeature("MotionFreeze")
+    assert(freeze, "MotionFreeze feature must exist after boot")
     for cycle = 1, 2 do
       local okF, errF = pcall(freeze.onToggle, true)
-      assert(okF, "Freeze Animations ON must not error: " .. tostring(errF))
+      assert(okF, "MotionFreeze ON must not error: " .. tostring(errF))
       -- mode switches while enabled re-apply the feature (the stuck-anchor
       -- bug); exercise it like the cycle option does
       local okR1 = pcall(freeze.onToggle, false)
       local okR2 = pcall(freeze.onToggle, true)
-      assert(okR1 and okR2, "Freeze Animations re-apply must not error")
+      assert(okR1 and okR2, "MotionFreeze re-apply must not error")
       local okFOff, errFOff = pcall(freeze.onToggle, false)
-      assert(okFOff, "Freeze Animations OFF must not error: " .. tostring(errFOff))
+      assert(okFOff, "MotionFreeze OFF must not error: " .. tostring(errFOff))
     end
     print("[HARNESS] FREEZE MOVEMENTS TOGGLE CYCLES CLEAN")
     local coinsAura = findFeature("Coins Aura")
@@ -878,14 +878,14 @@ do
     local okAVOff, errAVOff = pcall(autoVote.onToggle, false)
     assert(okAVOff, "Auto Vote OFF must not error: " .. tostring(errAVOff))
     print("[HARNESS] COINS AURA + GUN AURA + AUTO VOTE TOGGLE CYCLES CLEAN")
-    local infiniteJump = findFeature("Infinite Jump")
-    assert(infiniteJump and infiniteJump.categoryName == "Exploits", "Infinite Jump standalone module must exist in Exploits")
-    local airWalk = findFeature("Air Walk")
-    assert(airWalk and airWalk.categoryName == "Exploits", "Air Walk standalone module must exist in Exploits")
+    local infiniteJump = findFeature("InfiniteJump")
+    assert(infiniteJump and infiniteJump.categoryName == "Exploits", "InfiniteJump standalone module must exist in Exploits")
+    local airWalk = findFeature("AirWalk")
+    assert(airWalk and airWalk.categoryName == "Exploits", "AirWalk standalone module must exist in Exploits")
     local okAWOn, errAWOn = pcall(airWalk.onToggle, true)
-    assert(okAWOn, "Air Walk ON must not error: " .. tostring(errAWOn))
+    assert(okAWOn, "AirWalk ON must not error: " .. tostring(errAWOn))
     local okAWOff, errAWOff = pcall(airWalk.onToggle, false)
-    assert(okAWOff, "Air Walk OFF must not error: " .. tostring(errAWOff))
+    assert(okAWOff, "AirWalk OFF must not error: " .. tostring(errAWOff))
     local autoWin = findFeature("Auto Win")
     assert(autoWin and autoWin.categoryName == "Utilities", "Auto Win module must exist in Utilities")
     assert(autoWin.options:FindFirstChild("Option_SheriffWins"), "Auto Win must expose Sheriff Wins overlay")
@@ -979,16 +979,16 @@ do
     end
     local killAuraModule = ex.state.framework:GetModule("KillAura")
     assert(killAuraModule and killAuraModule.Options["Kill All"] and killAuraModule.Options["Kill Player"],
-      "Knife Stab must expose Kill All and Kill Player")
-    assert(not findFeature("KillAura"), "MM2 must show Knife Stab instead of a second KillAura")
+      "KnifeStab must expose Kill All and Kill Player")
+    assert(not findFeature("KillAura"), "MM2 must show KnifeStab instead of a second KillAura")
     assert(not (ex.state.clickGui.categories or {}).Combat, "Combat window must not exist")
-    assert(ex.state.moduleSearch.Resolve("Knife Stab").status == "success", "Knife Stab must be searchable")
+    assert(ex.state.moduleSearch.Resolve("KnifeStab").status == "success", "KnifeStab must be searchable")
     assert(ex.state.moduleSearch.Resolve("Aim Assist").entry.displayName == "Aimbot", "old Aimbot search alias must work")
     local expected = {
-      Render = {"ItemESP", "PlayerESP", "Chams", "Nametags", "HP", "Player Pointers", "NPCESP", "FOV", "Fullbright", "X-Ray", "Zoom", "Markers"},
-      Exploits = {"Aimbot", "Knife Stab", "Gun Aimbot", "Knife Throw", "Fly", "Noclip", "Wall Crawling", "Speed Settings", "Jump Settings", "Proximity Prompts", "Walk Fling"},
-      Utilities = {"Auto Shoot", "Teleport", "Freeze Animations", "Invisibility", "Anti Fling", "Server Settings"},
-      World = {"Improve FPS", "Gravity", "Anti AFK", "Blurt Roles", "FreeCam", "Disguise"},
+      Render = {"ItemESP", "PlayerESP", "Chams", "NameTags", "HealthBars", "PlayerArrows", "NpcESP", "FieldOfView", "Fullbright", "XRay", "CameraZoom", "Waypoints"},
+      Exploits = {"Aimbot", "KnifeStab", "Gun Aimbot", "Knife Throw", "Fly", "Noclip", "WallClimb", "SpeedControl", "JumpControl", "ProximityPrompts", "WalkFling"},
+      Utilities = {"Auto Shoot", "Teleport", "MotionFreeze", "Invisibility", "AntiFling", "ServerTools"},
+      World = {"Optimizer", "Gravity", "AntiAFK", "Blurt Roles", "FreeCam", "Disguise"},
     }
     for category, names in pairs(expected) do
       local ranks = {}
@@ -1111,7 +1111,7 @@ do
     end
     assert(not findFeature("Time Changer"))
     -- v185 removed only the universal cards; MM2 retains its internal
-    -- engine for Auto Farm/Auto Win and Walk Fling stays universal.
+    -- engine for Auto Farm/Auto Win and WalkFling stays universal.
     -- v190 restores an MM2-ONLY Fling card, so "Fling" exists again but its
     -- identity is the MM2 card, never the removed universal one.
     assert(not findFeature("Swim Walk") and not findFeature("Anti Void"),
@@ -1136,22 +1136,22 @@ do
     assert(ex.state.mm2PerformFling ~= nil, "the Fling engine stays exported for Auto Farm/Auto Win")
     assert(not findFeature("Ghost") and not findFeature("Motion Lock"),
       "v190 renames Ghost and Motion Lock")
-    assert(not findFeature("Arrows") and findFeature("Player Pointers"),
-      "v191 renames Arrows to Player Pointers")
-    assert(not findFeature("Swim") and findFeature("Air Swim"),
-      "v191 renames Swim to Air Swim")
-    assert(findFeature("Invisibility") and findFeature("Freeze Animations"),
-      "v190 exposes Invisibility and Freeze Animations")
+    assert(not findFeature("Arrows") and findFeature("PlayerArrows"),
+      "v191 renames Arrows to PlayerArrows")
+    assert(not findFeature("Swim") and findFeature("AirSwim"),
+      "v191 renames Swim to AirSwim")
+    assert(findFeature("Invisibility") and findFeature("MotionFreeze"),
+      "v190 exposes Invisibility and MotionFreeze")
     assert(type(ex.state.mm2PerformFling) == "function", "MM2 Farm/Win fling export missing")
     assert(type(ex.state.mm2FlingStep) == "function", "MM2 per-frame fling export missing")
-    local walkFling = findFeature("Walk Fling")
+    local walkFling = findFeature("WalkFling")
     assert(walkFling and walkFling.categoryName == "Exploits" and not walkFling.options:FindFirstChild("Option_Power"))
-    local prompt = findFeature("Proximity Prompts")
+    local prompt = findFeature("ProximityPrompts")
     assert(prompt and prompt.configKey == "Universal.InteractExtender" and prompt.options:FindFirstChild("Option_Clickdetectors"),
       "renamed prompts preserve old config and Click detectors")
-    local jump = ex.state.framework:GetModule("Infinite Jump")
-    assert(jump and jump.Options.Mode, "Infinite Jump exposes the Normal/Rise mode")
-    local antiFling = findFeature("Anti Fling")
+    local jump = ex.state.framework:GetModule("InfiniteJump")
+    assert(jump and jump.Options.Mode, "InfiniteJump exposes the Normal/Rise mode")
+    local antiFling = findFeature("AntiFling")
     assert(antiFling and antiFling.options:FindFirstChild("Option_PlayerShield")
       and antiFling.options:FindFirstChild("Option_ImpactShield"), "Collision Shield options missing")
     local fullbright=ex.state.framework:GetModule("Fullbright")
@@ -1161,7 +1161,7 @@ do
     assert(ex.state.framework:GetModule("FreeCam").Options["Spectate Player"])
     assert(ex.state.framework:GetModule("FreeCam").Options.Spectate)
     assert(not ex.state.framework:GetModule("Spectate"))
-    local markers=ex.state.framework:GetModule("Markers")
+    local markers=ex.state.framework:GetModule("Waypoints")
     assert(markers and markers.Options["Save here"] and not markers.Options.Coordinates.Visible)
     markers.Options.Name.Metadata.callback("Harness place")
     markers.Options["Save here"].Metadata.callback()
@@ -1175,7 +1175,7 @@ do
     assert(ex.state.framework:GetModule("Teleport").Options.Point)
     assert(markers.Options.Touch and markers.Options["Save coordinates"])
     assert(markers.Options.Coordinates.Object.PlaceholderText=="x, y, z", "framework must apply the actual textbox placeholder")
-    local xray=ex.state.framework:GetModule("X-Ray")
+    local xray=ex.state.framework:GetModule("XRay")
     assert(xray and xray.Options.Transparency and xray.Options["Keep visible"])
     xray.Options.Scope.Object.MouseButton1Click:Fire()
     local chooser=CoreGui:FindFirstChild("Wurst"):FindFirstChild("ChoiceList")
@@ -1221,18 +1221,18 @@ do
     assert(ghost.Options["WalkSpeed"].Value==16)
     assert(not ghost.Options.Outline and not ghost.Options["Sprint multiplier"]
         and not ghost.Options["Void guard"], "v189 removed Outline, Sprint multiplier and Void guard")
-    assert(ex.state.framework:GetModule("Speed Settings").Options.Speed.Value==5000,"restoring a profile must not clamp to the drag range")
-    local speedInput=ex.state.framework:GetModule("Speed Settings").Options.Speed.Object:FindFirstChild("Slider"):FindFirstChild("NumericValue")
+    assert(ex.state.framework:GetModule("SpeedControl").Options.Speed.Value==5000,"restoring a profile must not clamp to the drag range")
+    local speedInput=ex.state.framework:GetModule("SpeedControl").Options.Speed.Object:FindFirstChild("Slider"):FindFirstChild("NumericValue")
     for _,value in ipairs({"1000","5000","1e12"}) do
         speedInput.Focused:Fire();speedInput.Text=value;speedInput.FocusLost:Fire()
-        assert(ex.state.framework:GetModule("Speed Settings").Options.Speed.Value==tonumber(value))
+        assert(ex.state.framework:GetModule("SpeedControl").Options.Speed.Value==tonumber(value))
     end
     ex.state.valueControls["Universal.Speed.Speed"].apply(5000)
-    assert(ex.state.framework:GetModule("Speed Settings").Options.Speed.Value==5000)
+    assert(ex.state.framework:GetModule("SpeedControl").Options.Speed.Value==5000)
     speedInput.Focused:Fire();speedInput.Text="1e999";speedInput.FocusLost:Fire()
-    assert(ex.state.framework:GetModule("Speed Settings").Options.Speed.Value==5000,"reject infinity without corrupting the previous value")
+    assert(ex.state.framework:GetModule("SpeedControl").Options.Speed.Value==5000,"reject infinity without corrupting the previous value")
     ex.state.valueControls["Universal.Speed.Speed"].apply(32)
-    local speed = ex.state.framework:GetModule("Speed Settings")
+    local speed = ex.state.framework:GetModule("SpeedControl")
     assert(speed and speed.Options.Sprint, "Sprint must be an option of Speed")
     -- Vehicle options visibility tests simplified due to mock limitations
     
@@ -1240,7 +1240,7 @@ do
     assert(sprintBinding and sprintBinding.key == Enum.KeyCode.Unknown, "Sprint needs an unassigned configurable key slot")
     assert(sprintBinding.hold and speed.Options.Sprint.Metadata.type == "action", "Sprint must be a held action, not toggle")
     
-    local jump = ex.state.framework:GetModule("Jump Settings")
+    local jump = ex.state.framework:GetModule("JumpControl")
     -- Jump options visibility tests simplified due to mock limitations
     if jump.Options["Infinite jump"] then
         pcall(function()
@@ -1256,7 +1256,7 @@ do
     assert(ex.state.mm2Prediction and type(ex.state.mm2Prediction.gunAim) == "function", "MM2 Prediction must own aiming")
     assert(type(ex.state.mm2Core.validateGunShot) == "function" and type(ex.state.mm2Core.isWeaponPathClear) == "function")
     
-    -- Gun Aimbot, Knife Stab and Auto Shoot are independent real cards.
+    -- Gun Aimbot, KnifeStab and Auto Shoot are independent real cards.
     local shoot = findFeature("Gun Aimbot")
     local aimMethod = ex.state.valueControls["MM2.Shoot.Aimmethod"]
     assert(shoot and aimMethod and shoot.options:FindFirstChild("Section_Gun"))
@@ -1266,8 +1266,8 @@ do
     assert(ex.state.shortcutBindings["MM2.Shoot"], "Shoot keeps its main activation shortcut")
     assert(not shoot.options:FindFirstChild("Option_AutoShoot") and not shoot.options:FindFirstChild("Option_KnifeThrow"),
       "independent cards must not be duplicated in Gun Aimbot")
-    local knife = findFeature("Knife Stab")
-    assert(knife and knife.configKey == "Universal.KillAura", "Knife Stab keeps existing key bindings and config")
+    local knife = findFeature("KnifeStab")
+    assert(knife and knife.configKey == "Universal.KillAura", "KnifeStab keeps existing key bindings and config")
     local auraModule = ex.state.framework:GetModule("KillAura")
     assert(auraModule.CombatAdapter and not auraModule.Options.Reach.Visible, "MM2 must not run/display duplicate generic melee controls")
     auraModule:Toggle(true);assert(ex.state.mm2KnifeRuntime.masterEnabled)
@@ -1275,7 +1275,7 @@ do
     auraModule:Toggle(false);assert(not ex.state.mm2KnifeRuntime.masterEnabled)
     assert(ex.state.mm2KnifeRuntime.auraWanted, "master OFF retains the selected attack")
     local auraRange = knife.options:FindFirstChild("Option_AuraRange")
-    assert(auraRange and auraRange.Visible, "Knife Aura is the default Knife Stab attack")
+    assert(auraRange and auraRange.Visible, "Knife Aura is the default KnifeStab attack")
     ex.state.toggleControls["Universal.KillAura.KnifeAura"].setChecked(false)
     assert(not auraRange.Visible)
     ex.state.toggleControls["Universal.KillAura.KnifeAura"].setChecked(true)
@@ -1306,8 +1306,8 @@ do
     pcall(function()
     local chams = ex.state.framework:GetModule("Chams")
     local esp = ex.state.framework:GetModule("PlayerESP")
-    local names = ex.state.framework:GetModule("Nametags")
-    local hp = ex.state.framework:GetModule("HP")
+    local names = ex.state.framework:GetModule("NameTags")
+    local hp = ex.state.framework:GetModule("HealthBars")
     assert(chams and esp and names and hp)
     assert(not chams.Options.Nametags and not chams.Options["Nametag distance"])
     assert(not esp.Options["Name tags"] and not esp.Options["Health bar"] and not esp.Options["Health text"])
@@ -1344,7 +1344,7 @@ do
     tp.Options.Destination.Metadata.callback("MM2")
     assert(tp.Options["Auto Get Gun"].Visible and not tp.Options.Movement.Visible)
 
-    local spider = findFeature("Wall Crawling")
+    local spider = findFeature("WallClimb")
     assert(not spider.options:FindFirstChild("Option_CeilingWalk"))
     assert(spider.options:FindFirstChild("Option_Climbstate").Visible)
     assert(not spider.options:FindFirstChild("Option_Impulseinterval").Visible)
@@ -1372,7 +1372,7 @@ do
     assert(ex.state.clickGui and not ex.state.clickGui.categories.Fun, "Fun window must be removed")
     local freecam = ex.state.framework:GetModule("FreeCam")
     assert(freecam and freecam.Category == "World" and freecam.Options.Speed and freecam.Options.Sensitivity)
-    local zoom = findFeature("Zoom")
+    local zoom = findFeature("CameraZoom")
     assert(zoom and zoom.options:FindFirstChild("Option_Throughwalls"), "Zoom must expose its wall bypass")
     assert(ex.state.toggleKey == Enum.KeyCode.RightShift, "menu-only default must be RShift")
     for _, binding in pairs(ex.state.shortcutBindings) do

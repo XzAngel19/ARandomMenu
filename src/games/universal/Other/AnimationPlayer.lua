@@ -4,7 +4,7 @@ export type Runtime = {
 }
 
 local Module = {
-    Name = "Animations",
+    Name = "AnimationPlayer",
     PlaceId = 0,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -112,10 +112,7 @@ function Module.init(context: Runtime): any
         local myTrack: AnimationTrack = track
         local conn: RBXScriptConnection? = nil
         conn = track.Stopped:Connect(function()
-            if conn then
-                pcall(function() conn:Disconnect() end)
-                conn = nil
-            end
+            -- Stays connected: another animation can stop this one many times.
             if isPlaying and myTrack == currentTrack and activeCard and activeCard.Enabled then
                 -- replay
                 pcall(function()
@@ -140,12 +137,9 @@ function Module.init(context: Runtime): any
     end
 
     local function saveCurrent(): ()
-        local id: string? = string.match(tostring(currentId or activeCard and activeCard.Options["Animation ID"].Value or ""), "%d+")
-        if not id then
-            -- Try from textbox
-            local raw: any = activeCard and activeCard.Options["Animation ID"] and activeCard.Options["Animation ID"].Value or ""
-            id = string.match(tostring(raw or ""), "%d+")
-        end
+        -- What is typed wins over what is playing.
+        local typed: any = activeCard and activeCard.Options["Animation ID"].Value
+        local id: string? = string.match(tostring(typed or ""), "%d+") or string.match(currentId, "%d+")
         if not id then
             if activeCard then activeCard:Notify("Enter an animation ID first") end
             return
@@ -176,8 +170,11 @@ function Module.init(context: Runtime): any
         end
     end
 
-    local card: any = framework.Categories.World:CreateModule({
-        Name = "Animations",
+    -- Declared first: the callback below reads `card`, and inside its own
+    -- `local card = ...` that name is still an empty global.
+    local card: any
+    card = framework.Categories.World:CreateModule({
+        Name = "AnimationPlayer",
         Category = "World",
         ConfigKey = "Universal.Animations",
         Tooltip = "Plays any animation ID on your character with Animator, visible to others. Save IDs and click to replay.",
@@ -187,6 +184,14 @@ function Module.init(context: Runtime): any
                 if activeCard then activeCard:SetStatus(nil) end
                 return
             end
+            card:Clean(stopCurrent)
+            card:Event(LocalPlayer.CharacterAdded, function(character: any): ()
+                if currentId == "" then return end
+                character:WaitForChild("Humanoid", 10)
+                if card.Enabled then
+                    playAnimation(currentId, currentSpeed)
+                end
+            end)
             local id: string = tostring(card.Options["Animation ID"].Value or "")
             local speed: number = tonumber(card.Options["Speed"].Value) or 1
             if string.match(id, "%d+") then
@@ -208,16 +213,20 @@ function Module.init(context: Runtime): any
 
     card:CreateSlider({
         Name = "Speed",
-        Min = 1,
+        Min = 0.1,
         Max = 5,
         Step = 0.1,
+        Decimal = 1,
         Default = 1,
+        Function = function(value: number): ()
+            currentSpeed = math.clamp(tonumber(value) or 1, 0.1, 999)
+            if currentTrack then
+                pcall(function() currentTrack:AdjustSpeed(currentSpeed) end)
+                card:SetStatus("Playing " .. currentId .. " · " .. tostring(currentSpeed) .. "x")
+            end
+        end,
         Tooltip = "Playback speed: 1 = normal, 0.5 = half, 5 = 5x, up to 999 if typed manually. Roblox allows high values.",
     })
-
-    -- The Speed slider's manual input is checked via valueControls, but we also ensure the option can hold up to 999
-    -- by post-processing the slider's apply. The framework already allows typing beyond Max, so we just need to
-    -- ensure the play function clamps to 999, not to 5.
 
     card:CreateButton({
         Name = "Play Animation",
@@ -249,8 +258,10 @@ function Module.init(context: Runtime): any
     })
 
     -- Saved list: clicking an entry replays it (via selection callback)
-    local savedList: any = card:CreateList({
+    local savedList: any
+    savedList = card:CreateList({
         Name = "Saved Animations",
+        Single = true,
         Items = function(): {string}
             local out: {string} = {}
             for _, id: string in ipairs(savedAnims) do
@@ -260,43 +271,19 @@ function Module.init(context: Runtime): any
         end,
         Default = {},
         EmptyText = "No saved yet. Enter an ID and press Save Animation.",
-        Function = function(selected: string, all: {string})
-            if type(selected) ~= "string" or selected == "" then return end
-            -- selected is the last clicked item (or first of all)
-            local id: string = selected
-            -- If multiple selected, take the last one the user clicked
-            if #all > 0 then
-                -- Find which one was just added/selected
-                -- For simplicity, use selected, but if selected is a table (when Single=false, it may be the list),
-                -- handle both cases
-                if type(selected) == "table" then
-                    -- When Single false, selected is the whole list, take last
-                    id = all[#all]
-                end
-            end
-            if not string.match(id or "", "%d+") then return end
+        Function = function(_selected: any, names: {string})
+            local id: string? = names[1]
+            if not id then return end
             local speed: number = tonumber(card.Options["Speed"].Value) or 1
             -- Fill textbox for visibility
             if card.Options["Animation ID"] then
                 -- Try to set the TextBox text and the Value
-                pcall(function()
-                    local opt: any = card.Options["Animation ID"]
-                    if opt.Object then
-                        local tb: any = opt.Object:FindFirstChildOfClass("TextBox")
-                            or opt.Object:FindFirstChild("TextBox")
-                            or opt.Object:FindFirstChild("Input", true)
-                        if tb then tb.Text = id end
-                    end
-                    opt.Value = id
-                end)
+                pcall(function() card.Options["Animation ID"]:Set(id) end)
             end
             currentId = id
             if not card.Enabled then
+                -- Turning it on plays the ID just written to the text box.
                 card:Toggle(true)
-                -- defer play until toggle completes
-                task.defer(function()
-                    if card.Enabled then playAnimation(id, speed) end
-                end)
             else
                 playAnimation(id, speed)
             end
@@ -320,48 +307,6 @@ function Module.init(context: Runtime): any
         end,
         Tooltip = "Click an ID to play it. Saved IDs persist across sessions.",
     })
-
-    -- Keep speed updates live: if already playing, adjust
-    local origSpeedOption: any = card.Options["Speed"]
-    if origSpeedOption and origSpeedOption.Object then
-        -- Hook via the framework's valueControls if available, otherwise poll
-        -- The CreateSlider's Function is called on change, so we use it:
-        -- We need to override the slider's callback to also adjust track speed.
-        -- Instead, we connect via the option's callback if possible.
-        -- The card:CreateSlider already takes a Function, but we didn't pass one that updates track.
-        -- So we add a listener via the host's valueControls or via a loop.
-        -- Simplest: connect to the slider's change via polling in a Render loop.
-        local lastSpeed: number = tonumber(origSpeedOption.Value) or 1
-        card:Render(function()
-            if not card.Enabled or not currentTrack then return end
-            local now: number = tonumber(card.Options["Speed"].Value) or lastSpeed
-            if now ~= lastSpeed then
-                lastSpeed = now
-                local clean: number = math.clamp(now, 0.1, 999)
-                pcall(function() currentTrack:AdjustSpeed(clean) end)
-                currentSpeed = clean
-                if card then card:SetStatus("Playing " .. currentId .. " · " .. tostring(clean) .. "x") end
-            end
-        end)
-    end
-
-    -- Handle respawn: replay if still enabled
-    if LocalPlayer and LocalPlayer.CharacterAdded then
-        local conn: RBXScriptConnection = LocalPlayer.CharacterAdded:Connect(function()
-            if card.Enabled and currentId ~= "" then
-                task.wait(1)
-                if card.Enabled then
-                    playAnimation(currentId, currentSpeed)
-                end
-            end
-        end)
-        card:Clean(function() pcall(function() conn:Disconnect() end) end)
-    end
-
-    -- Also handle Humanoid died: stop
-    card:Clean(function()
-        stopCurrent()
-    end)
 
     activeCleanup = function()
         stopCurrent()

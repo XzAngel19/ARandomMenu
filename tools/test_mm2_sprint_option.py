@@ -4,7 +4,7 @@ import os, subprocess, tempfile
 from pathlib import Path
 from test_mm2_precision import PRELUDE
 ROOT=Path(__file__).resolve().parents[1]
-S=(ROOT/'src/games/universal/Movement/Speed.lua').read_text()
+S=(ROOT/'src/games/universal/Movement/SpeedControl.lua').read_text()
 K=(ROOT/'src/games/MM2/Movement/Sprint.lua').read_text()
 script=PRELUDE+r'''
 Enum.Material={Air='Air'}
@@ -50,7 +50,7 @@ local framework={Categories={Exploits={CreateModule=function(_,d)
  end
  return speed
 end}}}
-function framework:GetModule(n) return (n=='Speed Settings' or n=='Speed Hack') and speed or nil end
+function framework:GetModule(n) return n=='SpeedControl' and speed or nil end
 local standalone
 local TaskManager={Connect=function(_,fn) standalone=fn;return {Disconnect=function() standalone=nil end} end}
 local featureConnections={}

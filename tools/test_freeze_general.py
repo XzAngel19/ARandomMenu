@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = (ROOT / "src/games/universal/Movement/FreezeMovements.lua").read_text()
+SOURCE = (ROOT / "src/games/universal/Movement/MotionFreeze.lua").read_text()
 
 PRELUDE = r'''
 local now = 0

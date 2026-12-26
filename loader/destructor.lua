@@ -141,10 +141,6 @@ local function createRuntimeDestructor(deps: any): any
         -- destructor is built, so passing its cleanup by value captured a no-op.
         "cleanupMM2Runtime",
         "cleanupFrameworkRuntime",
-        "cleanupTRSRuntime",
-        "cleanupVDRuntime",
-        "cleanupBedFightRuntime",
-        "cleanupX2DuelsRuntime",
     }) do
         local cleanup: any = state[key]
         if type(cleanup) == "function" then

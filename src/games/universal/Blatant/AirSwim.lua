@@ -1,8 +1,8 @@
 export type Runtime = {framework: any, entity: any, host: any, services: any}
 
--- v191: renamed "Swim" -> "Air Swim" (visible name only; ConfigKey, state and
+-- v191: renamed "Swim" -> "AirSwim" (visible name only; ConfigKey, state and
 -- keybind stay "Universal.Swim").
-local Module = {Name = "Air Swim", PlaceId = 0, Events = {} :: {[string]: any}, Initialized = false}
+local Module = {Name = "AirSwim", PlaceId = 0, Events = {} :: {[string]: any}, Initialized = false}
 local activeCleanup
 
 function Module.init(context: Runtime): any
@@ -22,7 +22,7 @@ function Module.init(context: Runtime): any
     end
 
     swim = framework.Categories.Exploits:CreateModule({
-        Name = "Air Swim",
+        Name = "AirSwim",
         Category = "Exploits",
         ConfigKey = "Universal.Swim",
         Order = 3,

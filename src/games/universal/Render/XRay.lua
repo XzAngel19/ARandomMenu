@@ -83,7 +83,7 @@ function Module.init(context)
             end
         end
     end
-    card=context.framework.Categories.Render:CreateModule({Name="X-Ray",Category="Render",ConfigKey="Universal.XRay",
+    card=context.framework.Categories.Render:CreateModule({Name="XRay",Category="Render",ConfigKey="Universal.XRay",
         Tooltip="Fade map parts locally. Keep named objects visible; never fade characters or held tools.",Function=function(enabled)
             restoreAll();table.clear(candidates);table.clear(indexed);cursor=1;pause=0
             if not enabled then card:SetStatus(nil);return end

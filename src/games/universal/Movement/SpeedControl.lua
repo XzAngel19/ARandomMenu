@@ -1,6 +1,6 @@
 export type Runtime = {framework: any, entity: any, host: any, services: any}
 
-local Module = {Name = "Speed Settings", PlaceId = 0, Events = {} :: {[string]: any}, Initialized = false}
+local Module = {Name = "SpeedControl", PlaceId = 0, Events = {} :: {[string]: any}, Initialized = false}
 local activeCleanup
 
 function Module.init(context: Runtime): any
@@ -213,7 +213,7 @@ function Module.init(context: Runtime): any
         else teleportElapsed = 0 end
     end
     speed = framework.Categories.Exploits:CreateModule({
-        Name="Speed Settings",Category="Exploits",ConfigKey="Universal.Speed",Order=1,
+        Name="SpeedControl",Category="Exploits",ConfigKey="Universal.Speed",Order=1,
         Tooltip="Movement with full vehicle support. WalkSpeed on foot only; Velocity/Impulse/CFrame/Teleport work in any vehicle or object using velocity.",
         Function=function(enabled)
             restoreWalk(); teleportElapsed, lastMode = 0, nil

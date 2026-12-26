@@ -10,7 +10,7 @@ What this proves, and what it cannot:
   * Power/Retries default to the maximum the engine accepts (12 / 3) and travel
     to `state.mm2PerformFling` as options;
   * a selection stored in the profile never flings at injection;
-  * with Anti Fling ON every path refuses and notifies instead of flinging.
+  * with AntiFling ON every path refuses and notifies instead of flinging.
 
 It does NOT prove Roblox physics or that a server accepts the fling.
 """
@@ -286,7 +286,7 @@ eq(numberOptions["Power"].max, 12, "Power max")
 eq(numberOptions["Retries"].default, 3, "Retries default is the maximum")
 eq(numberOptions["Retries"].min, 0, "Retries min")
 eq(numberOptions["Retries"].max, 3, "Retries max")
-eq(#informationRows, 1, "one information row explains the Anti Fling rule")
+eq(#informationRows, 1, "one information row explains the AntiFling rule")
 
 -- Fling Murderer targets the knife carrier.
 actions["Fling Murderer"].callback()
@@ -322,17 +322,17 @@ toggles["Auto Fling Selected Target"].callback(false)
 eq(state.mm2FlingSettings.autoFling, false, "auto fling disarms")
 assert(featureConnections.MM2FlingAuto == nil, "the ticker is disconnected when auto fling is off")
 
--- Anti Fling ON: every path refuses with a notice, never calling the engine.
+-- AntiFling ON: every path refuses with a notice, never calling the engine.
 state.antiFlingActive = true
 local before = #flingCalls
 local noticesBefore = #notifications
 actions["Fling Murderer"].callback()
 actions["Fling Sheriff"].callback()
 actions["Fling"].callback()
-eq(#flingCalls, before, "Anti Fling ON must not fling anybody")
+eq(#flingCalls, before, "AntiFling ON must not fling anybody")
 eq(#notifications, noticesBefore + 3, "every refused button warns the player")
-assert(string.find(notifications[#notifications], "Anti Fling"), "the notice names Anti Fling")
-eq(card.status, "Anti Fling is ON", "status explains the refusal")
+assert(string.find(notifications[#notifications], "AntiFling"), "the notice names AntiFling")
+eq(card.status, "AntiFling is ON", "status explains the refusal")
 state.antiFlingActive = false
 
 -- Slider changes reach the engine.
@@ -365,7 +365,7 @@ eq(card.status, "Fling engine unavailable", "a missing engine is disclosed")
 
 Module.destroy()
 assert(state.mm2FlingFeature == nil, "destroy retires the published feature")
-print("PASS MM2 Fling card: Murderer/Sheriff/All Innocents/roster/Fling, max Power+Retries, no fling on inject, Anti Fling notice")
+print("PASS MM2 Fling card: Murderer/Sheriff/All Innocents/roster/Fling, max Power+Retries, no fling on inject, AntiFling notice")
 '''
 
 with tempfile.TemporaryDirectory(prefix="mm2-fling-card-") as tmp:

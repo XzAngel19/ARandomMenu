@@ -11,7 +11,7 @@ from test_mm2_precision import PRELUDE
 import audit_menu
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = (ROOT / 'src/games/universal/Render/NPCESP.lua').read_text()
+SOURCE = (ROOT / 'src/games/universal/Render/NpcESP.lua').read_text()
 script = PRELUDE + r'''
 local Vector2={new=function(x,y) return {X=x,Y=y} end}
 local Color3={fromRGB=function() return {} end}
@@ -125,7 +125,7 @@ with tempfile.TemporaryDirectory(prefix='npc-esp-') as tmp:
     replacement = 'values = { ["ClickGUI.Arrows"] = {255, 255, 255}, ["Universal.Speed.Speed"] = 5000, ["Universal.NPCESP.Forcebyname"] = "LegacyName" },'
     assert boot.count(original) == 1
     boot = boot.replace(original, replacement, 1) + r'''
-local npc=ex.state.framework:GetModule('NPCESP')
+local npc=ex.state.framework:GetModule('NpcESP')
 local input=npc and npc.Options['Force by name']
 assert(input and npc.Options['Add forced name'] and npc.Options['Clear forced names'],
  'saved nonempty input must not stop NPCESP boot')

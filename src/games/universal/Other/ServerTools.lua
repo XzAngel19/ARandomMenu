@@ -1,4 +1,4 @@
--- v193: "Server Settings" (Utilities).
+-- v193: "ServerTools" (Utilities).
 --
 -- What it does, and what it deliberately does NOT do:
 --   * It reads the server the player is actually in (Job ID, player count,
@@ -11,7 +11,7 @@
 --     server's settings; a card that claimed to would be lying.
 --
 -- History, so the next edit does not undo it:
---   v191 shipped the card with "Rejoin Server", a readout that only refreshed
+--   v191 shipped the card with "RejoinServer", a readout that only refreshed
 --   while the card was ON, and hops that could land on a full instance.
 --   v192 removed the rejoin, required a free slot for a hop and drew a floating
 --   overlay Frame -- which landed on top of the menu's own options and stopped
@@ -30,7 +30,7 @@ export type Runtime = {
 }
 
 local Module = {
-    Name = "ServerSettings",
+    Name = "ServerTools",
     PlaceId = 0,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -162,37 +162,37 @@ function Module.init(context: Runtime): any
         return string.format("%d:%02d:%02d", hours, minutes, secs)
     end
 
-    -- Place should show the real place name (via MarketplaceService) and
-    -- whether it's a subplace (PlaceId != GameId). Falls back to game.Name.
-    local function placeText(): string
-        local placeOk: boolean, placeId: any = pcall(function(): any
-            return game.PlaceId
-        end)
-        local gameOk: boolean, gameId: any = pcall(function(): any
-            return game.GameId
-        end)
-        local label: string = "Unknown place"
-        -- Try MarketplaceService for the actual place name (most accurate)
-        local marketOk: boolean, marketName: any = pcall(function(): any
-            local ms: any = game:GetService("MarketplaceService")
-            local info: any = ms:GetProductInfo(placeId)
-            return info and info.Name
-        end)
-        if marketOk and type(marketName) == "string" and marketName ~= "" then
-            label = marketName
-        else
-            local nameOk: boolean, name: any = pcall(function(): any
-                return game.Name
+    -- The place name and the experience's main place come from the web and never
+    -- change during a session: ask once, in the background. The readout used to
+    -- ask every second from inside the scheduler.
+    local placeName: string? = nil
+    local rootPlaceId: number? = nil
+    local function loadPlaceDetails(): ()
+        task.spawn(function(): ()
+            pcall(function(): ()
+                local info: any = game:GetService("MarketplaceService"):GetProductInfo(game.PlaceId)
+                if type(info) == "table" and type(info.Name) == "string" and info.Name ~= "" then
+                    placeName = info.Name
+                end
             end)
-            if nameOk and type(name) == "string" and name ~= "" then
-                label = name
-            elseif placeOk and type(placeId) == "number" then
-                label = "Place " .. tostring(placeId)
-            end
+            pcall(function(): ()
+                local body: string = (game :: any):HttpGet(
+                    "https://games.roblox.com/v1/games?universeIds=" .. tostring(game.GameId)
+                )
+                local decoded: any = httpService:JSONDecode(body)
+                rootPlaceId = tonumber(decoded.data[1].rootPlaceId)
+            end)
+        end)
+    end
+
+    local function placeText(): string
+        local label: string = placeName or tostring(game.Name or "")
+        if label == "" then
+            label = "Place " .. tostring(game.PlaceId)
         end
-        if placeOk and gameOk
-            and type(placeId) == "number" and type(gameId) == "number"
-            and placeId ~= gameId then
+        -- GameId is the experience, not a place, so it says nothing about
+        -- subplaces; only the experience's own root place does.
+        if rootPlaceId and rootPlaceId ~= game.PlaceId then
             return label .. " · subplace"
         end
         return label
@@ -339,7 +339,7 @@ function Module.init(context: Runtime): any
                 refreshStats()
             end,
             nil,
-            "Server Settings"
+            "ServerTools"
         )
     end
 
@@ -571,7 +571,7 @@ function Module.init(context: Runtime): any
     end
 
     card = createUniversalFeature(
-        "Server Settings",
+        "ServerTools",
         "Live server readout (Job ID, players, uptime, place) plus hops that only land on a server with a free slot.",
         8,
         function(enabled: boolean): ()
@@ -582,7 +582,7 @@ function Module.init(context: Runtime): any
                 refreshStats()
             end
         end,
-        {categoryName = "Utilities"}
+        {categoryName = "Utilities", configKey = "Universal.ServerSettings"}
     )
     activeCard = card
 
@@ -606,6 +606,7 @@ function Module.init(context: Runtime): any
             .. "a random one instead of failing."
     )
 
+    loadPlaceDetails()
     ensureStatRows()
     refreshStats()
     startTicker()

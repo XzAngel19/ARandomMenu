@@ -5,7 +5,7 @@ export type Runtime = {
 }
 
 local Module = {
-    Name = "FreezeMovements",
+    Name = "MotionFreeze",
     PlaceId = 0,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -654,14 +654,14 @@ function Module.init(context: Runtime): any
             elseif root then
                 lockPosition(root)
             end
-        end, nil, "Freeze Animations")
+        end, nil, "MotionFreeze")
     end
 
-    -- v190: renamed Motion Lock -> Freeze Animations at the player's request.
+    -- v190: renamed Motion Lock -> MotionFreeze at the player's request.
     -- configKey stays "Movement.FreezeMovements", so profiles, keybinds and the
     -- saved mode survive; only the visible title and its task name changed.
     FreezeFeature = createUniversalFeature(
-        "Freeze Animations",
+        "MotionFreeze",
         "Pin the body where it stands, or keep any animation playing while moving",
         4,
         toggleFreezeMovements,

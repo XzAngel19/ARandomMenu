@@ -67,11 +67,6 @@ function Module.init(context: any): any
         local registry: any = configuration.registry or universalFeatures
         local sectionName: string = configuration.section
             or (registry == mm2Features and "MM2")
-            or (registry == state.trsFeatures and "TRS")
-            or (registry == state.vdFeatures and "VD")
-            or (registry == state.bedFightFeatures and "BedFight")
-            or (registry == state.bedWarsFeatures and "BedWars")
-            or (registry == state.mvsdFeatures and "MVSD")
             or (registry == movementFeatures and "Movement")
             or "Universal"
         local configKey: string = configuration.configKey

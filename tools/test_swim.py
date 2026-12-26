@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = (ROOT / "src/games/universal/Blatant/Swim.lua").read_text()
+SOURCE = (ROOT / "src/games/universal/Blatant/AirSwim.lua").read_text()
 
 script = r'''
 local vmt = {}

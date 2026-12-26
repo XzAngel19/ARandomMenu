@@ -102,13 +102,13 @@ ex.state.applyCardSkin=oldSkin;oldSkin(f,false);f.syncBindSquare();check(true)
 UserInputService.InputBegan:Fire(key,false);check(false)
 
 -- A second, unrelated card must follow the same rule: an assigned key on a
--- disabled module may never paint its square as enabled. Anti AFK replaces the
+-- disabled module may never paint its square as enabled. AntiAFK replaces the
 -- removed Shaders card as the control here.
 local af
 for _,candidate in ipairs(ex.allFeatures) do
-    if candidate.name=='Anti AFK' then af=candidate;break end
+    if candidate.name=='AntiAFK' then af=candidate;break end
 end
-assert(af,'Anti AFK feature must exist')
+assert(af,'AntiAFK feature must exist')
 local afBinding=assert(ex.state.shortcutBindings[af.configKey])
 if af.enabled then af.activationTarget.MouseButton1Click:Fire() end
 afBinding.assign(Enum.KeyCode.F)
@@ -116,10 +116,10 @@ assert(not af.enabled and not same(af.bindSquare.BackgroundColor3,ex.Theme.enabl
 local afKey={KeyCode=Enum.KeyCode.F,UserInputType=Enum.UserInputType.Keyboard}
 UserInputService.InputBegan:Fire(afKey,false)
 assert(af.enabled and same(af.row.BackgroundColor3,ex.Theme.enabled)
-    and same(af.bindSquare.BackgroundColor3,ex.Theme.enabled),'Anti AFK key ON')
+    and same(af.bindSquare.BackgroundColor3,ex.Theme.enabled),'AntiAFK key ON')
 UserInputService.InputBegan:Fire(afKey,false)
 assert(not af.enabled and not same(af.row.BackgroundColor3,ex.Theme.enabled)
-    and not same(af.bindSquare.BackgroundColor3,ex.Theme.enabled),'Anti AFK key OFF')
+    and not same(af.bindSquare.BackgroundColor3,ex.Theme.enabled),'AntiAFK key OFF')
 -- Duplicate bindings still use the warning colour, irrespective of ON/OFF.
 afBinding.assign(Enum.KeyCode.K)
 assert(same(af.bindSquare.BackgroundColor3,ex.Theme.negative)
@@ -140,7 +140,7 @@ gunBinding.onPress=function() gunCalls+=1;originalPress() end
 UserInputService.InputBegan:Fire({KeyCode=Enum.KeyCode.G,UserInputType=Enum.UserInputType.Keyboard},false)
 assert(gunCalls==1 and not gun.enabled and not same(gun.row.BackgroundColor3,ex.Theme.enabled),
     'manual Gun Aimbot key must not toggle its module')
-print('PASS MM2 keybinds: Gun Aura, Anti AFK, manual Gun key, click and slow writes')
+print('PASS MM2 keybinds: Gun Aura, AntiAFK, manual Gun key, click and slow writes')
 '''
 with tempfile.TemporaryDirectory(prefix='mm2-ui-keybinds-') as tmp:
     path = Path(tmp) / 'mm2.luau'
@@ -149,4 +149,4 @@ with tempfile.TemporaryDirectory(prefix='mm2-ui-keybinds-') as tmp:
     if result.returncode:
         raise SystemExit(result.stdout[-2500:] + '\n' + result.stderr)
     assert 'PASS MM2 keybinds:' in result.stdout
-    print('PASS MM2 keybinds: Gun Aura, Anti AFK, manual Gun key, click and slow writes')
+    print('PASS MM2 keybinds: Gun Aura, AntiAFK, manual Gun key, click and slow writes')

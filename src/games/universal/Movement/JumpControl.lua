@@ -6,7 +6,7 @@ export type Runtime = {
 }
 
 local Module = {
-    Name = "Jump Settings",
+    Name = "JumpControl",
     PlaceId = 0,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -115,11 +115,11 @@ function Module.init(context: Runtime): any
 
     local jump: any
     jump = framework.Categories.Exploits:CreateModule({
-        Name = "Jump Settings",
+        Name = "JumpControl",
         Category = "Exploits",
         ConfigKey = "Universal.Jump",
         Order = 6,
-        Tooltip = "Jump controls: adjust Jump Power, High Jump button, Long Jump button and Auto Jump. Infinite Jump moved to its own module.",
+        Tooltip = "Jump controls: adjust Jump Power, High Jump button, Long Jump button and Auto Jump. InfiniteJump moved to its own module.",
         Function = function(enabled: boolean): ()
             restoreJumpPower()
             if not enabled then
@@ -128,7 +128,7 @@ function Module.init(context: Runtime): any
             end
             jump:SetStatus("active")
             jump:Clean(function(): () restoreJumpPower() end)
-            -- No infinite jump handling here; handled by Infinite Jump module
+            -- No infinite jump handling here; handled by InfiniteJump module
             jump:Clean(host.RunService.PreSimulation:Connect(function(): ()
                 local opts = jump.Options
                 local _, humanoid: Humanoid?, root: BasePart? = characterParts()

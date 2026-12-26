@@ -252,7 +252,7 @@ def cmd_remove(args: argparse.Namespace) -> int:
     if len(kept) != len(entries):
         text = rewrite_modules(text, kept)
         removed = True
-    for game in ("MM2", "VD", "BedFight", "X2Duels", "TRS", "BedWars", "MVSD"):
+    for game in ("MM2",):
         try:
             paths = game_paths(text, game)
         except SystemExit:
@@ -311,7 +311,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     for name, category in cards.items():
         if category not in order and category not in aliases:
             problems.append(f"card {name}: unknown window {category}")
-    for game in ("MM2", "VD", "BedFight", "X2Duels", "TRS", "BedWars", "MVSD"):
+    for game in ("MM2",):
         try:
             paths = game_paths(text, game)
         except SystemExit:
@@ -340,7 +340,7 @@ def main(argv: list[str]) -> int:
     add.add_argument("name")
     add.add_argument("--category", required=True)
     add.add_argument("--path")
-    add.add_argument("--game", help="MM2, VD, BedFight, X2Duels, TRS, ...")
+    add.add_argument("--game", help="MM2")
     add.add_argument("--stub", action="store_true", help="create a module skeleton")
     add.set_defaults(func=cmd_add)
 

@@ -70,7 +70,7 @@ end
 local framework={Categories={Render={CreateModule=createCard},Utilities={CreateModule=createCard}}}
 local render={Layer=function() return {} end,ReleaseAll=function() end,Release=function() end}
 local context={host=host,services=services,framework=framework,render=render}
-'''+ '\nlocal Markers='+module('src/games/universal/Render/Markers.lua')+'\nlocal Teleport='+module('src/games/universal/Movement/ClickTeleport.lua')+r'''
+'''+ '\nlocal Markers='+module('src/games/universal/Render/Waypoints.lua')+'\nlocal Teleport='+module('src/games/universal/Movement/Teleport.lua')+r'''
 local markers=Markers.init(context)
 local teleport=Teleport.init(context)
 local function press(c,n) c.Options[n].definition.Function() end

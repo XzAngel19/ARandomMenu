@@ -175,11 +175,11 @@ function Module.init(context: Runtime): any
         end)
     end
 
-    -- v190: MM2-only notice. Anti Fling shields every colliding part against a
-    -- body moving at fling speeds -- which is exactly the contact Walk Fling
+    -- v190: MM2-only notice. AntiFling shields every colliding part against a
+    -- body moving at fling speeds -- which is exactly the contact WalkFling
     -- needs -- so enabling both at once made the fling look broken. The player
     -- asked for the warning instead of silent failure: refusing here makes the
-    -- card revert itself and report "Could not toggle Walk Fling: ...".
+    -- card revert itself and report "Could not toggle WalkFling: ...".
     local function mm2Game(): boolean
         local shared: any = host.state
         if shared and shared.activeGameName == "MM2" then
@@ -197,7 +197,7 @@ function Module.init(context: Runtime): any
     local function toggleWalkFling(state: boolean): ()
         if state == true then
             if mm2Game() and antiFlingOn() then
-                error("Anti Fling is ON. Turn it off first to use Walk Fling.", 0)
+                error("AntiFling is ON. Turn it off first to use WalkFling.", 0)
             end
             startWalkFling()
             return
@@ -206,7 +206,7 @@ function Module.init(context: Runtime): any
     end
 
     walkFlingFeature = createUniversalFeature(
-        "Walk Fling",
+        "WalkFling",
         "Fling on contact while walking (Infinite Yield walkfling)",
         8,
         toggleWalkFling,

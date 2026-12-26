@@ -1,5 +1,5 @@
 -- Vape-style world waypoints, with names / Save here instead of encoded coordinates.
-local Module = {Name="Markers",Initialized=false}
+local Module = {Name="Waypoints",Initialized=false}
 local card, clear, inputConnection, services
 function Module.init(context)
     local host, render = context.host, context.render
@@ -49,7 +49,7 @@ function Module.init(context)
         for callback in pairs(listeners) do callback() end
     end
     clear=function(reopen) render:ReleaseAll(layer);table.clear(tracked);layer.Visible=false;finishPick(nil,reopen) end
-    card=context.framework.Categories.Render:CreateModule({Name="Markers",Category="Render",ConfigKey="Universal.Markers",
+    card=context.framework.Categories.Render:CreateModule({Name="Waypoints",Category="Render",ConfigKey="Universal.Markers",
         Tooltip="Save your standing coordinates or mark a surface. Points are shared with Teleport and kept per game.",Function=function(enabled)
             if not enabled then clear();return end
             layer.Visible=true;card:Clean(clear)

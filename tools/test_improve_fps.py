@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-SOURCE=(ROOT/'src/games/universal/Other/ImproveFps.lua').read_text()
+SOURCE=(ROOT/'src/games/universal/Other/Optimizer.lua').read_text()
 PRELUDE=r'''
 local Enum={Material={SmoothPlastic='SmoothPlastic'},RenderFidelity={Performance='Performance'},QualityLevel={Level01='Level01'},CoreGuiType={PlayerList='PlayerList',Backpack='Backpack',Chat='Chat',EmotesMenu='EmotesMenu'}}
 local rendering={QualityLevel='Automatic'}
@@ -19,7 +19,7 @@ local jobs={}
 local task={spawn=function(fn)
     local thread=coroutine.create(fn);table.insert(jobs,thread)
     local ok,err=coroutine.resume(thread);assert(ok,err)
-end,wait=function() coroutine.yield() end}
+end,wait=function() coroutine.yield() end,defer=function(fn) fn() end}
 local function drain()
     for _,thread in ipairs(jobs) do
         while coroutine.status(thread)~='dead' do local ok,err=coroutine.resume(thread);assert(ok,err) end
@@ -59,7 +59,7 @@ local host={
     featureConnections=connections,
     disconnectFeatureConnection=function(k) if connections[k] then connections[k]:Disconnect();connections[k]=nil end end,
     createUniversalFeature=function(name,_,_,fn,config)
-        assert(name=='Improve FPS' and config.categoryName=='World')
+        assert(name=='Optimizer' and config.categoryName=='World')
         toggle=fn;feature={SetStatus=function(self,v) self.status=v end};return feature
     end,
     addToggleOption=function(_,name,default,fn) options[name]=fn;fn(default) end,
@@ -176,7 +176,7 @@ assert(panel.Enabled and lod.RenderFidelity=='Automatic' and distant.LocalTransp
 assert(panels.PlayerList and panels.Chat and not panels.Backpack and distanceTick==nil)
 assert(dying.Transparency==1,'destroyed instances are evicted; detached instances above still restore')
 for _,h in ipairs(handlers) do assert(not h.Connected) end
-print('PASS Improve FPS: every touched property restored, false/zero values, detached objects, new descendants, option refresh, stale workers, destroy')
+print('PASS Optimizer: every touched property restored, false/zero values, detached objects, new descendants, option refresh, stale workers, destroy')
 '''
 with tempfile.TemporaryDirectory(prefix='improve-fps-') as tmp:
     path=Path(tmp)/'test.luau';path.write_text(PRELUDE+'\nlocal Module=(function()\n'+SOURCE+'\nend)()\n'+TEST)

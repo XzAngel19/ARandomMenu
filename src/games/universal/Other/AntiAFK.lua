@@ -5,7 +5,7 @@ export type Runtime = {
 }
 
 local Module = {
-    Name = "AntiAfk",
+    Name = "AntiAFK",
     PlaceId = 0,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -72,6 +72,8 @@ function Module.init(context: Runtime): any
     local function toggleAntiAfk(enabled: boolean): ()
         disconnectFeatureConnection("AntiAFK")
         disconnectFeatureConnection("AntiAFKTimer")
+        disconnectFeatureConnection("AntiAFKInput")
+        disconnectFeatureConnection("AntiAFKMove")
 
         if not enabled then
             return
@@ -81,8 +83,15 @@ function Module.init(context: Runtime): any
         featureConnections.AntiAFK = LocalPlayer.Idled:Connect(function(): ()
             pokeAfk()
         end)
-        -- Also attempt input every 150 seconds if Idled is not raised.
+        -- Also attempt input after 150 seconds without any real input. The
+        -- nudge is a right click, so it must not land while you are playing.
         local elapsed: number = 0
+        local function played(): ()
+            elapsed = 0
+        end
+        local input: any = host.UserInputService
+        featureConnections.AntiAFKInput = input.InputBegan:Connect(played)
+        featureConnections.AntiAFKMove = input.InputChanged:Connect(played)
         featureConnections.AntiAFKTimer = host.TaskManager:Connect(
             function(deltaTime: number): ()
                 elapsed += deltaTime
@@ -92,12 +101,12 @@ function Module.init(context: Runtime): any
                 elapsed = 0
                 pokeAfk()
             end
-        , nil, "Anti AFK")
+        , nil, "AntiAFK")
     end
 
     local AntiAfkFeature = createUniversalFeature(
-        "Anti AFK",
-        "Simulate input before Roblox's idle kick (about every 2.5 minutes, and on the idle warning)",
+        "AntiAFK",
+        "Simulate input before Roblox's idle kick (after 2.5 minutes without playing, and on the idle warning)",
         13,
         toggleAntiAfk,
         {
@@ -110,6 +119,8 @@ function Module.init(context: Runtime): any
     activeCleanup = function(): ()
         disconnectFeatureConnection("AntiAFK")
         disconnectFeatureConnection("AntiAFKTimer")
+        disconnectFeatureConnection("AntiAFKInput")
+        disconnectFeatureConnection("AntiAFKMove")
     end
     Module.Initialized = true
     return AntiAfkFeature

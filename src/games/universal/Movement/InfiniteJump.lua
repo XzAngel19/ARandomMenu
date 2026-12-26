@@ -6,7 +6,7 @@ export type Runtime = {
 }
 
 local Module = {
-    Name = "Infinite Jump",
+    Name = "InfiniteJump",
     PlaceId = 0,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -59,7 +59,7 @@ function Module.init(context: Runtime): any
     end
 
     infiniteJump = framework.Categories.Exploits:CreateModule({
-        Name = "Infinite Jump",
+        Name = "InfiniteJump",
         Category = "Exploits",
         ConfigKey = "Universal.InfiniteJump",
         Order = 10,

@@ -5,12 +5,7 @@
 return function(deps: any): any
 
 local GAME_MODULES: {[number]: string} = {
-    [71480482338212] = "BedFight",
     [142823291] = "MM2",
-    [14315258385] = "TRS",
-    [93978595733734] = "VD",
-    [92876937625630] = "X2Duels",
-    [135856908115931] = "X2Duels",
 }
 
 type GameFingerprint = {
@@ -92,88 +87,6 @@ local GAME_FINGERPRINTS: {GameFingerprint} = {
             end,
         },
     },
-    {
-        module = "X2Duels",
-        required = 3,
-        markers = {
-            function(replicated: ReplicatedStorage): boolean
-                local packages: Instance? = replicated:FindFirstChild("Packages")
-                local networking: Instance? = packages
-                    and packages:FindFirstChild("Networking")
-                local re: Instance? = networking and networking:FindFirstChild("RE")
-                local match: Instance? = re and re:FindFirstChild("Match")
-                if not match then
-                    return false
-                end
-                local found: number = 0
-                for _, name: string in ipairs({
-                    "MatchResults", "WinNotification", "PlayerRespawned", "SetDead",
-                }) do
-                    if match:FindFirstChild(name) then
-                        found += 1
-                    end
-                end
-                return found >= 2
-            end,
-            function(replicated: ReplicatedStorage): boolean
-                local packages: Instance? = replicated:FindFirstChild("Packages")
-                local networking: Instance? = packages
-                    and packages:FindFirstChild("Networking")
-                local re: Instance? = networking and networking:FindFirstChild("RE")
-                local rematch: Instance? = re and re:FindFirstChild("Rematch")
-                return rematch ~= nil
-                    and rematch:FindFirstChild("RematchVote") ~= nil
-                    and rematch:FindFirstChild("RematchTeleport") ~= nil
-            end,
-            function(replicated: ReplicatedStorage): boolean
-                local packages: Instance? = replicated:FindFirstChild("Packages")
-                local net: Instance? = packages and packages:FindFirstChild("Net")
-                local re: Instance? = net and net:FindFirstChild("RE")
-                if not re then
-                    return false
-                end
-                local found: number = 0
-                for _, name: string in ipairs({
-                    "ThrowEvent", "SlashEvent", "GunKill", "KnifeKill",
-                }) do
-                    if re:FindFirstChild(name) then
-                        found += 1
-                    end
-                end
-                return found >= 3
-            end,
-            function(replicated: ReplicatedStorage): boolean
-                local client: Instance? = replicated:FindFirstChild("Client")
-                local controllers: Instance? = client
-                    and client:FindFirstChild("Controllers")
-                return controllers ~= nil
-                    and controllers:FindFirstChild("MatchController") ~= nil
-                    and controllers:FindFirstChild("GunCrosshairController") ~= nil
-            end,
-            -- Current MVS capture: Packages.Networking RE/Combat plus the
-            -- legacy client controllers. These markers do not depend on the
-            -- hashed knife remote names or on the older X2 rematch schema.
-            function(replicated: ReplicatedStorage): boolean
-                local packages: Instance? = replicated:FindFirstChild("Packages")
-                local networking: Instance? = packages
-                    and packages:FindFirstChild("Networking")
-                local re: Instance? = networking and networking:FindFirstChild("RE")
-                local combat: Instance? = re and re:FindFirstChild("Combat")
-                return combat ~= nil
-                    and combat:FindFirstChild("Beam") ~= nil
-                    and combat:FindFirstChild("PlaySound") ~= nil
-            end,
-            function(replicated: ReplicatedStorage): boolean
-                local client: Instance? = replicated:FindFirstChild("Client")
-                local legacy: Instance? = client
-                    and client:FindFirstChild("LegacyClientScripts")
-                return legacy ~= nil
-                    and legacy:FindFirstChild("BeamHandle") ~= nil
-                    and client:FindFirstChild("ClientRuntime") ~= nil
-            end,
-        },
-    },
-
 }
 
 local function detectGameModuleByStructure(): (string?, number)
@@ -195,13 +108,9 @@ end
 
 -- The place each module is registered under. The manifest adds the rest of the
 -- place ids to GAME_MODULES once it is loaded.
-local GAME_NAMES: {string} = {"MM2", "TRS", "VD", "BedFight", "X2Duels"}
+local GAME_NAMES: {string} = {"MM2"}
 local GAME_CHECK: any = {
     MM2 = 142823291,
-    BedFight = 71480482338212,
-    TRS = 14315258385,
-    VD = 93978595733734,
-    X2Duels = 92876937625630,
 }
 
 local Games: any = {

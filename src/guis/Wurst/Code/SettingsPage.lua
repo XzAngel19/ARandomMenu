@@ -1882,9 +1882,6 @@ function Module.init(context: any): any
     end
 
     local recognised: string = GAME_CHECK.MM2Active and "MM2"
-        or GAME_CHECK.TRSActive and "TRS"
-        or GAME_CHECK.VDActive and "VD"
-        or GAME_CHECK.BedFightActive and "BedFight"
         or "Universal only"
 
     reinjectHandle = state.wurstOptions.RegisterAction(

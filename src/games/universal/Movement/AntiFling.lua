@@ -129,7 +129,7 @@ function Module.init(context: Runtime): any
         -- v190: the shield is a FLING shield, not a permanent noclip against
         -- every player. Until v189 every visible body got NoCollisionConstraint
         -- against every one of our parts, so simply walking into someone went
-        -- through them (the player's report: "Anti Fling me hace noclipear los
+        -- through them (the player's report: "AntiFling me hace noclipear los
         -- cuerpos de las demás personas"). Now a body is shielded only while it
         -- is actually a hazard -- a part of it moving or spinning at fling
         -- speeds inside RADIUS -- and for HAZARD_HOLD seconds after, so an
@@ -201,7 +201,7 @@ function Module.init(context: Runtime): any
             if not ok or type(nearby) ~= "table" then
                 if not warnedOverlap and type(host.notify) == "function" then
                     warnedOverlap = true
-                    host.notify("Anti Fling: moving-object scan unavailable; player protection remains active.")
+                    host.notify("AntiFling: moving-object scan unavailable; player protection remains active.")
                 end
             else
                 local floorAssembly: BasePart? = supportAssembly(root, humanoid, owner)
@@ -332,7 +332,7 @@ function Module.init(context: Runtime): any
                 -- A streaming object may disappear during the scan. Retry on
                 -- the next interval, without leaving partial constraints stuck.
                 destroyLinks()
-                if type(host.warn) == "function" then host.warn("Anti Fling: " .. tostring(err)) end
+                if type(host.warn) == "function" then host.warn("AntiFling: " .. tostring(err)) end
             end
         end
         if now > dangerUntil or root.Anchored or humanoid.Sit or humanoid.SeatPart then return end
@@ -340,7 +340,7 @@ function Module.init(context: Runtime): any
         -- sprinting, jumps, vehicles and game launch pads are not capped merely
         -- because this feature is on.
         local walkSpeed: number = math.max(16, tonumber(humanoid.WalkSpeed) or 16)
-        local speed: any = framework and (framework:GetModule("Speed Settings") or framework:GetModule("Speed Hack"))
+        local speed: any = framework and framework:GetModule("SpeedControl")
         if speed and speed.Enabled and speed.Options.Speed then
             walkSpeed = math.max(walkSpeed, tonumber(speed.Options.Speed.Value) or 0)
         end
@@ -371,7 +371,7 @@ function Module.init(context: Runtime): any
 
     local function toggleAntiFling(value: boolean): ()
         enabled = value == true
-        -- v190: MM2's Fling card and Walk Fling read this flag to warn and
+        -- v190: MM2's Fling card and WalkFling read this flag to warn and
         -- refuse while the shield is on (it cancels the contact a fling needs).
         if host.state then host.state.antiFlingActive = enabled end
         disconnect("AntiFling")
@@ -380,12 +380,12 @@ function Module.init(context: Runtime): any
         nextScan = 0
         suspended = false
         if enabled then
-            featureConnections.AntiFling = host.TaskManager:Connect(step, nil, "Anti Fling")
+            featureConnections.AntiFling = host.TaskManager:Connect(step, nil, "AntiFling")
         end
     end
 
     feature = host.createUniversalFeature(
-        "Anti Fling",
+        "AntiFling",
         "Collision Shield: local player and extreme-object protection",
         2,
         toggleAntiFling,

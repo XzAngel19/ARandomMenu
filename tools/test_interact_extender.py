@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run Proximity Prompts lifecycle, settings and interrupted scans in mocked Roblox."""
+"""Run ProximityPrompts lifecycle, settings and interrupted scans in mocked Roblox."""
 import os
 import subprocess
 import tempfile
@@ -112,7 +112,7 @@ assert(workspace.objects[241].MaxActivationDistance==80, "current scan reaches t
 Module.destroy()
 assert(not tick and workspace.DescendantAdded:Count()==0 and workspace.objects[241].MaxActivationDistance==8,
     "unload restores the latest scan")
-print("PASS Proximity Prompts: per-type settings, dynamic objects, refresh, scan cancellation and cleanup")
+print("PASS ProximityPrompts: per-type settings, dynamic objects, refresh, scan cancellation and cleanup")
 '''
 
 with tempfile.TemporaryDirectory(prefix="interact-") as tmp:

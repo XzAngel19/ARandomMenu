@@ -4,10 +4,10 @@ export type Runtime = {
     host: any,
 }
 
--- v191: renamed "Spider" -> "Wall Crawling" (visible name only; the
+-- v191: renamed "Spider" -> "WallClimb" (visible name only; the
 -- ConfigKey/state/keybind stay "Universal.Spider").
 local Module = {
-    Name = "Wall Crawling",
+    Name = "WallClimb",
     PlaceId = 0,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -157,7 +157,7 @@ function Module.init(context: Runtime): any
     end
 
     SpiderFeature = createUniversalFeature(
-        "Wall Crawling",
+        "WallClimb",
         "Climb a wall while moving toward it",
         20,
         toggleSpider,

@@ -1,1429 +1,6 @@
 return {
-    stamp = "v199-20261226-tidy",
+    stamp = "v200-20261226-optimizer",
     files = {
-        ["src/games/BedFight/Combat/AutoSwing.lua"] = [[
-local Module = {Name = "BedFight Auto Swing", Initialized = false, Connection = nil}
-
-function Module.init(runtime: any): any
-    if Module.Initialized then return Module end
-    local env: any = getfenv()
-    local rate: number = 9
-    local nextAt: number = 0
-    local function update(): ()
-        local now: number = os.clock()
-        if now < nextAt then return end
-        nextAt = now + 1 / math.max(rate, 0.5)
-        local weapons: any = env.state.weaponLibrary
-        if weapons then weapons:Swing() end
-    end
-    local feature: any = env.createUniversalFeature("Auto Swing", "Presses the game's own sword button on a timer", 4, function(enabled: boolean): ()
-        if Module.Connection then Module.Connection:Disconnect(); Module.Connection = nil end
-        if enabled then
-            nextAt = 0
-            Module.Connection = game:GetService("RunService").Heartbeat:Connect(update)
-        end
-    end, {parent = env.state.bedFightScroll, registry = env.state.bedFightFeatures, categoryName = "Exploits"})
-    env.addNumberOption(feature, "Swings per second", rate, 1, 20, function(value: number): () rate = value end)
-    Module.Initialized = true
-    return Module
-end
-
-function Module.destroy(): ()
-    if Module.Connection then Module.Connection:Disconnect() Module.Connection = nil end
-    Module.Initialized = false
-end
-
-return Module
-
-]],
-        ["src/games/BedFight/Render/RoundInfo.lua"] = [[
-local Module = {Name = "BedFight Round Info", Initialized = false, Connection = nil, Panel = nil}
-
-function Module.init(runtime: any): any
-    if Module.Initialized then return Module end
-    local env: any = getfenv()
-    local replicated: ReplicatedStorage = game:GetService("ReplicatedStorage")
-    local status: TextLabel? = nil
-    local mode: TextLabel? = nil
-    local beds: TextLabel? = nil
-
-    local function value(name: string): any
-        local info: Instance? = replicated:FindFirstChild("GameInfo")
-        local item: Instance? = info and info:FindFirstChild(name)
-        if item and item:IsA("ValueBase") then return item.Value end
-        return item and item:GetAttribute("Value") or nil
-    end
-    local function clear(): ()
-        if Module.Connection then Module.Connection:Disconnect(); Module.Connection = nil end
-        if Module.Panel then Module.Panel:Destroy(); Module.Panel = nil end
-        status, mode, beds = nil, nil, nil
-    end
-    local function refresh(): ()
-        local statusText: string = tostring(value("Status") or "—")
-        local modeText: string = "Mode: " .. tostring(value("GameMode") or "—")
-        local bedsText: string = "Beds: " .. (value("AllBedsBroken") == true and "all broken" or "standing")
-        if status.Text ~= statusText then status.Text = statusText end
-        if mode.Text ~= modeText then mode.Text = modeText end
-        if beds.Text ~= bedsText then beds.Text = bedsText end
-    end
-    local function toggle(active: boolean): ()
-        clear()
-        if not active then return end
-        local root: Frame = env.create("Frame", {Parent = env.ScreenGui, Name = "BedFightInfo", AnchorPoint = Vector2.new(1, 0), BackgroundColor3 = Color3.fromRGB(14, 14, 16), BackgroundTransparency = 0.15, BorderSizePixel = 0, Position = UDim2.new(1, -18, 0, 90), Size = UDim2.fromOffset(196, 64), ZIndex = 60})
-        env.create("UICorner", {Parent = root, CornerRadius = UDim.new(0, 4)})
-        status = env.makeTextLabel(root, "", 12)
-        mode = env.makeTextLabel(root, "", 10)
-        beds = env.makeTextLabel(root, "", 10)
-        status.Position = UDim2.fromOffset(10, 5) status.Size = UDim2.new(1, -20, 0, 21)
-        mode.Position = UDim2.fromOffset(10, 25) mode.Size = UDim2.new(1, -20, 0, 18)
-        beds.Position = UDim2.fromOffset(10, 42) beds.Size = UDim2.new(1, -20, 0, 18)
-        Module.Panel = root
-        refresh()
-        local elapsed: number = 0
-        Module.Connection = game:GetService("RunService").Heartbeat:Connect(function(deltaTime: number): ()
-            elapsed += deltaTime
-            if elapsed < 0.2 then return end
-            elapsed %= 0.2
-            refresh()
-        end)
-    end
-    env.createUniversalFeature("Round Info", "Status, mode and bed state", 3, toggle, {parent = env.state.bedFightScroll, registry = env.state.bedFightFeatures, categoryName = "Render"})
-    Module.Initialized = true
-    return Module
-end
-
-function Module.destroy(): ()
-    if Module.Connection then Module.Connection:Disconnect(); Module.Connection = nil end
-    if Module.Panel then Module.Panel:Destroy(); Module.Panel = nil end
-    Module.Initialized = false
-end
-
-return Module
-
-]],
-        ["src/games/BedFight/base.lua"] = [[
-local Module = {
-    Name = "BedFight",
-    PlaceId = 71480482338212,
-    Events = {} :: {[string]: any},
-    Initialized = false,
-}
-
-local runtimeState: any = {
-    bedMarks = {} :: {[Instance]: boolean},
-    bedLayer = nil :: Frame?,
-    bedRender = nil :: any,
-    generatorMarks = {} :: {[Instance]: any},
-    voidPanel = nil :: Frame?,
-}
-
-local mapCache: any = {beds = {}, generators = {}, at = -math.huge}
-
-local function clearMarks(store: {[Instance]: any}): ()
-    for instance: Instance, mark: any in pairs(store) do
-        mark:Destroy()
-        store[instance] = nil
-    end
-end
-
-local function clearBeds(): ()
-    local layer: Frame? = runtimeState.bedLayer
-    local library: any = runtimeState.bedRender
-    if library and layer then
-        for bed: Instance in pairs(runtimeState.bedMarks) do
-            library:Release(layer, bed)
-        end
-        layer.Visible = false
-    end
-    table.clear(runtimeState.bedMarks)
-    runtimeState.bedLayer = nil
-    runtimeState.bedRender = nil
-end
-
-local remoteCache: any = {}
-
-local function remote(path: string): Instance?
-    local cached: any = remoteCache[path]
-    if cached and cached.Parent then
-        return cached
-    end
-    local replicated: Instance? = game:GetService("ReplicatedStorage")
-    local current: Instance? = replicated and replicated:FindFirstChild("Remotes")
-    if not current then
-        return nil
-    end
-    for segment: string in string.gmatch(path, "[^%.]+") do
-        current = current and current:FindFirstChild(segment)
-        if not current then
-            return nil
-        end
-    end
-    remoteCache[path] = current
-    return current
-end
-
-local function fireRemote(path: string, ...: any): boolean
-    local target: Instance? = remote(path)
-    if not target then
-        return false
-    end
-    local arguments: {any} = table.pack(...)
-    return pcall(function(): ()
-        (target :: any):FireServer(table.unpack(arguments, 1, arguments.n))
-    end)
-end
-
-local function gameInfo(): Instance?
-    local replicated: Instance? = game:GetService("ReplicatedStorage")
-    return replicated and replicated:FindFirstChild("GameInfo") or nil
-end
-
-
-local function scanBeds(): {Model}
-    local beds: {Model} = {}
-    local container: Instance? = workspace:FindFirstChild("BedsContainer")
-    if container then
-        for _, child: Instance in ipairs(container:GetChildren()) do
-            if child:IsA("Model") then
-                table.insert(beds, child :: Model)
-            end
-        end
-    end
-    for _, descendant: Instance in ipairs(workspace:GetChildren()) do
-        local folder: Instance? = descendant:FindFirstChild("Beds")
-        if folder then
-            for _, child: Instance in ipairs(folder:GetChildren()) do
-                if child:IsA("Model") then
-                    table.insert(beds, child :: Model)
-                end
-            end
-        end
-    end
-    return beds
-end
-
-local function scanGenerators(): {BasePart}
-    local generators: {BasePart} = {}
-    for _, mapChild: Instance in ipairs(workspace:GetChildren()) do
-        local folder: Instance? = mapChild:FindFirstChild("Generators")
-        if not folder then
-            continue
-        end
-        for _, kind: Instance in ipairs(folder:GetChildren()) do
-            for _, part: Instance in ipairs(kind:GetChildren()) do
-                if part:IsA("BasePart") then
-                    table.insert(generators, part :: BasePart)
-                end
-            end
-        end
-    end
-    return generators
-end
-
-local function refreshMap(): ()
-    local now: number = os.clock()
-    if now - mapCache.at < 2 then
-        return
-    end
-    mapCache.at = now
-    mapCache.beds = scanBeds()
-    mapCache.generators = scanGenerators()
-end
-
-local function collectBeds(): {Model}
-    refreshMap()
-    return mapCache.beds
-end
-
-local function collectGenerators(): {BasePart}
-    refreshMap()
-    return mapCache.generators
-end
-
-local function anchorOf(model: Model): BasePart?
-    local hitbox: Instance? = model:FindFirstChild("BedHitbox")
-    if hitbox and hitbox:IsA("BasePart") then
-        return hitbox :: BasePart
-    end
-    local mattress: Instance? = model:FindFirstChild("Mattress")
-    if mattress and mattress:IsA("BasePart") then
-        return mattress :: BasePart
-    end
-    return model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
-end
-
-function Module.init(runtime: any): any
-    local environment: any = getfenv()
-    local host: any = environment
-    local createUniversalFeature: any = host.createUniversalFeature
-    local addToggleOption: any = host.addToggleOption
-    local addNumberOption: any = host.addNumberOption
-
-    local registerEspExtra: any = host.registerEspExtra
-    local addTextOption: any = host.addTextOption
-    local addInformationOption: any = host.addInformationOption
-    local create: any = host.create
-    local makeTextLabel: any = host.makeTextLabel
-    local TaskManager: any = host.TaskManager
-    local state: any = host.state
-    local LocalPlayer: Player = host.LocalPlayer
-
-    local scroll: any = state.bedFightScroll
-    local registry: any = state.bedFightFeatures
-
-    local auraSettings: any = {
-
-        range = 20,
-        rate = 8,
-        weapon = "",
-        teamCheck = false,
-        maxTargets = 3,
-    }
-    local placeSettings: any = {
-        block = "",
-        variant = 3,
-        grid = 3,
-        rate = 8,
-        ahead = 1,
-    }
-
-    local function equippedWeaponName(): string
-        if auraSettings.weapon ~= "" then
-            return auraSettings.weapon
-        end
-        local camera: Camera? = workspace.CurrentCamera
-        local viewModel: Instance? = camera and camera:FindFirstChild("ViewModel")
-        if viewModel then
-            for _, child: Instance in ipairs(viewModel:GetChildren()) do
-                if child:IsA("Model") or child:IsA("BasePart") then
-                    return child.Name
-                end
-            end
-        end
-        return "Wooden Sword"
-    end
-
-    local function characterOf(player: Player): Model?
-        local container: Instance? = workspace:FindFirstChild("PlayersContainer")
-        local named: Instance? = container and container:FindFirstChild(player.Name)
-        if named and named:IsA("Model") then
-            return named :: Model
-        end
-        return player.Character
-    end
-
-    local settings: any = {
-        bedColour = Color3.fromRGB(236, 236, 240),
-        generatorColour = Color3.fromRGB(150, 220, 255),
-        showDistance = true,
-        showTimers = true,
-        maxDistance = 2000,
-    }
-
-    local function renderLibrary(): any
-        return state.renderLibrary
-    end
-
-    local function worldLayer(name: string): Frame?
-        local library: any = renderLibrary()
-        if not library then
-            return nil
-        end
-        return library:Layer(name)
-    end
-
-    local function renderBeds(): ()
-        local library: any = renderLibrary()
-        local layer: Frame? = worldLayer("BedFightEspLayer")
-        local camera: Camera? = workspace.CurrentCamera
-        if not library or not layer or not camera then
-            return
-        end
-        local resolvedLayer: Frame = layer :: Frame
-        runtimeState.bedLayer = resolvedLayer
-        runtimeState.bedRender = library
-        resolvedLayer.Visible = true
-        local root: BasePart? = LocalPlayer.Character
-            and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-        local origin: Vector3 = root and (root :: BasePart).Position or Vector3.zero
-        local seen: {[Instance]: boolean} = {}
-
-        for _, bed: Model in ipairs(collectBeds()) do
-            local anchor: BasePart? = anchorOf(bed)
-            if not anchor then
-                continue
-            end
-            local resolved: BasePart = anchor :: BasePart
-            local distance: number = (resolved.Position - origin).Magnitude
-            if distance > settings.maxDistance then
-                continue
-            end
-            local projected: Vector2? = library:Project(camera :: Camera, resolved.Position)
-            if not projected then
-                continue
-            end
-            seen[bed] = true
-            runtimeState.bedMarks[bed] = true
-            local drawings: any = library:Set(resolvedLayer, bed)
-            drawings:Show(true)
-            drawings:Label(
-                "NameTag",
-                settings.showDistance
-                        and ("Bed  " .. tostring(math.round(distance)) .. "m")
-                    or "Bed",
-                projected :: Vector2,
-                0.5,
-                12,
-                settings.bedColour,
-                true
-            )
-        end
-
-        for bed: Instance in pairs(runtimeState.bedMarks) do
-            if not seen[bed] or not bed.Parent then
-                library:Release(resolvedLayer, bed)
-                runtimeState.bedMarks[bed] = nil
-            end
-        end
-    end
-
-    local function setBedEsp(enabled: boolean): ()
-        host.disconnectFeatureConnection("BedFightBeds")
-        clearBeds()
-        if not enabled then
-            return
-        end
-        host.featureConnections.BedFightBeds =
-            TaskManager:Connect(function(): ()
-                renderBeds()
-            end)
-    end
-
-    registerEspExtra({
-        Name = "Beds",
-        Default = false,
-        Color = settings.bedColour,
-        Tooltip = "Every bed on the map, through walls.",
-        Toggle = setBedEsp,
-        SetColor = function(value: Color3): ()
-            settings.bedColour = value
-        end,
-        Options = {
-            {
-                Kind = "toggle",
-                Name = "distance",
-                Default = true,
-                Set = function(value: boolean): ()
-                    settings.showDistance = value
-                end,
-            },
-            {
-                Kind = "number",
-                Name = "max distance",
-                Default = settings.maxDistance,
-                Min = 100,
-                Max = 5000,
-                Set = function(value: number): ()
-                    settings.maxDistance = value
-                end,
-            },
-        },
-    })
-
-    local function setGeneratorEsp(enabled: boolean): ()
-        host.disconnectFeatureConnection("BedFightGenerators")
-        clearMarks(runtimeState.generatorMarks)
-        if not enabled then
-            return
-        end
-        host.featureConnections.BedFightGenerators =
-            TaskManager:Connect(function(): ()
-                local root: BasePart? = LocalPlayer.Character
-                    and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-                local origin: Vector3 = root and (root :: BasePart).Position or Vector3.zero
-                local seen: {[Instance]: boolean} = {}
-
-                for _, generator: BasePart in ipairs(collectGenerators()) do
-                    local distance: number = (generator.Position - origin).Magnitude
-                    if distance > settings.maxDistance then
-                        continue
-                    end
-                    seen[generator] = true
-                    local mark: any = runtimeState.generatorMarks[generator]
-                    if not mark or not mark.Parent then
-                        local billboard: BillboardGui = create("BillboardGui", {
-                            Parent = generator,
-                            Name = "Wurst_GeneratorMark",
-                            AlwaysOnTop = true,
-                            LightInfluence = 0,
-                            Size = UDim2.fromOffset(150, 20),
-                            StudsOffset = Vector3.new(0, 3, 0),
-                        }) :: BillboardGui
-                        local label: TextLabel = makeTextLabel(billboard, "", 11)
-                        label.Name = "Label"
-                        label.Size = UDim2.fromScale(1, 1)
-                        label.TextXAlignment = Enum.TextXAlignment.Center
-                        runtimeState.generatorMarks[generator] = billboard
-                        mark = billboard
-                    end
-                    local label: TextLabel? = mark:FindFirstChild("Label") :: TextLabel?
-                    if not label then
-                        continue
-                    end
-
-                    local kind: string = generator.Parent
-                        and generator.Parent.Name:gsub("Generators", "")
-                        or "Generator"
-                    local timer: string = ""
-                    if settings.showTimers then
-                        local progress: Instance? = generator:FindFirstChild("ProgressGui")
-                        local timerLabel: Instance? = progress
-                            and progress:FindFirstChild("TimerLabel")
-                        if timerLabel and timerLabel:IsA("TextLabel") then
-                            timer = "  " .. (timerLabel :: TextLabel).Text
-                        end
-                    end
-                    label.TextColor3 = settings.generatorColour
-                    label.Text = kind
-                        .. (settings.showDistance
-                            and ("  " .. tostring(math.round(distance)) .. "m")
-                            or "")
-                        .. timer
-                end
-
-                for generator: Instance, mark: any in pairs(runtimeState.generatorMarks) do
-                    if not seen[generator] or not generator.Parent then
-                        mark:Destroy()
-                        runtimeState.generatorMarks[generator] = nil
-                    end
-                end
-            end)
-    end
-
-    registerEspExtra({
-        Name = "Generators",
-        Default = false,
-        Color = settings.generatorColour,
-        Tooltip = "Diamond and emerald generators, with the game's own "
-            .. "countdown.",
-        Toggle = setGeneratorEsp,
-        SetColor = function(value: Color3): ()
-            settings.generatorColour = value
-        end,
-        Options = {
-            {
-                Kind = "toggle",
-                Name = "timers",
-                Default = true,
-                Set = function(value: boolean): ()
-                    settings.showTimers = value
-                end,
-            },
-        },
-    })
-
-    local nukerSettings: any = {
-        range = 18,
-        rate = 8,
-        serverHit = false,
-        mine = false,
-    }
-    local NukerFeature: any = createUniversalFeature(
-        "Bed Nuker",
-        "Hits the nearest bed in range as fast as the game allows",
-        5,
-        function(enabled: boolean): ()
-            host.disconnectFeatureConnection("BedFightNuker")
-            if not enabled then
-                return
-            end
-            local nextAt: number = 0
-            host.featureConnections.BedFightNuker =
-                TaskManager:Connect(function(): ()
-                    local character: Model? = LocalPlayer.Character
-                    local root: BasePart? = character
-                        and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-                    if not root then
-                        return
-                    end
-                    local resolvedRoot: BasePart = root :: BasePart
-
-                    local target: BasePart? = nil
-                    local best: number = nukerSettings.range
-                    for _, bed: Model in ipairs(collectBeds()) do
-                        local anchor: BasePart? = anchorOf(bed)
-                        if not anchor then
-                            continue
-                        end
-                        local distance: number =
-                            ((anchor :: BasePart).Position - resolvedRoot.Position).Magnitude
-                        if distance < best then
-                            target = anchor
-                            best = distance
-                        end
-                    end
-                    if not target then
-                        return
-                    end
-
-                    local now: number = os.clock()
-                    if now < nextAt then
-                        return
-                    end
-                    nextAt = now + 1 / math.max(nukerSettings.rate, 0.5)
-
-                    local weapons: any = state.weaponLibrary
-                    if weapons then
-                        weapons:Swing()
-                    end
-
-                    if nukerSettings.serverHit then
-                        local owner: Instance? = (target :: BasePart)
-                            :FindFirstAncestorOfClass("Model")
-                        if owner then
-                            fireRemote(
-                                "ItemsRemotes.SwordHit",
-                                owner,
-                                equippedWeaponName()
-                            )
-                        end
-                    end
-                    if nukerSettings.mine then
-
-                        local origin: BasePart? = character
-                            and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-                        if origin then
-                            local from: Vector3 = (origin :: BasePart).Position
-                            local to: Vector3 = (target :: BasePart).Position
-                            local heading: Vector3 = to - from
-                            heading = heading.Magnitude > 0.001
-                                and heading.Unit
-                                or Vector3.new(0, -1, 0)
-                            fireRemote(
-                                "ItemsRemotes.MineBlock",
-                                "Wooden Pickaxe",
-                                target,
-                                Vector3.new(
-                                    math.round(to.X),
-                                    math.round(to.Y),
-                                    math.round(to.Z)
-                                ),
-                                from,
-                                heading
-                            )
-                        end
-                    end
-
-                    local fire: any = environment.firetouchinterest
-                    if type(fire) ~= "function" then
-                        return
-                    end
-                    for _, part: Instance in ipairs(character:GetDescendants()) do
-                        if not part:IsA("BasePart") then
-                            continue
-                        end
-                        pcall(fire, part, target, 1)
-                        pcall(fire, part, target, 0)
-                    end
-                end)
-        end,
-        {parent = scroll, registry = registry, categoryName = "Exploits"}
-    )
-    addNumberOption(
-        NukerFeature,
-        "Range",
-        nukerSettings.range,
-        6,
-        80,
-        function(value: number): ()
-            nukerSettings.range = value
-        end
-    )
-    addNumberOption(
-        NukerFeature,
-        "Hits per second",
-        nukerSettings.rate,
-        1,
-        20,
-        function(value: number): ()
-            nukerSettings.rate = value
-        end
-    )
-    addToggleOption(NukerFeature, "Server hit", false, function(value: boolean): ()
-        nukerSettings.serverHit = value
-    end)
-    addToggleOption(NukerFeature, "Mine remote", false, function(value: boolean): ()
-        nukerSettings.mine = value
-    end)
-    addInformationOption(
-        NukerFeature,
-        "Safe band: 18 studs and under ten hits a second. This presses the "
-            .. "game's own controls, so whatever is in your hand is what "
-            .. "swings; the two remote paths are opt-in and the server may or "
-            .. "may not accept either for a bed."
-    )
-
-    local scaffoldSettings: any = {rate = 6, reach = 6, variant = 3}
-
-    local guiCache: any = {at = -1, block = nil}
-
-    local function blockSlot(): GuiButton?
-        if os.clock() - guiCache.at < 1 then
-            return guiCache.block
-        end
-        local playerGui: Instance? = LocalPlayer:FindFirstChild("PlayerGui")
-        if not playerGui then
-            return nil
-        end
-
-        local blockWords: {string} = {"wool", "plank", "stone", "wood", "brick", "block"}
-        for _, descendant: Instance in ipairs(playerGui:GetDescendants()) do
-            if not descendant:IsA("GuiButton") then
-                continue
-            end
-            local lowered: string = string.lower(descendant.Name)
-            for _, word: string in ipairs(blockWords) do
-                if string.find(lowered, word, 1, true) then
-                    guiCache.block = descendant :: GuiButton
-                    guiCache.at = os.clock()
-                    return guiCache.block
-                end
-            end
-        end
-        guiCache.block = nil
-        guiCache.at = os.clock()
-        return nil
-    end
-
-    local function scaffoldBlockName(): string
-        local camera: Camera? = workspace.CurrentCamera
-        local viewModel: Instance? = camera and camera:FindFirstChild("ViewModel")
-        if viewModel then
-            for _, child: Instance in ipairs(viewModel:GetChildren()) do
-                local name: string = string.lower(child.Name)
-                if string.find(name, "wool", 1, true)
-                    or string.find(name, "plank", 1, true)
-                    or string.find(name, "block", 1, true) then
-                    return child.Name
-                end
-            end
-        end
-        local slot: GuiButton? = blockSlot()
-        if slot then
-            return slot.Name
-        end
-        return "Wool"
-    end
-
-    local ScaffoldFeature: any = createUniversalFeature(
-        "Scaffold",
-        "Places the game's own blocks under you while you walk over nothing",
-        6,
-        function(enabled: boolean): ()
-            host.disconnectFeatureConnection("BedFightScaffold")
-            if not enabled then
-                return
-            end
-            local nextAt: number = 0
-            local parameters: RaycastParams = RaycastParams.new()
-            parameters.FilterType = Enum.RaycastFilterType.Exclude
-            parameters.IgnoreWater = true
-            local lastCharacter: Model? = nil
-            host.featureConnections.BedFightScaffold =
-                TaskManager:Connect(function(): ()
-                    local character: Model? = LocalPlayer.Character
-                    local root: BasePart? = character
-                        and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-                    local humanoid: Humanoid? = character
-                        and character:FindFirstChildOfClass("Humanoid") :: Humanoid?
-                    if not root or not humanoid then
-                        return
-                    end
-                    local resolvedRoot: BasePart = root :: BasePart
-                    local resolvedHumanoid: Humanoid = humanoid :: Humanoid
-
-                    if character ~= lastCharacter then
-                        lastCharacter = character
-                        parameters.FilterDescendantsInstances = {character :: any}
-                    end
-                    local below: RaycastResult? = workspace:Raycast(
-                        resolvedRoot.Position,
-                        Vector3.new(0, -(resolvedHumanoid.HipHeight + scaffoldSettings.reach), 0),
-                        parameters
-                    )
-                    if below then
-                        return
-                    end
-
-                    local now: number = os.clock()
-                    if now < nextAt then
-                        return
-                    end
-                    nextAt = now + 1 / math.max(scaffoldSettings.rate, 0.5)
-
-                    local slot: GuiButton? = blockSlot()
-                    local weapons: any = state.weaponLibrary
-                    if slot and weapons then
-
-                        weapons:PressButton(slot :: GuiButton)
-                    end
-
-                    local grid: number = 3
-                    local base: Vector3 = resolvedRoot.Position
-                        - Vector3.new(0, resolvedHumanoid.HipHeight + 1, 0)
-                    fireRemote(
-                        "ItemsRemotes.PlaceBlock",
-                        scaffoldBlockName(),
-                        scaffoldSettings.variant,
-                        Vector3.new(
-                            math.floor(base.X / grid + 0.5) * grid,
-                            math.floor(base.Y / grid + 0.5) * grid,
-                            math.floor(base.Z / grid + 0.5) * grid
-                        )
-                    )
-                end)
-        end,
-        {parent = scroll, registry = registry, categoryName = "Movement"}
-    )
-    addNumberOption(
-        ScaffoldFeature,
-        "Blocks per second",
-        scaffoldSettings.rate,
-        1,
-        20,
-        function(value: number): ()
-            scaffoldSettings.rate = value
-        end
-    )
-    addNumberOption(
-        ScaffoldFeature,
-        "Gap depth",
-        scaffoldSettings.reach,
-        2,
-        30,
-        function(value: number): ()
-            scaffoldSettings.reach = value
-        end
-    )
-    addNumberOption(
-        ScaffoldFeature,
-        "Variant",
-        scaffoldSettings.variant,
-        0,
-        12,
-        function(value: number): ()
-            scaffoldSettings.variant = value
-        end
-    )
-    addInformationOption(
-        ScaffoldFeature,
-        "Fires PlaceBlock as captured: block name, hotbar slot (3 and 5 in the "
-            .. "logs), world position. Variant is that slot. Server Scaffold is "
-            .. "the same remote with tiles ahead and a typed block name."
-    )
-
-    local voidSettings: any = {margin = 25, rescue = true}
-    local VoidFeature: any = createUniversalFeature(
-        "Anti Void",
-        "Catches you before the map's own kill plane does",
-        7,
-        function(enabled: boolean): ()
-            host.disconnectFeatureConnection("BedFightVoid")
-            if runtimeState.voidPanel then
-                runtimeState.voidPanel:Destroy()
-                runtimeState.voidPanel = nil
-            end
-            if not enabled then
-                return
-            end
-            local parameters: RaycastParams = RaycastParams.new()
-            parameters.FilterType = Enum.RaycastFilterType.Exclude
-            parameters.IgnoreWater = true
-            local lastCharacter: Model? = nil
-            local lastRoot: BasePart? = nil
-            local lastSafe: Vector3? = nil
-            local lastGround: Instance? = nil
-            local warning: Frame = create("Frame", {
-                Parent = host.ScreenGui,
-                Name = "BedFightVoidWarning",
-                AnchorPoint = Vector2.new(0.5, 0),
-                BackgroundColor3 = Color3.fromRGB(18, 14, 14),
-                BackgroundTransparency = 0.1,
-                BorderSizePixel = 0,
-                Position = UDim2.new(0.5, 0, 0, 74),
-                Size = UDim2.fromOffset(210, 26),
-                Visible = false,
-                ZIndex = 62,
-            }) :: Frame
-            create("UICorner", {Parent = warning, CornerRadius = UDim.new(0, 4)})
-            local label: TextLabel = makeTextLabel(warning, "", 12)
-            label.Size = UDim2.fromScale(1, 1)
-            label.TextXAlignment = Enum.TextXAlignment.Center
-            label.TextColor3 = Color3.fromRGB(232, 160, 160)
-            label.ZIndex = 63
-            runtimeState.voidPanel = warning
-
-            host.featureConnections.BedFightVoid =
-                TaskManager:Connect(function(): ()
-                    local info: Instance? = gameInfo()
-                    local barrier: Instance? = info
-                        and info:FindFirstChild("DeathBarrierInfo")
-                    local heightValue: Instance? = barrier
-                        and barrier:FindFirstChild("MaxHeight")
-                    local character: Model? = LocalPlayer.Character
-                    local root: BasePart? = character
-                        and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-                    if character ~= lastCharacter or root ~= lastRoot then
-                        lastCharacter, lastRoot = character, root
-                        lastSafe, lastGround = nil, nil
-                        parameters.FilterDescendantsInstances = character and {character} or {}
-                    end
-                    if not root or not heightValue or not heightValue:IsA("NumberValue") then
-                        lastSafe, lastGround = nil, nil
-                        warning.Visible = false
-                        return
-                    end
-                    local resolvedRoot: BasePart = root :: BasePart
-                    local floor: number = (heightValue :: NumberValue).Value
-                    local drop: number = resolvedRoot.Position.Y - floor
-
-                    local ground: RaycastResult? = workspace:Raycast(
-                        resolvedRoot.Position,
-                        Vector3.new(0, -12, 0),
-                        parameters
-                    )
-                    if ground then
-                        lastSafe, lastGround = resolvedRoot.Position, ground.Instance
-                    end
-
-                    warning.Visible = drop < voidSettings.margin * 2
-                    if warning.Visible then
-                        label.Text = "Void in " .. tostring(math.round(drop)) .. " studs"
-                    end
-
-                    if not voidSettings.rescue or drop > voidSettings.margin then
-                        return
-                    end
-
-                    resolvedRoot.AssemblyLinearVelocity = Vector3.zero
-                    if lastSafe and lastGround and lastGround:IsDescendantOf(workspace) then
-                        resolvedRoot.CFrame = CFrame.new(lastSafe + Vector3.new(0, 4, 0))
-                    end
-                end)
-        end,
-        {parent = scroll, registry = registry, categoryName = "Movement"}
-    )
-    addNumberOption(
-        VoidFeature,
-        "Rescue margin",
-        voidSettings.margin,
-        5,
-        120,
-        function(value: number): ()
-            voidSettings.margin = value
-        end
-    )
-    addToggleOption(VoidFeature, "Rescue", true, function(value: boolean): ()
-        voidSettings.rescue = value
-    end)
-    addInformationOption(
-        VoidFeature,
-        "The kill height comes from GameInfo.DeathBarrierInfo, so the margin is "
-            .. "measured against the game's own plane."
-    )
-
-    local ServerAuraFeature: any = createUniversalFeature(
-        "Server Aura",
-        "Reports hits straight to the server, no swing needed",
-        8,
-        function(enabled: boolean): ()
-            host.disconnectFeatureConnection("BedFightServerAura")
-            if not enabled then
-                return
-            end
-            local nextAt: number = 0
-            host.featureConnections.BedFightServerAura =
-                TaskManager:Connect(function(): ()
-                    local now: number = os.clock()
-                    if now < nextAt then
-                        return
-                    end
-                    nextAt = now + 1 / math.max(auraSettings.rate, 0.5)
-
-                    local root: BasePart? = LocalPlayer.Character
-                        and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-                    if not root then
-                        return
-                    end
-                    local origin: Vector3 = (root :: BasePart).Position
-                    local weapon: string = equippedWeaponName()
-                    local sent: number = 0
-
-                    for _, player: Player in ipairs(host.Players:GetPlayers()) do
-                        if player == LocalPlayer then
-                            continue
-                        end
-                        if sent >= math.round(auraSettings.maxTargets) then
-                            break
-                        end
-                        if auraSettings.teamCheck
-                            and player.Team ~= nil
-                            and player.Team == LocalPlayer.Team then
-                            continue
-                        end
-                        local targets: any = runtime.Services.protectedTargets
-                        if targets.isProtected(player) then
-                            continue
-                        end
-                        local character: Model? = characterOf(player)
-                        local victimRoot: Instance? = character
-                            and character:FindFirstChild("HumanoidRootPart")
-                        local humanoid: Instance? = character
-                            and character:FindFirstChildOfClass("Humanoid")
-                        if not character or not victimRoot or not humanoid then
-                            continue
-                        end
-                        if (humanoid :: Humanoid).Health <= 0 then
-                            continue
-                        end
-                        if ((victimRoot :: BasePart).Position - origin).Magnitude
-                            > auraSettings.range then
-                            continue
-                        end
-                        fireRemote("ItemsRemotes.SwordHit", character, weapon)
-                        sent += 1
-                    end
-                end)
-        end,
-        {parent = scroll, registry = registry, categoryName = "Exploits"}
-    )
-    addNumberOption(ServerAuraFeature, "Range", auraSettings.range, 5, 40, function(value: number): ()
-        auraSettings.range = value
-    end)
-    addNumberOption(ServerAuraFeature, "Hits per second", auraSettings.rate, 1, 20, function(value: number): ()
-        auraSettings.rate = value
-    end)
-    addNumberOption(ServerAuraFeature, "Max targets", auraSettings.maxTargets, 1, 12, function(value: number): ()
-        auraSettings.maxTargets = value
-    end)
-    addToggleOption(ServerAuraFeature, "Team check", false, function(value: boolean): ()
-        auraSettings.teamCheck = value
-    end)
-    addTextOption(ServerAuraFeature, "Weapon name", "", function(value: string): ()
-        auraSettings.weapon = value
-    end)
-    addInformationOption(
-        ServerAuraFeature,
-        "Servers may enforce their own reach and rate rules. Leave the weapon "
-            .. "empty to read the held view model; the Friend List is respected."
-    )
-
-    local function equippedBlockName(): string
-        if placeSettings.block ~= "" then
-            return placeSettings.block
-        end
-
-        local camera: Camera? = workspace.CurrentCamera
-        local viewModel: Instance? = camera and camera:FindFirstChild("ViewModel")
-        if viewModel then
-            for _, child: Instance in ipairs(viewModel:GetChildren()) do
-                local name: string = string.lower(child.Name)
-                if string.find(name, "wool", 1, true)
-                    or string.find(name, "plank", 1, true)
-                    or string.find(name, "block", 1, true) then
-                    return child.Name
-                end
-            end
-        end
-        return "Wool"
-    end
-
-    local function snap(value: number, grid: number): number
-        return math.floor(value / grid + 0.5) * grid
-    end
-
-    local ServerScaffoldFeature: any = createUniversalFeature(
-        "Server Scaffold",
-        "Places real blocks under and ahead of you through the game's remote",
-        9,
-        function(enabled: boolean): ()
-            host.disconnectFeatureConnection("BedFightServerScaffold")
-            if not enabled then
-                return
-            end
-            local nextAt: number = 0
-            local parameters: RaycastParams = RaycastParams.new()
-            parameters.FilterType = Enum.RaycastFilterType.Exclude
-            parameters.IgnoreWater = true
-            local lastCharacter: Model? = nil
-            host.featureConnections.BedFightServerScaffold =
-                TaskManager:Connect(function(): ()
-                    local character: Model? = LocalPlayer.Character
-                    local root: BasePart? = character
-                        and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-                    local humanoid: Humanoid? = character
-                        and character:FindFirstChildOfClass("Humanoid") :: Humanoid?
-                    if not root or not humanoid then
-                        return
-                    end
-                    local resolvedRoot: BasePart = root :: BasePart
-                    local resolvedHumanoid: Humanoid = humanoid :: Humanoid
-
-                    local now: number = os.clock()
-                    if now < nextAt then
-                        return
-                    end
-
-                    if character ~= lastCharacter then
-                        lastCharacter = character
-                        parameters.FilterDescendantsInstances = {character :: any}
-                    end
-                    local drop: number = resolvedHumanoid.HipHeight + placeSettings.grid + 1
-                    local below: RaycastResult? = workspace:Raycast(
-                        resolvedRoot.Position,
-                        Vector3.new(0, -drop, 0),
-                        parameters
-                    )
-                    if below then
-                        return
-                    end
-                    nextAt = now + 1 / math.max(placeSettings.rate, 0.5)
-
-                    local grid: number = placeSettings.grid
-                    local block: string = equippedBlockName()
-                    local base: Vector3 = resolvedRoot.Position
-                        - Vector3.new(0, resolvedHumanoid.HipHeight + 1, 0)
-
-                    local heading: Vector3 = resolvedHumanoid.MoveDirection
-                    if heading.Magnitude < 0.05 then
-                        heading = resolvedRoot.CFrame.LookVector
-                    end
-                    heading = Vector3.new(heading.X, 0, heading.Z)
-                    if heading.Magnitude > 0.05 then
-                        heading = heading.Unit
-                    else
-                        heading = Vector3.zero
-                    end
-
-                    for step: number = 0, math.round(placeSettings.ahead) do
-                        local spot: Vector3 = base + heading * (grid * step)
-                        fireRemote(
-                            "ItemsRemotes.PlaceBlock",
-                            block,
-                            placeSettings.variant,
-                            Vector3.new(
-                                snap(spot.X, grid),
-                                snap(spot.Y, grid),
-                                snap(spot.Z, grid)
-                            )
-                        )
-                    end
-                end)
-        end,
-        {parent = scroll, registry = registry, categoryName = "Movement"}
-    )
-    addNumberOption(ServerScaffoldFeature, "Blocks per second", placeSettings.rate, 1, 20, function(value: number): ()
-        placeSettings.rate = value
-    end)
-    addNumberOption(ServerScaffoldFeature, "Tiles ahead", placeSettings.ahead, 0, 5, function(value: number): ()
-        placeSettings.ahead = value
-    end)
-    addNumberOption(ServerScaffoldFeature, "Grid size", placeSettings.grid, 1, 6, function(value: number): ()
-        placeSettings.grid = value
-    end)
-    addNumberOption(ServerScaffoldFeature, "Variant", placeSettings.variant, 0, 12, function(value: number): ()
-        placeSettings.variant = value
-    end)
-    addTextOption(ServerScaffoldFeature, "Block name", "", function(value: string): ()
-        placeSettings.block = value
-    end)
-    addInformationOption(
-        ServerScaffoldFeature,
-        "Variant is the second argument, which the client sent as 5 once and 3 "
-            .. "another time — most likely the hotbar slot. Leave the block "
-            .. "empty to use whatever you are holding, or type one and hold "
-            .. "nothing at all."
-    )
-
-    local minerSettings: any = {
-        tool = "Wooden Pickaxe",
-
-        range = 24,
-        rate = 8,
-        perTick = 2,
-        filter = "",
-    }
-
-    local function minableBlocks(origin: Vector3, range: number, filter: string): {BasePart}
-        local found: {BasePart} = {}
-        local container: Instance? = workspace:FindFirstChild("PlayersBlocksContainer")
-        if not container then
-            return found
-        end
-        local wanted: string = string.lower(filter)
-        for _, group: Instance in ipairs(container:GetChildren()) do
-            for _, block: Instance in ipairs(group:GetChildren()) do
-                if not block:IsA("BasePart") then
-                    continue
-                end
-                if wanted ~= ""
-                    and not string.find(string.lower(block.Name), wanted, 1, true) then
-                    continue
-                end
-                if ((block :: BasePart).Position - origin).Magnitude > range then
-                    continue
-                end
-                table.insert(found, block :: BasePart)
-            end
-        end
-        table.sort(found, function(first: BasePart, second: BasePart): boolean
-            return (first.Position - origin).Magnitude
-                < (second.Position - origin).Magnitude
-        end)
-        return found
-    end
-
-    local function mineBlock(block: BasePart, origin: Vector3): ()
-        local target: Vector3 = block.Position
-        local direction: Vector3 = target - origin
-        if direction.Magnitude > 0.001 then
-            direction = direction.Unit
-        else
-            direction = Vector3.new(0, -1, 0)
-        end
-
-        fireRemote(
-            "ItemsRemotes.MineBlock",
-            minerSettings.tool,
-            block,
-            Vector3.new(
-                math.round(target.X),
-                math.round(target.Y),
-                math.round(target.Z)
-            ),
-            origin,
-            direction
-        )
-    end
-
-    local MinerFeature: any = createUniversalFeature(
-        "Server Miner",
-        "Mines the blocks around you without holding a pickaxe",
-        10,
-        function(enabled: boolean): ()
-            host.disconnectFeatureConnection("BedFightMiner")
-            if not enabled then
-                return
-            end
-            local nextAt: number = 0
-            host.featureConnections.BedFightMiner =
-                TaskManager:Connect(function(): ()
-                    local now: number = os.clock()
-                    if now < nextAt then
-                        return
-                    end
-                    nextAt = now + 1 / math.max(minerSettings.rate, 0.5)
-
-                    local root: BasePart? = LocalPlayer.Character
-                        and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-                    if not root then
-                        return
-                    end
-                    local origin: Vector3 = (root :: BasePart).Position
-                    local blocks: {BasePart} =
-                        minableBlocks(origin, minerSettings.range, minerSettings.filter)
-                    for index: number = 1, math.min(#blocks, math.round(minerSettings.perTick)) do
-                        mineBlock(blocks[index], origin)
-                    end
-                end)
-        end,
-        {parent = scroll, registry = registry, categoryName = "Exploits"}
-    )
-    addTextOption(MinerFeature, "Pickaxe", minerSettings.tool, function(value: string): ()
-        minerSettings.tool = value
-    end)
-    addTextOption(MinerFeature, "Only blocks named", "", function(value: string): ()
-        minerSettings.filter = value
-    end)
-    addNumberOption(MinerFeature, "Range", minerSettings.range, 5, 48, function(value: number): ()
-        minerSettings.range = value
-    end)
-    addNumberOption(MinerFeature, "Mines per second", minerSettings.rate, 1, 20, function(value: number): ()
-        minerSettings.rate = value
-    end)
-    addNumberOption(MinerFeature, "Blocks per tick", minerSettings.perTick, 1, 12, function(value: number): ()
-        minerSettings.perTick = value
-    end)
-    addInformationOption(
-        MinerFeature,
-        "Safe band: about 24 studs and under ten mines a second. The pickaxe "
-            .. "is a name, not an object, so nothing has to be equipped — but a "
-            .. "player mining thirty blocks a second from across the map is the "
-            .. "easiest thing in the game to spot."
-    )
-
-    local buySettings: any = {category = "Blocks", item = "Wool", rate = 2, nearest = true}
-
-    local function shopPrompt(): BasePart?
-        local root: BasePart? = LocalPlayer.Character
-            and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-        local origin: Vector3 = root and (root :: BasePart).Position or Vector3.zero
-        local best: BasePart? = nil
-        local bestDistance: number = math.huge
-        for _, mapChild: Instance in ipairs(workspace:GetChildren()) do
-            local prompts: Instance? = mapChild:FindFirstChild("ItemShopPrompts")
-            if not prompts then
-                continue
-            end
-            for _, prompt: Instance in ipairs(prompts:GetChildren()) do
-                if not prompt:IsA("BasePart") then
-                    continue
-                end
-                local distance: number = ((prompt :: BasePart).Position - origin).Magnitude
-                if distance < bestDistance then
-                    best = prompt :: BasePart
-                    bestDistance = distance
-                end
-            end
-        end
-        return best
-    end
-
-    local BuyFeature: any = createUniversalFeature(
-        "Auto Buy",
-        "Buys a shop item on a timer through the game's own purchase remote",
-        10,
-        function(enabled: boolean): ()
-            host.disconnectFeatureConnection("BedFightBuy")
-            if not enabled then
-                return
-            end
-            local nextAt: number = 0
-            host.featureConnections.BedFightBuy =
-                TaskManager:Connect(function(): ()
-                    local now: number = os.clock()
-                    if now < nextAt then
-                        return
-                    end
-                    nextAt = now + 1 / math.max(buySettings.rate, 0.2)
-                    local prompt: BasePart? = shopPrompt()
-                    if not prompt then
-                        return
-                    end
-                    fireRemote(
-                        "PurchaseItemShopItem",
-                        prompt,
-                        buySettings.category,
-                        buySettings.item
-                    )
-                end)
-        end,
-        {parent = scroll, registry = registry, categoryName = "Other"}
-    )
-    addTextOption(BuyFeature, "Category", buySettings.category, function(value: string): ()
-        buySettings.category = value
-    end)
-    addTextOption(BuyFeature, "Item", buySettings.item, function(value: string): ()
-        buySettings.item = value
-    end)
-    addNumberOption(BuyFeature, "Purchases per second", buySettings.rate, 1, 10, function(value: number): ()
-        buySettings.rate = value
-    end)
-    addInformationOption(
-        BuyFeature,
-        "Observed categories: Blocks, Swords, Pickaxes, Armor. The nearest "
-            .. "shop prompt on the map is the one passed to the server. Two a "
-            .. "second looks like a person holding the button; twenty does not."
-    )
-
-    local QuickFeature: any = createUniversalFeature(
-        "Quick Actions",
-        "One-shot calls with the arguments the game itself uses",
-        11,
-        function(): () end,
-        {
-            parent = scroll,
-            registry = registry,
-            categoryName = "Other",
-            category = true,
-        }
-    )
-    local quickSettings: any = {
-        tool = "Wooden Sword",
-        armor = "",
-        slot = "Pants",
-        drop = "Blue Wool",
-    }
-    addTextOption(QuickFeature, "Tool", quickSettings.tool, function(value: string): ()
-        quickSettings.tool = value
-    end)
-    host.addActionOption(QuickFeature, "Equip tool", function(): ()
-        fireRemote("ItemsRemotes.EquipTool", quickSettings.tool)
-    end)
-    addTextOption(QuickFeature, "Armor", quickSettings.armor, function(value: string): ()
-        quickSettings.armor = value
-    end)
-    addTextOption(QuickFeature, "Armor slot", quickSettings.slot, function(value: string): ()
-        quickSettings.slot = value
-    end)
-    host.addActionOption(QuickFeature, "Wear armor", function(): ()
-        fireRemote("WearArmor", quickSettings.armor, quickSettings.slot)
-    end)
-    addTextOption(QuickFeature, "Drop item", quickSettings.drop, function(value: string): ()
-        quickSettings.drop = value
-    end)
-    host.addActionOption(QuickFeature, "Drop all of it", function(): ()
-
-        fireRemote("ItemsRemotes.DropItem", quickSettings.drop, "All")
-    end)
-    addInformationOption(
-        QuickFeature,
-        "EquipTool takes the item's name; WearArmor takes the armor and the "
-            .. "slot, which the client sent as (\"\", \"Pants\")."
-    )
-
-    Module.Initialized = true
-    return Module
-end
-
-function Module.destroy(): ()
-    local environment: any = getfenv()
-    local host: any = environment
-    for _, name: string in
-        ipairs({
-            "BedFightBeds",
-            "BedFightGenerators",
-            "BedFightInfo",
-            "BedFightSwing",
-            "BedFightNuker",
-            "BedFightVoid",
-            "BedFightScaffold",
-            "BedFightServerAura",
-            "BedFightServerScaffold",
-            "BedFightBuy",
-            "BedFightMiner",
-        })
-    do
-        if host.disconnectFeatureConnection then
-            pcall(host.disconnectFeatureConnection, name)
-        end
-    end
-    clearBeds()
-    clearMarks(runtimeState.generatorMarks)
-    if runtimeState.voidPanel then
-        runtimeState.voidPanel:Destroy()
-        runtimeState.voidPanel = nil
-    end
-    table.clear(mapCache.beds)
-    table.clear(mapCache.generators)
-    mapCache.at = -math.huge
-    table.clear(remoteCache)
-    Module.Initialized = false
-end
-
-return Module
-
-]],
         ["src/games/MM2/Blatant/KnifeAura.lua"] = [=[
 local Module = {
     Name = "MM2 Knife Aura",
@@ -1896,7 +473,7 @@ function Module.init(runtime: any): any
     KnifeFeature.description = "MM2 melee combat: Knife Aura stabs with your held knife (or click with Hold Mouse). Includes Kill All and Kill Player."
     KnifeFeature.tooltipText = KnifeFeature.description
     if type(KnifeFeature.SetName) == "function" then
-        KnifeFeature:SetName("Knife Stab")
+        KnifeFeature:SetName("KnifeStab")
     end
     aura.CombatAdapter = function(enabled: boolean): ()
         state.mm2KnifeRuntime.masterEnabled = enabled
@@ -1916,7 +493,7 @@ function Module.init(runtime: any): any
     state.mm2KnifeFeature = KnifeFeature
 
     aura:CreateToggle({Name = "Knife Aura", Default = true, Function = toggleKnifeAura,
-        Tooltip = "MM2 stabs with your equipped knife while Knife Stab is ON."})
+        Tooltip = "MM2 stabs with your equipped knife while KnifeStab is ON."})
     aura:CreateSlider({Name = "Aura Range", Min = 7, Max = 30, Default = 14,
         Show = {Option = "Knife Aura", Values = {true}},
         Function = function(value: number): () knifeSettings.auraRange = value end})
@@ -5517,7 +4094,7 @@ function Module.init(runtime: any): any
         return trail
     end
 
-    local speed: any = state.framework and (state.framework:GetModule("Speed Settings") or state.framework:GetModule("Speed Hack"))
+    local speed: any = state.framework and state.framework:GetModule("SpeedControl")
     assert(speed, "Sprint option requires the Speed module")
     speed.ClearSprint = clearSprintTrail
     speed.SprintFrame = function(active: boolean, root: BasePart): ()
@@ -11179,7 +9756,7 @@ return Module
 -- throws as hard and as reliably as the engine can: that was the second half of
 -- the request ("el poder sea el máximo y lo más eficaz posible").
 --
--- Anti Fling cancels the contact a fling needs, so every path here refuses with
+-- AntiFling cancels the contact a fling needs, so every path here refuses with
 -- a notice while it is ON (MM2 only, as the player asked).
 local Module = {
     Name = "MM2 Fling",
@@ -11506,12 +10083,12 @@ function Module.init(runtime: any): any
 
     local function performFling(target: any, options: {[string]: any}?): boolean
         if antiFlingOn() then
-            -- Turning Anti Fling off is the documented answer; without this
+            -- Turning AntiFling off is the documented answer; without this
             -- notice the fling just looks broken and blames the engine.
             if not (type(options) == "table" and options.silent == true) then
-                notifyUser("Anti Fling is ON: turn it off before flinging someone.")
+                notifyUser("AntiFling is ON: turn it off before flinging someone.")
             end
-            setStatus("Anti Fling is ON")
+            setStatus("AntiFling is ON")
             return false
         end
         if not canFling(target) then
@@ -11575,8 +10152,8 @@ function Module.init(runtime: any): any
 
     local function flingAllInnocents(): ()
         if antiFlingOn() then
-            notifyUser("Anti Fling is ON: turn it off before flinging someone.")
-            setStatus("Anti Fling is ON")
+            notifyUser("AntiFling is ON: turn it off before flinging someone.")
+            setStatus("AntiFling is ON")
             return
         end
         allInnocentsSequence += 1
@@ -11692,7 +10269,7 @@ function Module.init(runtime: any): any
             single = true,
             default = {},
             emptyText = "No other players",
-            hint = "Living players, ordered by role. Anti Fling must be OFF: it cancels the contact a fling needs.",
+            hint = "Living players, ordered by role. AntiFling must be OFF: it cancels the contact a fling needs.",
             onChanged = function(_selected: any, names: {string}): ()
                 local label: string = names and names[1] or ""
                 if label == "" then
@@ -11781,7 +10358,7 @@ function Module.init(runtime: any): any
     if type(addInformationOption) == "function" then
         addInformationOption(
             FlingFeature,
-            "MM2 only. Every button refuses while Anti Fling is ON: its collision "
+            "MM2 only. Every button refuses while AntiFling is ON: its collision "
                 .. "shield cancels the contact a fling needs."
         )
     end
@@ -22571,6581 +21148,76 @@ end
 return Module
 
 ]],
-        ["src/games/TRS/base.lua"] = [[
-local Module = {
-    Name = "TRS",
-    PlaceId = 14315258385,
-    Events = {} :: {[string]: any},
-    Initialized = false,
-    Menu = nil :: any,
-    Runtime = nil :: any,
-}
+        ["src/games/universal/Blatant/AirSwim.lua"] = [[
+export type Runtime = {framework: any, entity: any, host: any, services: any}
 
-local moduleCleanup: () -> () = function(): () end
+-- v191: renamed "Swim" -> "AirSwim" (visible name only; ConfigKey, state and
+-- keybind stay "Universal.Swim").
+local Module = {Name = "AirSwim", PlaceId = 0, Events = {} :: {[string]: any}, Initialized = false}
+local activeCleanup
 
-local function buildTRSFeatures()
-    local settings = {
-        tackleRange = 8,
-        tackleLead = 0.12,
-        tackleAimlock = true,
-        tackleBox = true,
-        opponentsOnly = true,
-        dribbleRange = 10,
-        dribblePrediction = 0.18,
-        dribblePreempt = true,
-        dribbleStyle = "Normal",
-        power = false,
-        powerValue = 1,
-        shootKey = Enum.KeyCode.Unknown,
-        powerShotKey = Enum.KeyCode.Unknown,
-        longShotKey = Enum.KeyCode.Unknown,
-        shootGoalRange = 120,
-        powerShotRange = 120,
-        shootTargetHeight = 4,
-        goalVisualRange = 100,
-        goalVisualSize = 2.5,
-        goalVisualCurve = 5,
-        goalVisualLine = true,
-        pickupMode = "Automatic",
-        pickupKey = Enum.KeyCode.Unknown,
-        pickupReach = 18,
-        pickupMaxHeight = 12,
-        pickupReportedDistance = 2.8,
-        pickupDelay = 0.1,
-        pickupDeke = true,
-        passMode = "Manual",
-        passKey = Enum.KeyCode.Unknown,
-        passRange = 150,
-        passPressureRange = 9,
-        passForwardOnly = true,
-        trajectoryTime = 2.4,
-        goalkeeperRange = 32,
-        goalkeeperMinSpeed = 8,
-        goalkeeperHighBall = 5,
-        headerRange = 7,
-        headerGoalRange = 50,
-    }
-    local tackleBox = nil
-    local dribbleBox = nil
-    local lastTackle = 0
-    local lastDribble = 0
-    local lastPass = 0
-    local lastPickup = 0
-    local lastShot = 0
-    local nativeShotContext = nil
-    local nativeHeaderContext = nil
-    local shotHookInstalled = false
-    local originalNamecall = nil
-    local shotHookWrapper = nil
-    local pickupRemote = nil
-    local trajectoryParts = {}
-    local landingMarker = nil
-    local lastGoalkeeperAction = 0
-    local lastHeaderAction = 0
-    local tackleGeneration = 0
-    local pickupGeneration = 0
-    local goalVisualObjects = {}
+function Module.init(context: Runtime): any
+    local host, framework = context.host, context.framework
+    local player = host.LocalPlayer
+    local terrain = host.workspace:FindFirstChildWhichIsA("Terrain")
+    local lastpos: Region3? = nil
+    local swim
 
-    local function getWorldBools()
-        return workspace:FindFirstChild("Bools")
-    end
-
-    local function boolEnabled(folder, name)
-        local value = folder and folder:FindFirstChild(name)
-        return value and value.Value == true
-    end
-
-    local function isLocalGoalkeeper(worldBools)
-        local apg = worldBools and worldBools:FindFirstChild("APG")
-        local hpg = worldBools and worldBools:FindFirstChild("HPG")
-        return (apg and apg.Value == LocalPlayer)
-            or (hpg and hpg.Value == LocalPlayer)
-    end
-
-    local function getOpponentGoal()
-        if LocalPlayer.TeamColor == BrickColor.new(23) then
-            return workspace:FindFirstChild("HomeGoalDetector")
-        end
-        if LocalPlayer.TeamColor == BrickColor.new(141) then
-            return workspace:FindFirstChild("AwayGoalDetector")
-        end
-        return nil
-    end
-
-    local function getOwnGoal()
-        if LocalPlayer.TeamColor == BrickColor.new(23) then
-            return workspace:FindFirstChild("AwayGoalDetector")
-        end
-        if LocalPlayer.TeamColor == BrickColor.new(141) then
-            return workspace:FindFirstChild("HomeGoalDetector")
-        end
-        return nil
-    end
-
-    local function localActionBlocked(character, checkDribble)
-        local localBools = character and character:FindFirstChild("Bools")
-        local worldBools = getWorldBools()
-        if not localBools
-            or boolEnabled(localBools, "Tackled")
-            or boolEnabled(localBools, "Tackling")
-            or boolEnabled(localBools, "Debounce")
-            or boolEnabled(localBools, "iframe")
-            or boolEnabled(worldBools, "Penalty")
-            or boolEnabled(worldBools, "Kickoff")
-            or boolEnabled(worldBools, "FreeKick") then
-            return true
-        end
-        if checkDribble
-            and (boolEnabled(localBools, "dribbleDebounce")
-                or boolEnabled(localBools, "dribbleDelay")) then
-            return true
-        end
-        return false
-    end
-
-    local function getBall()
-        local ball = workspace:FindFirstChild("ball")
-        if ball and ball:IsA("BasePart") then
-            return ball
-        end
-        return nil
-    end
-
-    local function getBallOwner()
-        local ball = getBall()
-        local creator = ball and ball:FindFirstChild("creator")
-        if ball
-            and ball:FindFirstChild("playerWeld")
-            and creator
-            and creator:IsA("ObjectValue")
-            and creator.Value
-            and creator.Value:IsA("Player") then
-            return creator.Value, ball
-        end
-        return nil, ball
-    end
-
-    local function clearTackleBox()
-        if tackleBox then
-            tackleBox:Destroy()
-            tackleBox = nil
+    -- Vape's terrain-water method. This clears Water in the region, including
+    -- any water that was already there before the module was enabled.
+    local function restoreWater()
+        if terrain and lastpos then
+            terrain:ReplaceMaterial(lastpos, 4, Enum.Material.Water, Enum.Material.Air)
+            lastpos = nil
         end
     end
 
-    local function showTackleTarget(player)
-        if not settings.tackleBox then
-            clearTackleBox()
-            return
-        end
-        local root = player
-            and player.Character
-            and player.Character:FindFirstChild("HumanoidRootPart")
-        if not root then
-            clearTackleBox()
-            return
-        end
-        if not tackleBox then
-            tackleBox = Instance.new("BoxHandleAdornment")
-            tackleBox.Name = "Wurst_TRS_BallCarrier"
-            tackleBox.AlwaysOnTop = true
-            tackleBox.ZIndex = 20
-            tackleBox.Size = Vector3.new(4.5, 6, 2.5)
-            tackleBox.Color3 = Color3.fromRGB(35, 150, 125)
-            tackleBox.Transparency = 0.45
-            tackleBox.Parent = ScreenGui
-        end
-        tackleBox.Adornee = root
-    end
-
-    local function clearDribbleBox()
-        if dribbleBox then
-            dribbleBox:Destroy()
-            dribbleBox = nil
-        end
-    end
-
-    local function showDribbleThreat(player)
-        local root = player
-            and player.Character
-            and player.Character:FindFirstChild("HumanoidRootPart")
-        if not root then
-            clearDribbleBox()
-            return
-        end
-        if not dribbleBox then
-            dribbleBox = Instance.new("BoxHandleAdornment")
-            dribbleBox.Name = "Wurst_TRS_DribbleThreat"
-            dribbleBox.AlwaysOnTop = true
-            dribbleBox.ZIndex = 21
-            dribbleBox.Size = Vector3.new(4.5, 6, 2.5)
-            dribbleBox.Color3 = Color3.fromRGB(215, 125, 35)
-            dribbleBox.Transparency = 0.35
-            dribbleBox.Parent = ScreenGui
-        end
-        dribbleBox.Adornee = root
-    end
-
-    local function validCarrier(owner)
-        if not owner
-            or owner == LocalPlayer
-            or Module.Runtime.Services.protectedTargets.isProtected(owner)
-            or not owner.Character then
-            return false
-        end
-        if settings.opponentsOnly and owner.TeamColor == LocalPlayer.TeamColor then
-            return false
-        end
-        local humanoid = owner.Character:FindFirstChildOfClass("Humanoid")
-        return humanoid ~= nil and humanoid.Health > 0
-    end
-
-    local function findDribbleThreat(root, rangeOverride, predictionOverride)
-        local triggerRange = rangeOverride or settings.dribbleRange
-        local usePrediction = predictionOverride
-        if usePrediction == nil then
-            usePrediction = settings.dribblePreempt
-        end
-        local bestPlayer = nil
-        local bestDistance = math.huge
-        for _, player in ipairs(Players:GetPlayers()) do
-            local character = player.Character
-            local targetRoot = character
-                and character:FindFirstChild("HumanoidRootPart")
-            local targetHumanoid = character
-                and character:FindFirstChildOfClass("Humanoid")
-            if player ~= LocalPlayer
-                and player.TeamColor ~= LocalPlayer.TeamColor
-                and targetRoot
-                and targetHumanoid
-                and targetHumanoid.Health > 0 then
-                local offset = root.Position - targetRoot.Position
-                local distance = offset.Magnitude
-                if distance <= triggerRange + 4 and distance > 0.05 then
-                    local targetBools = character:FindFirstChild("Bools")
-                    local tackling = boolEnabled(targetBools, "Tackling")
-                        or boolEnabled(targetBools, "TackleDebounce")
-                    local relativeVelocity = targetRoot.AssemblyLinearVelocity
-                        - root.AssemblyLinearVelocity
-                    local closingSpeed = -offset.Unit:Dot(relativeVelocity)
-                    local futureOffset = offset
-                        - relativeVelocity * settings.dribblePrediction
-                    local predictedDistance = futureOffset.Magnitude
-                    local facing = targetRoot.CFrame.LookVector:Dot(offset.Unit) > 0.05
-                    local imminent = usePrediction
-                        and facing
-                        and closingSpeed > 2
-                        and predictedDistance <= triggerRange
-                    if (tackling or imminent)
-                        and distance < bestDistance then
-                        bestPlayer = player
-                        bestDistance = distance
-                    end
-                end
-            end
-        end
-        return bestPlayer, bestDistance
-    end
-
-    local function pointToSegmentDistance(point, startPoint, endPoint)
-        local segment = endPoint - startPoint
-        local lengthSquared = segment:Dot(segment)
-        if lengthSquared <= 0.001 then
-            return (point - startPoint).Magnitude
-        end
-        local alpha = math.clamp(
-            (point - startPoint):Dot(segment) / lengthSquared,
-            0,
-            1
-        )
-        return (point - (startPoint + segment * alpha)).Magnitude
-    end
-
-    local function getBestPassTarget(root)
-        local opponentGoal = getOpponentGoal()
-        local worldBools = getWorldBools()
-        local apg = worldBools and worldBools:FindFirstChild("APG")
-        local hpg = worldBools and worldBools:FindFirstChild("HPG")
-        local currentGoalDistance = opponentGoal
-            and (root.Position - opponentGoal.Position).Magnitude
-            or 0
-        local bestPlayer = nil
-        local bestScore = -math.huge
-
-        for _, player in ipairs(Players:GetPlayers()) do
-            local character = player.Character
-            local targetRoot = character
-                and character:FindFirstChild("HumanoidRootPart")
-            local targetHumanoid = character
-                and character:FindFirstChildOfClass("Humanoid")
-            if player ~= LocalPlayer
-                and player.TeamColor == LocalPlayer.TeamColor
-                and (not apg or apg.Value ~= player)
-                and (not hpg or hpg.Value ~= player)
-                and targetRoot
-                and targetHumanoid
-                and targetHumanoid.Health > 0 then
-                local distance = (targetRoot.Position - root.Position).Magnitude
-                local targetGoalDistance = opponentGoal
-                    and (targetRoot.Position - opponentGoal.Position).Magnitude
-                    or currentGoalDistance
-                local progress = currentGoalDistance - targetGoalDistance
-                if distance <= settings.passRange
-                    and (not settings.passForwardOnly or progress > 1) then
-                    local blockers = 0
-                    for _, opponent in ipairs(Players:GetPlayers()) do
-                        local opponentRoot = opponent.Character
-                            and opponent.Character:FindFirstChild("HumanoidRootPart")
-                        if opponent.TeamColor ~= LocalPlayer.TeamColor
-                            and opponentRoot
-                            and pointToSegmentDistance(
-                                opponentRoot.Position,
-                                root.Position,
-                                targetRoot.Position
-                            ) < 4.5 then
-                            blockers = blockers + 1
-                        end
-                    end
-                    local score = progress - distance * 0.08 - blockers * 18
-                    if score > bestScore then
-                        bestScore = score
-                        bestPlayer = player
-                    end
-                end
-            end
-        end
-        return bestPlayer
-    end
-
-    local function getGoalCandidates(goal, targetHeight)
-        if not goal or not goal:IsA("BasePart") then
-            return {}
-        end
-
-        local modelName = goal.Name == "HomeGoalDetector"
-            and "HomeGoal"
-            or "AwayGoal"
-        local goalModel = workspace:FindFirstChild(modelName)
-        local targets = goalModel and goalModel:FindFirstChild("Targets")
-        local positions = {}
-        if targets then
-            for _, target in ipairs(targets:GetChildren()) do
-                if target:IsA("BasePart") then
-                    table.insert(positions, target.Position)
-                end
-            end
-        end
-
-        local center = goal.Position + Vector3.new(0, targetHeight, 0)
-        if #positions < 3 then
-            positions = {
-                center - goal.CFrame.RightVector * 5,
-                center,
-                center + goal.CFrame.RightVector * 5,
-            }
-        else
-            table.sort(positions, function(a, b)
-                return (a - goal.Position):Dot(goal.CFrame.RightVector)
-                    < (b - goal.Position):Dot(goal.CFrame.RightVector)
-            end)
-            positions = {
-                positions[1],
-                positions[math.ceil(#positions / 2)],
-                positions[#positions],
-            }
-        end
-        return positions
-    end
-
-    local function goalPathBlocked(startPosition, targetPosition, character, goal)
-        local rayParams = RaycastParams.new()
-        rayParams.FilterType = Enum.RaycastFilterType.Exclude
-        local excluded = {}
-        if character then
-            table.insert(excluded, character)
-        end
-        local ball = getBall()
-        if ball then
-            table.insert(excluded, ball)
-        end
-        local goalModel = workspace:FindFirstChild(
-            goal.Name == "HomeGoalDetector" and "HomeGoal" or "AwayGoal"
-        )
-        if goalModel then
-            table.insert(excluded, goalModel)
-        end
-        rayParams.FilterDescendantsInstances = excluded
-        rayParams.IgnoreWater = true
-        local result = workspace:Raycast(
-            startPosition,
-            targetPosition - startPosition,
-            rayParams
-        )
-        return result ~= nil
-            and (result.Position - targetPosition).Magnitude > 4
-    end
-
-    local function selectGoalTarget(goal, startPosition, targetHeight, character)
-        local candidates = getGoalCandidates(goal, targetHeight)
-        if #candidates == 0 then
-            return nil, candidates, {}
-        end
-
-        local modelName = goal.Name == "HomeGoalDetector"
-            and "HomeGoal"
-            or "AwayGoal"
-        local worldBools = getWorldBools()
-        local goalkeeperValue = worldBools
-            and worldBools:FindFirstChild(
-                modelName == "HomeGoal" and "HPG" or "APG"
-            )
-        local goalkeeper = goalkeeperValue and goalkeeperValue.Value
-        local goalkeeperRoot = goalkeeper
-            and goalkeeper.Character
-            and goalkeeper.Character:FindFirstChild("HumanoidRootPart")
-        local blocked = {}
-        local bestPosition = candidates[2] or candidates[1]
-        local bestScore = -math.huge
-        for index, position in ipairs(candidates) do
-            blocked[index] = goalPathBlocked(
-                startPosition,
-                position,
-                character,
-                goal
-            )
-            local separation = goalkeeperRoot
-                and (position - goalkeeperRoot.Position).Magnitude
-                or 8
-            local score = separation - (blocked[index] and 1000 or 0)
-            if index == 2 then
-                score = score + 0.25
-            end
-            if score > bestScore then
-                bestScore = score
-                bestPosition = position
-            end
-        end
-        return bestPosition, candidates, blocked
-    end
-
-    local function toggleAutoTackle(enabled)
-        tackleGeneration += 1
-        local generation = tackleGeneration
-        disconnectFeatureConnection("TRSAutoTackle")
-        clearTackleBox()
-        if not enabled then
-            return
-        end
-
-        local remotes = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
-        local action = remotes and remotes:FindFirstChild("Action")
-        local disarm = remotes and remotes:FindFirstChild("SoftDisPlayer")
-        featureConnections.TRSAutoTackle = TaskManager:Connect(function()
-            local owner, ball = getBallOwner()
-            local character, humanoid, root = getCharacterParts()
-            local targetRoot = validCarrier(owner)
-                and owner.Character:FindFirstChild("HumanoidRootPart")
-            if not ball
-                or not character
-                or not humanoid
-                or not root
-                or not targetRoot then
-                clearTackleBox()
+    swim = framework.Categories.Exploits:CreateModule({
+        Name = "AirSwim",
+        Category = "Exploits",
+        ConfigKey = "Universal.Swim",
+        Order = 3,
+        Tooltip = "Swim using local terrain water. Moving or turning off clears existing water in the affected region.",
+        Function = function(enabled)
+            if not enabled then
+                swim:SetStatus(nil)
                 return
             end
+            swim:Clean(restoreWater)
+            swim:Clean(host.RunService.PreSimulation:Connect(function()
+                local character = player.Character
+                if not character then return end
+                local root = character:FindFirstChild("HumanoidRootPart")
+                local humanoid = character:FindFirstChild("Humanoid")
+                if not root or not humanoid or humanoid.Health <= 0 or not terrain then return end
 
-            local predictedTarget = targetRoot.Position
-                + targetRoot.AssemblyLinearVelocity * settings.tackleLead
-            local offset = predictedTarget - root.Position
-            local distance = offset.Magnitude
-            if distance > settings.tackleRange then
-                clearTackleBox()
-                return
-            end
-            showTackleTarget(owner)
-
-            if settings.tackleAimlock and distance > 0.1 then
-                root.CFrame = CFrame.lookAt(
-                    root.Position,
-                    Vector3.new(predictedTarget.X, root.Position.Y, predictedTarget.Z)
-                )
-            end
-            if os.clock() - lastTackle < 0.85 then
-                return
-            end
-
-            local bools = character:FindFirstChild("Bools")
-            if localActionBlocked(character, false)
-                or boolEnabled(bools, "TackleDebounce")
-                or not action
-                or not action:IsA("RemoteEvent") then
-                return
-            end
-
-            lastTackle = os.clock()
-            action:FireServer("TackIe")
-            local velocity = Instance.new("BodyVelocity")
-            velocity.Name = "Wurst_TRS_TackleVelocity"
-            velocity.MaxForce = Vector3.new(50000000, 0, 50000000)
-            velocity.Velocity = (
-                distance > 0.1 and offset.Unit or root.CFrame.LookVector
-            ) * 42
-            velocity.Parent = root
-            game:GetService("Debris"):AddItem(velocity, 0.32)
-
-            if disarm and disarm:IsA("RemoteEvent") then
-                for _, delayTime in ipairs({0.06, 0.16}) do
-                    task.delay(delayTime, function()
-                        if generation ~= tackleGeneration then
-                            return
-                        end
-                        local currentOwner, currentBall = getBallOwner()
-                        if currentOwner == owner
-                            and currentBall
-                            and (targetRoot.Position - root.Position).Magnitude
-                                <= settings.tackleRange + 2 then
-                            disarm:FireServer(
-                                owner,
-                                (root.Position - currentBall.Position).Magnitude,
-                                false,
-                                currentBall.Size
-                            )
-                        end
-                    end)
-                end
-            end
-        end)
-    end
-
-    local function toggleAutoDribble(enabled)
-        disconnectFeatureConnection("TRSAutoDribble")
-        clearDribbleBox()
-        if not enabled then
-            return
-        end
-
-        local remotes = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
-        local action = remotes and remotes:FindFirstChild("Action")
-        local passRemote = remotes and remotes:FindFirstChild("Pass")
-        featureConnections.TRSAutoDribble = TaskManager:Connect(function()
-            local owner, ball = getBallOwner()
-            local character, humanoid, root = getCharacterParts()
-            if owner ~= LocalPlayer
-                or not character
-                or not humanoid
-                or not root
-                or not action
-                or not action:IsA("RemoteEvent")
-                or os.clock() - lastDribble < 0.52
-                or localActionBlocked(character, true)
-                or isLocalGoalkeeper(getWorldBools()) then
-                clearDribbleBox()
-                return
-            end
-
-            local threat = findDribbleThreat(root)
-            if not threat then
-                clearDribbleBox()
-                return
-            end
-            showDribbleThreat(threat)
-            lastDribble = os.clock()
-            if settings.dribbleStyle == "Assist" then
-                local teammate = getBestPassTarget(root)
-                if teammate and passRemote and passRemote:IsA("RemoteEvent") then
-                    passRemote:FireServer(teammate, ball.CFrame)
-                end
-            else
-                action:FireServer("Deke")
-            end
-        end)
-    end
-
-    local uninstallShotHook: () -> () = function(): () end
-    local releaseShotHookIfIdle: () -> () = function(): () end
-
-    local function installShotHook()
-        if shotHookInstalled then
-            return true
-        end
-        if type(hookmetamethod) ~= "function"
-            or type(getnamecallmethod) ~= "function" then
-            return false
-        end
-
-        local remotes = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
-        local shoot = remotes
-            and (remotes:FindFirstChild("ShootTheBaII")
-                or remotes:FindFirstChild("ShootTheBall"))
-        if not shoot then
-            return false
-        end
-        local predecessor = nil
-        local callback = function(self, ...)
-            local method = getnamecallmethod()
-            if self == shoot and method == "FireServer" then
-                local arguments = {...}
-                local context = nativeShotContext or nativeHeaderContext
-                local ball = getBall()
-                if context and ball and context.target then
-                    local offset = context.target - ball.Position
-                    if offset.Magnitude > 0.1 then
-                        local direction = offset.Unit
-                        local magnitude = typeof(arguments[4]) == "Vector3"
-                            and arguments[4].Magnitude
-                            or 1
-                        arguments[1] = direction
-                        arguments[4] = direction * math.max(magnitude, 1)
-                        arguments[7] = context.curve
-                        arguments[10] = context.side
-                        if context.kind == "Power" or context.kind == "Long" then
-                            arguments[3] = math.max(
-                                tonumber(arguments[3]) or 0,
-                                1
-                            )
-                            arguments[9] = true
-                        end
-                    end
-                    if context == nativeShotContext then
-                        nativeShotContext = nil
-                    else
-                        nativeHeaderContext = nil
-                    end
-                    task.defer(releaseShotHookIfIdle)
-                elseif settings.power and getBallOwner() == LocalPlayer then
-                    arguments[3] = settings.powerValue
-                end
-                return predecessor(self, unpack(arguments))
-            end
-            return predecessor(self, ...)
-        end
-        if type(newcclosure) == "function" then
-            callback = newcclosure(callback)
-        end
-        shotHookWrapper = callback
-        predecessor = hookmetamethod(game, "__namecall", callback)
-        originalNamecall = predecessor
-        shotHookInstalled = originalNamecall ~= nil
-        return shotHookInstalled
-    end
-
-    uninstallShotHook = function(): ()
-        local restored: boolean = not shotHookInstalled
-        if shotHookInstalled
-            and originalNamecall
-            and type(hookmetamethod) == "function" then
-            local hookSucceeded, displaced = pcall(
-                hookmetamethod,
-                game,
-                "__namecall",
-                originalNamecall
-            )
-            restored = hookSucceeded and displaced == shotHookWrapper
-            if hookSucceeded and not restored and type(displaced) == "function" then
-                pcall(hookmetamethod, game, "__namecall", displaced)
-            end
-        end
-        if restored then
-            shotHookInstalled = false
-            originalNamecall = nil
-            shotHookWrapper = nil
-        end
-    end
-
-    releaseShotHookIfIdle = function(): ()
-        if not settings.power
-            and nativeShotContext == nil
-            and nativeHeaderContext == nil then
-            uninstallShotHook()
-        end
-    end
-
-    local function toggleMaxPower(enabled)
-        settings.power = enabled
-        if enabled and not installShotHook() then
-            settings.power = false
-            error("This executor does not support the local ShootTheBall hook.")
-        elseif not enabled then
-            releaseShotHookIfIdle()
-        end
-    end
-
-    local function getMobileButton(name)
-        local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-        local mobile = playerGui and playerGui:FindFirstChild("MobileCTRL")
-        local frame = mobile and mobile:FindFirstChild("TouchControlFrame")
-        local jumpButton = frame and frame:FindFirstChild("JumpButton")
-        if name == "JumpButton" then
-            return jumpButton
-        end
-        return jumpButton and jumpButton:FindFirstChild(name)
-    end
-
-    local function fireNativeSignal(signal)
-        if not signal then
-            return false
-        end
-        if type(firesignal) == "function" then
-            firesignal(signal)
-            return true
-        end
-        if type(getconnections) == "function" then
-            local fired = false
-            for _, connection in ipairs(getconnections(signal)) do
-                if connection.Fire then
-                    connection:Fire()
-                    fired = true
-                elseif connection.Function then
-                    task.spawn(connection.Function)
-                    fired = true
-                end
-            end
-            return fired
-        end
-        return false
-    end
-
-    local function fireGoalShot(kind, showFailure)
-        local owner, ball = getBallOwner()
-        local character, humanoid, root = getCharacterParts()
-        local goal = getOpponentGoal()
-        if owner ~= LocalPlayer
-            or not ball
-            or not character
-            or not humanoid
-            or not root
-            or not goal
-            or localActionBlocked(character, false)
-            or isLocalGoalkeeper(getWorldBools())
-            or os.clock() - lastShot < 0.18 then
-            return false
-        end
-
-        local goalDistance = (root.Position - goal.Position).Magnitude
-        local maximumRange = kind == "Normal"
-            and settings.shootGoalRange
-            or kind == "Power" and settings.powerShotRange
-            or math.huge
-        if goalDistance > maximumRange then
-            if showFailure then
-                notify(
-                    kind == "Normal"
-                        and "Shoot Assist: move closer to the opponent goal."
-                        or "Power Shot: move closer to the opponent goal."
-                )
-            end
-            return false
-        end
-        local powerDebounce = LocalPlayer:FindFirstChild("PowerShootDebounce")
-        if kind ~= "Normal" and powerDebounce and powerDebounce.Value then
-            if showFailure then
-                notify(kind .. " Shot: power shot is still on cooldown.")
-            end
-            return false
-        end
-
-        local grabTick = character:FindFirstChild("GrabTick")
-        if grabTick
-            and tonumber(grabTick.Value)
-            and tick() - grabTick.Value <= 0.35 then
-            return false
-        end
-
-        local targetPosition = selectGoalTarget(
-            goal,
-            ball.Position,
-            settings.shootTargetHeight,
-            character
-        )
-        local direction = targetPosition and (targetPosition - ball.Position)
-        if not direction or direction.Magnitude <= 0.1 then
-            return false
-        end
-
-        local localTarget = goal.CFrame:PointToObjectSpace(targetPosition)
-        local side = localTarget.X >= 0 and "Right" or "Left"
-        local curve = side
-        local bools = character:FindFirstChild("Bools")
-        local curveValue = bools and bools:FindFirstChild("Curve")
-        if curveValue then
-            curveValue.Value = curve
-        end
-
-        if not installShotHook() then
-            if showFailure then
-                notify("Native shot redirect requires hookmetamethod.")
-            end
-            return false
-        end
-        local button = kind == "Normal"
-            and getMobileButton("JumpButton")
-            or getMobileButton("PowerShoot")
-        if not button then
-            releaseShotHookIfIdle()
-            if showFailure then
-                notify("TRS MobileCTRL shot button was not found.")
-            end
-            return false
-        end
-
-        nativeHeaderContext = nil
-        nativeShotContext = {
-            target = targetPosition,
-            curve = curve,
-            side = side,
-            kind = kind,
-        }
-        lastShot = os.clock()
-        local fired = false
-        if kind == "Normal" then
-            fired = fireNativeSignal(button.MouseButton1Down)
-            if fired then
-                task.delay(0.62, function()
-                    if button.Parent then
-                        fireNativeSignal(button.MouseButton1Up)
-                    end
-                end)
-            end
-        else
-            fired = fireNativeSignal(button.MouseButton1Click)
-        end
-        if not fired then
-            nativeShotContext = nil
-            releaseShotHookIfIdle()
-            if showFailure then
-                notify("The executor cannot fire native GUI signals.")
-            end
-            return false
-        end
-        local context = nativeShotContext
-        task.delay(2, function()
-            if nativeShotContext == context then
-                nativeShotContext = nil
-            end
-            releaseShotHookIfIdle()
-        end)
-        return true
-    end
-
-    local function connectShotKey(connectionName, keySetting, kind)
-        disconnectFeatureConnection(connectionName)
-        featureConnections[connectionName] = UserInputService.InputBegan:Connect(
-            function(input, processed)
-                if processed
-                    or state.keyCaptureCallback
-                    or state.waitingForKey
-                    or UserInputService:GetFocusedTextBox() then
+                local moving = humanoid.MoveDirection ~= Vector3.zero
+                local space = host.UserInputService:IsKeyDown(Enum.KeyCode.Space)
+                local factor = (moving or space) and Vector3.new(6, 6, 6) or Vector3.new(2, 1, 2)
+                local pos = root.Position - Vector3.new(0, 1, 0)
+                local newpos = Region3.new(pos - factor, pos + factor):ExpandToGrid(4)
+                -- Do not rewrite the same voxels every physics frame.
+                if lastpos and lastpos.CFrame.Position == newpos.CFrame.Position and lastpos.Size == newpos.Size then
                     return
                 end
-                if input.UserInputType == Enum.UserInputType.Keyboard
-                    and input.KeyCode == settings[keySetting] then
-                    fireGoalShot(kind, true)
-                end
-            end
-        )
-    end
-
-    local function toggleShootAssist(enabled)
-        disconnectFeatureConnection("TRSShootKey")
-        if enabled then
-            connectShotKey("TRSShootKey", "shootKey", "Normal")
-        else
-            nativeShotContext = nil
-            releaseShotHookIfIdle()
-        end
-    end
-
-    local function togglePowerShot(enabled)
-        disconnectFeatureConnection("TRSPowerShotKey")
-        if enabled then
-            connectShotKey("TRSPowerShotKey", "powerShotKey", "Power")
-        else
-            nativeShotContext = nil
-            releaseShotHookIfIdle()
-        end
-    end
-
-    local function toggleLongShot(enabled)
-        disconnectFeatureConnection("TRSLongShotKey")
-        if enabled then
-            connectShotKey("TRSLongShotKey", "longShotKey", "Long")
-        else
-            nativeShotContext = nil
-            releaseShotHookIfIdle()
-        end
-    end
-
-    local function clearGoalVisual()
-        if goalVisualObjects.folder then
-            goalVisualObjects.folder:Destroy()
-        end
-        goalVisualObjects = {}
-    end
-
-    local function createGoalVisual()
-        if goalVisualObjects.folder and goalVisualObjects.folder.Parent then
-            return
-        end
-
-        local folder = Instance.new("Folder")
-        folder.Name = "Wurst_TRS_GoalVisual"
-        folder.Parent = workspace
-        local origin = Instance.new("Part")
-        origin.Name = "Wurst_TRS_GoalVisualOrigin"
-        origin.Anchored = true
-        origin.CanCollide = false
-        origin.CanQuery = false
-        origin.CanTouch = false
-        origin.Transparency = 1
-        origin.Size = Vector3.one * 0.1
-        origin.Parent = folder
-
-        local originAttachment = Instance.new("Attachment")
-        originAttachment.Parent = origin
-        local markers = {}
-        local attachments = {}
-        local billboards = {}
-        local labels = {}
-        for index = 1, 3 do
-            local marker = Instance.new("Part")
-            marker.Name = "Wurst_TRS_GoalEntry" .. index
-            marker.Anchored = true
-            marker.CanCollide = false
-            marker.CanQuery = false
-            marker.CanTouch = false
-            marker.CastShadow = false
-            marker.Shape = Enum.PartType.Ball
-            marker.Material = Enum.Material.Neon
-            marker.Transparency = 1
-            marker.Parent = folder
-            local attachment = Instance.new("Attachment")
-            attachment.Parent = marker
-            local billboard = Instance.new("BillboardGui")
-            billboard.Adornee = marker
-            billboard.AlwaysOnTop = true
-            billboard.Enabled = false
-            billboard.Size = UDim2.fromOffset(100, 28)
-            billboard.StudsOffset = Vector3.new(0, 2.1, 0)
-            billboard.Parent = marker
-            local label = Instance.new("TextLabel")
-            label.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
-            label.BackgroundTransparency = 0.2
-            label.BorderSizePixel = 0
-            label.Font = Enum.Font.GothamBold
-            label.Size = UDim2.fromScale(1, 1)
-            label.TextColor3 = Color3.new(1, 1, 1)
-            label.TextSize = 11
-            label.Parent = billboard
-            markers[index] = marker
-            attachments[index] = attachment
-            billboards[index] = billboard
-            labels[index] = label
-        end
-
-        local beam = Instance.new("Beam")
-        beam.Name = "Wurst_TRS_GoalAimLine"
-        beam.Attachment0 = originAttachment
-        beam.Attachment1 = attachments[2]
-        beam.FaceCamera = true
-        beam.Segments = 24
-        beam.Width0 = 0.09
-        beam.Width1 = 0.05
-        beam.Transparency = NumberSequence.new(0.16)
-        beam.Parent = origin
-
-        goalVisualObjects.folder = folder
-        goalVisualObjects.origin = origin
-        goalVisualObjects.markers = markers
-        goalVisualObjects.attachments = attachments
-        goalVisualObjects.billboards = billboards
-        goalVisualObjects.labels = labels
-        goalVisualObjects.beam = beam
-    end
-
-    local function hideGoalVisual()
-        for _, marker in ipairs(goalVisualObjects.markers or {}) do
-            marker.Transparency = 1
-        end
-        if goalVisualObjects.beam then
-            goalVisualObjects.beam.Enabled = false
-        end
-        for _, billboard in ipairs(goalVisualObjects.billboards or {}) do
-            billboard.Enabled = false
-        end
-    end
-
-    local function toggleGoalTargetVisual(enabled)
-        disconnectFeatureConnection("TRSGoalTargetVisual")
-        clearGoalVisual()
-        if not enabled then
-            return
-        end
-
-        createGoalVisual()
-        local elapsed = 1
-        featureConnections.TRSGoalTargetVisual = TaskManager:Connect(
-            function(deltaTime)
-                elapsed = elapsed + deltaTime
-                if elapsed < 0.06 then
-                    return
-                end
-                elapsed = 0
-
-                local owner, ball = getBallOwner()
-                local character, _, root = getCharacterParts()
-                local goal = getOpponentGoal()
-                if owner ~= LocalPlayer
-                    or not ball
-                    or not root
-                    or not goal
-                    or (root.Position - goal.Position).Magnitude
-                        > settings.goalVisualRange then
-                    hideGoalVisual()
-                    return
-                end
-
-                local targetPosition, candidates, blocked = selectGoalTarget(
-                    goal,
-                    ball.Position,
-                    settings.shootTargetHeight,
-                    character
-                )
-                if not targetPosition then
-                    hideGoalVisual()
-                    return
-                end
-
-                local goalDistance = (root.Position - goal.Position).Magnitude
-
-                goalVisualObjects.origin.Position = ball.Position
-                local bestIndex = 1
-                for index, position in ipairs(candidates) do
-                    local isBest = (position - targetPosition).Magnitude < 0.1
-                    if isBest then
-                        bestIndex = index
-                    end
-                    local marker = goalVisualObjects.markers[index]
-                    local billboard = goalVisualObjects.billboards[index]
-                    local label = goalVisualObjects.labels[index]
-                    local color = blocked[index]
-                        and Color3.fromRGB(190, 55, 55)
-                        or isBest and Color3.fromRGB(45, 190, 95)
-                        or Color3.fromRGB(225, 175, 35)
-                    marker.Position = position
-                    marker.Size = Vector3.one * settings.goalVisualSize
-                    marker.Color = color
-                    marker.Transparency = isBest and 0.15 or 0.42
-                    billboard.Enabled = true
-                    label.Text = blocked[index] and "BLOCKED"
-                        or isBest and "BEST"
-                        or index == 1 and "LEFT"
-                        or index == 2 and "CENTER"
-                        or "RIGHT"
-                    label.TextColor3 = color
-                end
-                goalVisualObjects.beam.Attachment1 =
-                    goalVisualObjects.attachments[bestIndex]
-                goalVisualObjects.beam.Enabled = settings.goalVisualLine
-                goalVisualObjects.beam.Color = ColorSequence.new(
-                    goalDistance <= settings.shootGoalRange
-                        and Color3.fromRGB(45, 190, 95)
-                        or Color3.fromRGB(225, 175, 35)
-                )
-                goalVisualObjects.beam.CurveSize0 = settings.goalVisualCurve
-                goalVisualObjects.beam.CurveSize1 = -settings.goalVisualCurve
-            end
-        )
-    end
-
-    local function performAssistedPass(showFailure)
-        local owner, ball = getBallOwner()
-        local character, humanoid, root = getCharacterParts()
-        local remotes = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
-        local passRemote = remotes and remotes:FindFirstChild("Pass")
-        if owner ~= LocalPlayer
-            or not ball
-            or not character
-            or not humanoid
-            or not root
-            or localActionBlocked(character, false)
-            or isLocalGoalkeeper(getWorldBools())
-            or not passRemote
-            or not passRemote:IsA("RemoteEvent")
-            or os.clock() - lastPass < 0.7 then
-            return false
-        end
-
-        local grabTick = character:FindFirstChild("GrabTick")
-        if grabTick
-            and tonumber(grabTick.Value)
-            and tick() - grabTick.Value <= 0.35 then
-            return false
-        end
-
-        local target = getBestPassTarget(root)
-        if not target then
-            if showFailure then
-                notify("Pass Assist: no safe teammate was found.")
-            end
-            return false
-        end
-
-        lastPass = os.clock()
-        passRemote:FireServer(target, ball.CFrame)
-        return true
-    end
-
-    local function togglePassAssist(enabled)
-        disconnectFeatureConnection("TRSPassKey")
-        disconnectFeatureConnection("TRSPassPressure")
-        if not enabled then
-            return
-        end
-
-        featureConnections.TRSPassKey = UserInputService.InputBegan:Connect(
-            function(input, processed)
-                if processed
-                    or state.keyCaptureCallback
-                    or state.waitingForKey
-                    or UserInputService:GetFocusedTextBox() then
-                    return
-                end
-                if input.UserInputType == Enum.UserInputType.Keyboard
-                    and input.KeyCode == settings.passKey then
-                    performAssistedPass(true)
-                end
-            end
-        )
-
-        local elapsed = 1
-        featureConnections.TRSPassPressure = TaskManager:Connect(
-            function(deltaTime)
-                if settings.passMode ~= "Under pressure" then
-                    return
-                end
-                elapsed = elapsed + deltaTime
-                if elapsed < 0.08 then
-                    return
-                end
-                elapsed = 0
-
-                local owner = getBallOwner()
-                local _, _, root = getCharacterParts()
-                if owner ~= LocalPlayer or not root then
-                    return
-                end
-                local threat, distance = findDribbleThreat(
-                    root,
-                    settings.passPressureRange,
-                    true
-                )
-                if threat and distance <= settings.passPressureRange then
-                    performAssistedPass(false)
-                end
-            end
-        )
-    end
-
-    local function getPickupRemote()
-        if pickupRemote and pickupRemote.Parent then
-            return pickupRemote
-        end
-        local remotes = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
-        if not remotes then
-            return nil
-        end
-        for _, remote in ipairs(remotes:GetChildren()) do
-            if remote:IsA("RemoteEvent")
-                and remote:GetAttribute("Attribute") ~= nil then
-                pickupRemote = remote
-            end
-        end
-        return pickupRemote
-    end
-
-    local function performAutoPickup(showFailure)
-        local ball = getBall()
-        local character, humanoid, root = getCharacterParts()
-        local worldBools = getWorldBools()
-        local remote = getPickupRemote()
-        if not ball
-            or ball:FindFirstChild("playerWeld")
-            or not character
-            or not humanoid
-            or humanoid.Health <= 0
-            or not root
-            or isLocalGoalkeeper(worldBools)
-            or boolEnabled(worldBools, "cantGrab")
-            or boolEnabled(worldBools, "Penalty")
-            or localActionBlocked(character, false)
-            or not remote
-            or os.clock() - lastPickup < settings.pickupDelay then
-            return false
-        end
-
-        local offset = ball.Position - root.Position
-        local distance = offset.Magnitude
-        if distance > settings.pickupReach
-            or offset.Y > settings.pickupMaxHeight then
-            if showFailure then
-                notify("Auto Pickup: the ball is outside the configured reach or height.")
-            end
-            return false
-        end
-
-        lastPickup = os.clock()
-        local grabTick = character:FindFirstChild("GrabTick")
-        if grabTick and grabTick:IsA("NumberValue") then
-            grabTick.Value = tick()
-        end
-        remote:FireServer(
-            math.min(distance, settings.pickupReportedDistance)
-        )
-
-        if settings.pickupDeke then
-            local generation = pickupGeneration
-            task.delay(0.06, function()
-                if generation ~= pickupGeneration then
-                    return
-                end
-                local owner = getBallOwner()
-                local currentCharacter = LocalPlayer.Character
-                local localBools = currentCharacter
-                    and currentCharacter:FindFirstChild("Bools")
-                local remotes = game:GetService("ReplicatedStorage")
-                    :FindFirstChild("Remotes")
-                local action = remotes and remotes:FindFirstChild("Action")
-                if owner == LocalPlayer
-                    and not boolEnabled(localBools, "dribbleDebounce")
-                    and action
-                    and action:IsA("RemoteEvent") then
-                    action:FireServer("Deke")
-                end
-            end)
-        end
-        return true
-    end
-
-    local function toggleAutoPickup(enabled)
-        pickupGeneration += 1
-        disconnectFeatureConnection("TRSPickupKey")
-        disconnectFeatureConnection("TRSPickupLoop")
-        if not enabled then
-            return
-        end
-
-        featureConnections.TRSPickupKey = UserInputService.InputBegan:Connect(
-            function(input, processed)
-                if processed
-                    or state.keyCaptureCallback
-                    or state.waitingForKey
-                    or UserInputService:GetFocusedTextBox() then
-                    return
-                end
-                if input.UserInputType == Enum.UserInputType.Keyboard
-                    and input.KeyCode == settings.pickupKey then
-                    performAutoPickup(true)
-                end
-            end
-        )
-
-        local elapsed = 1
-        featureConnections.TRSPickupLoop = TaskManager:Connect(
-            function(deltaTime)
-                if settings.pickupMode ~= "Automatic" then
-                    return
-                end
-                elapsed = elapsed + deltaTime
-                if elapsed >= 0.05 then
-                    elapsed = 0
-                    performAutoPickup(false)
-                end
-            end
-        )
-    end
-
-    local function clearTrajectory()
-        for _, part in ipairs(trajectoryParts) do
-            if part then
-                part:Destroy()
-            end
-        end
-        trajectoryParts = {}
-        if landingMarker then
-            landingMarker:Destroy()
-            landingMarker = nil
-        end
-    end
-
-    local function getTrajectoryPart(index)
-        if trajectoryParts[index] then
-            return trajectoryParts[index]
-        end
-        local part = Instance.new("Part")
-        part.Name = "Wurst_TRS_Trajectory"
-        part.Anchored = true
-        part.CanCollide = false
-        part.CanQuery = false
-        part.CanTouch = false
-        part.CastShadow = false
-        part.Material = Enum.Material.Neon
-        part.Color = Color3.fromRGB(35, 190, 155)
-        part.Transparency = 0.2
-        part.Size = Vector3.new(0.08, 0.08, 1)
-        part.Parent = workspace
-        trajectoryParts[index] = part
-        return part
-    end
-
-    local function toggleTrajectory(enabled)
-        disconnectFeatureConnection("TRSTrajectory")
-        clearTrajectory()
-        if not enabled then
-            return
-        end
-
-        local elapsed = 1
-        featureConnections.TRSTrajectory = TaskManager:Connect(
-            function(deltaTime)
-                elapsed = elapsed + deltaTime
-                if elapsed < 0.08 then
-                    return
-                end
-                elapsed = 0
-
-                local ball = getBall()
-                if not ball then
-                    for _, part in ipairs(trajectoryParts) do
-                        part.Transparency = 1
-                    end
-                    if landingMarker then
-                        landingMarker.Transparency = 1
-                    end
-                    return
-                end
-
-                local velocity = ball.AssemblyLinearVelocity
-                local position = ball.Position
-                local gravity = Vector3.new(0, -workspace.Gravity, 0)
-                local rayParams = RaycastParams.new()
-                rayParams.FilterType = Enum.RaycastFilterType.Exclude
-                local excluded = {ball}
-                if LocalPlayer.Character then
-                    table.insert(excluded, LocalPlayer.Character)
-                end
-                rayParams.FilterDescendantsInstances = excluded
-                rayParams.IgnoreWater = true
-
-                local steps = 20
-                local stepTime = settings.trajectoryTime / steps
-                local hitPosition = nil
-                local used = 0
-                for index = 1, steps do
-                    local timeValue = index * stepTime
-                    local nextPosition = ball.Position
-                        + velocity * timeValue
-                        + gravity * (0.5 * timeValue * timeValue)
-                    local result = workspace:Raycast(
-                        position,
-                        nextPosition - position,
-                        rayParams
-                    )
-                    if result then
-                        nextPosition = result.Position
-                        hitPosition = result.Position
-                    end
-
-                    local segment = getTrajectoryPart(index)
-                    local distance = (nextPosition - position).Magnitude
-                    segment.Transparency = 0.2
-                    segment.Size = Vector3.new(0.08, 0.08, math.max(distance, 0.05))
-                    segment.CFrame = CFrame.lookAt(
-                        (position + nextPosition) / 2,
-                        nextPosition
-                    )
-                    used = index
-                    position = nextPosition
-                    if result then
-                        break
-                    end
-                end
-                for index = used + 1, #trajectoryParts do
-                    trajectoryParts[index].Transparency = 1
-                end
-
-                if not landingMarker then
-                    landingMarker = Instance.new("Part")
-                    landingMarker.Name = "Wurst_TRS_LandingPoint"
-                    landingMarker.Anchored = true
-                    landingMarker.CanCollide = false
-                    landingMarker.CanQuery = false
-                    landingMarker.CanTouch = false
-                    landingMarker.CastShadow = false
-                    landingMarker.Shape = Enum.PartType.Cylinder
-                    landingMarker.Material = Enum.Material.Neon
-                    landingMarker.Color = Color3.fromRGB(235, 185, 40)
-                    landingMarker.Size = Vector3.new(0.12, 3, 3)
-                    landingMarker.Parent = workspace
-                end
-                landingMarker.Transparency = hitPosition and 0.35 or 1
-                if hitPosition then
-                    landingMarker.CFrame = CFrame.new(hitPosition + Vector3.new(0, 0.08, 0))
-                        * CFrame.Angles(0, 0, math.rad(90))
-                end
-            end
-        )
-    end
-
-    local function toggleGoalkeeperAssist(enabled)
-        disconnectFeatureConnection("TRSGoalkeeper")
-        if not enabled then
-            return
-        end
-
-        local remotes = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
-        local action = remotes and remotes:FindFirstChild("Action")
-        featureConnections.TRSGoalkeeper = TaskManager:Connect(function()
-            local ball = getBall()
-            local character, humanoid, root = getCharacterParts()
-            local worldBools = getWorldBools()
-            local ownGoal = getOwnGoal()
-            if not isLocalGoalkeeper(worldBools)
-                or not ball
-                or not character
-                or not humanoid
-                or not root
-                or not ownGoal
-                or not action
-                or not action:IsA("RemoteEvent")
-                or getBallOwner() == LocalPlayer
-                or os.clock() - lastGoalkeeperAction < 1.1 then
-                return
-            end
-
-            local distance = (ball.Position - root.Position).Magnitude
-            local velocity = ball.AssemblyLinearVelocity
-            local speed = velocity.Magnitude
-            if distance > settings.goalkeeperRange
-                or speed < settings.goalkeeperMinSpeed
-                or (root.Position - ball.Position):Dot(velocity) <= 0
-                or (ownGoal.Position - ball.Position):Dot(velocity) <= 0 then
-                return
-            end
-
-            local travelTime = math.clamp(distance / speed, 0.05, 0.65)
-            local predicted = ball.Position
-                + velocity * travelTime
-                + Vector3.new(
-                    0,
-                    -0.5 * workspace.Gravity * travelTime * travelTime,
-                    0
-                )
-            local localPoint = root.CFrame:PointToObjectSpace(predicted)
-            if math.abs(localPoint.X) > 13
-                or localPoint.Y < -2
-                or localPoint.Y > 11 then
-                return
-            end
-            lastGoalkeeperAction = os.clock()
-            if localPoint.Y >= settings.goalkeeperHighBall
-                and math.abs(localPoint.X) < 4 then
-                action:FireServer("GKJump")
-            elseif localPoint.X > 2 then
-                action:FireServer("RightDive", root.CFrame)
-            elseif localPoint.X < -2 then
-                action:FireServer("LeftDive", root.CFrame)
-            else
-                action:FireServer("FrontDive")
-            end
-        end)
-    end
-
-    local function toggleAutoHeader(enabled)
-        disconnectFeatureConnection("TRSAutoHeader")
-        if not enabled then
-            nativeHeaderContext = nil
-            releaseShotHookIfIdle()
-            return
-        end
-
-        featureConnections.TRSAutoHeader = TaskManager:Connect(function()
-            local owner, ball = getBallOwner()
-            local character, humanoid, root = getCharacterParts()
-            local worldBools = getWorldBools()
-            local opponentGoal = getOpponentGoal()
-            local ownGoal = getOwnGoal()
-            if not ball
-                or owner == LocalPlayer
-                or not character
-                or not humanoid
-                or not root
-                or not opponentGoal
-                or not ownGoal
-                or isLocalGoalkeeper(worldBools)
-                or os.clock() - lastHeaderAction < 1.1
-                or localActionBlocked(character, false) then
-                return
-            end
-
-            local distance = (ball.Position - root.Position).Magnitude
-            local relativeHeight = ball.Position.Y - root.Position.Y
-            local attacking = (root.Position - opponentGoal.Position).Magnitude
-                <= settings.headerGoalRange
-            local defending = (root.Position - ownGoal.Position).Magnitude
-                <= settings.headerGoalRange
-            if distance > settings.headerRange
-                or relativeHeight < 1.2
-                or relativeHeight > 9
-                or (not attacking and not defending) then
-                return
-            end
-
-            local targetPosition = nil
-            if defending then
-                local teammate = getBestPassTarget(root)
-                local teammateRoot = teammate
-                    and teammate.Character
-                    and teammate.Character:FindFirstChild("HumanoidRootPart")
-                if teammateRoot then
-                    targetPosition = teammateRoot.Position
-                        + teammateRoot.AssemblyLinearVelocity * 0.15
-                end
-            else
-                targetPosition = selectGoalTarget(
-                    opponentGoal,
-                    ball.Position,
-                    settings.shootTargetHeight,
-                    character
-                )
-            end
-            if not targetPosition or not installShotHook() then
-                return
-            end
-
-            local localPoint = root.CFrame:PointToObjectSpace(targetPosition)
-            local side = localPoint.X >= 0 and "Right" or "Left"
-            nativeShotContext = nil
-            nativeHeaderContext = {
-                target = targetPosition,
-                curve = side,
-                side = side,
-                kind = "Header",
-            }
-            local button = getMobileButton("Header")
-            if not button or not fireNativeSignal(button.MouseButton1Click) then
-                nativeHeaderContext = nil
-                releaseShotHookIfIdle()
-                return
-            end
-            lastHeaderAction = os.clock()
-            local context = nativeHeaderContext
-            task.delay(2, function()
-                if nativeHeaderContext == context then
-                    nativeHeaderContext = nil
-                end
-                releaseShotHookIfIdle()
-            end)
-        end)
-    end
-
-    local TackleFeature = createUniversalFeature(
-        "Auto Tackle",
-        "Track only the ball carrier, face them, tackle, and retry the steal",
-        1,
-        toggleAutoTackle,
-        {
-            parent = state.trsScroll,
-            registry = state.trsFeatures,
-        }
-    )
-    addNumberOption(TackleFeature, "Reach", 8, 3, 16, function(value)
-        settings.tackleRange = value
-    end)
-    addNumberOption(TackleFeature, "Movement prediction", 0.12, 0, 0.3, function(value)
-        settings.tackleLead = value
-    end)
-    addToggleOption(TackleFeature, "Aimlock", true, function(value)
-        settings.tackleAimlock = value
-    end)
-    addToggleOption(TackleFeature, "Show carrier", true, function(value)
-        settings.tackleBox = value
-        if not value then
-            clearTackleBox()
-        end
-    end)
-    addToggleOption(TackleFeature, "Opponents only", true, function(value)
-        settings.opponentsOnly = value
-    end)
-
-    local DribbleFeature = createUniversalFeature(
-        "Auto Dribble",
-        "React to real tackles and predict fast incoming tackle attempts",
-        2,
-        toggleAutoDribble,
-        {
-            parent = state.trsScroll,
-            registry = state.trsFeatures,
-        }
-    )
-    addNumberOption(DribbleFeature, "Reaction reach", 10, 4, 16, function(value)
-        settings.dribbleRange = value
-    end)
-    addNumberOption(DribbleFeature, "Prediction time", 0.18, 0, 0.35, function(value)
-        settings.dribblePrediction = value
-    end)
-    addToggleOption(DribbleFeature, "Predict incoming tackles", true, function(value)
-        settings.dribblePreempt = value
-    end)
-    addCycleOption(
-        DribbleFeature,
-        "Style",
-        {"Normal", "Assist"},
-        1,
-        function(value)
-            settings.dribbleStyle = value
-        end
-    )
-    addInformationOption(
-        DribbleFeature,
-        "Normal uses the original Deke. Assist passes to a safe teammate. Orange box = incoming tackle."
-    )
-
-    local PickupFeature = createUniversalFeature(
-        "Auto Pickup",
-        "Grab nearby loose balls through the game's own pickup remote",
-        3,
-        toggleAutoPickup,
-        {
-            parent = state.trsScroll,
-            registry = state.trsFeatures,
-        }
-    )
-    addCycleOption(
-        PickupFeature,
-        "Mode",
-        {"Automatic", "Manual"},
-        1,
-        function(value)
-            settings.pickupMode = value
-        end
-    )
-    addKeyOption(PickupFeature, "Pickup key", settings.pickupKey, function(value)
-        settings.pickupKey = value
-    end)
-    addNumberOption(PickupFeature, "Pickup reach", 18, 3, 180, function(value)
-        settings.pickupReach = value
-    end)
-    addNumberOption(PickupFeature, "Maximum ball height", 12, 2, 50, function(value)
-        settings.pickupMaxHeight = value
-    end)
-    addNumberOption(PickupFeature, "Reported distance", 2.8, 0.5, 10, function(value)
-        settings.pickupReportedDistance = value
-    end)
-    addNumberOption(PickupFeature, "Fire delay", 0.1, 0.05, 0.5, function(value)
-        settings.pickupDelay = value
-    end)
-    addToggleOption(PickupFeature, "Deke after pickup", true, function(value)
-        settings.pickupDeke = value
-    end)
-    addInformationOption(
-        PickupFeature,
-        "The pickup remote is found by its instance attribute, not by name — no "
-            .. "capture ever named it. If a match does nothing, that identification "
-            .. "is the first thing to check."
-    )
-
-    local PassFeature = createUniversalFeature(
-        "Pass Assist",
-        "Choose a safe forward teammate manually or when a tackle is incoming",
-        4,
-        togglePassAssist,
-        {
-            parent = state.trsScroll,
-            registry = state.trsFeatures,
-        }
-    )
-    addCycleOption(
-        PassFeature,
-        "Mode",
-        {"Manual", "Under pressure"},
-        1,
-        function(value)
-            settings.passMode = value
-        end
-    )
-    addKeyOption(PassFeature, "Pass key", settings.passKey, function(value)
-        settings.passKey = value
-    end)
-    addNumberOption(PassFeature, "Maximum pass range", 150, 30, 190, function(value)
-        settings.passRange = value
-    end)
-    addNumberOption(PassFeature, "Pressure reach", 9, 4, 15, function(value)
-        settings.passPressureRange = value
-    end)
-    addToggleOption(PassFeature, "Forward teammates only", true, function(value)
-        settings.passForwardOnly = value
-    end)
-    addToggleOption(PassFeature, "Maximum power", false, toggleMaxPower)
-    addNumberOption(PassFeature, "Maximum power value", 1, 0.85, 1, function(value)
-        settings.powerValue = value
-    end)
-    addInformationOption(
-        PassFeature,
-        "Pass range: 30-190. Pressure: 4-15. Maximum power affects your normal shots."
-    )
-
-    local ShootFeature = createUniversalFeature(
-        "Shoot Assist",
-        "Use TRS's native mobile shot and redirect only its target and curve",
-        5,
-        toggleShootAssist,
-        {
-            parent = state.trsScroll,
-            registry = state.trsFeatures,
-        }
-    )
-    addKeyOption(ShootFeature, "Shot key", settings.shootKey, function(value)
-        settings.shootKey = value
-    end)
-    addNumberOption(ShootFeature, "Goal range", 120, 60, 180, function(value)
-        settings.shootGoalRange = value
-    end)
-    addInformationOption(
-        ShootFeature,
-        "Range: 60-180 studs. Key: G. Native charge/release; only aim and curve are changed."
-    )
-
-    local PowerShotFeature = createUniversalFeature(
-        "Power Shot",
-        "Full-power curved shot from a practical attacking distance",
-        6,
-        togglePowerShot,
-        {
-            parent = state.trsScroll,
-            registry = state.trsFeatures,
-        }
-    )
-    addKeyOption(PowerShotFeature, "Power shot key", settings.powerShotKey, function(value)
-        settings.powerShotKey = value
-    end)
-    addNumberOption(PowerShotFeature, "Goal range", 120, 50, 180, function(value)
-        settings.powerShotRange = value
-    end)
-    addInformationOption(
-        PowerShotFeature,
-        "Range: 50-180 studs. Key: T. Activates TRS's native mobile PowerShoot button."
-    )
-
-    local LongShotFeature = createUniversalFeature(
-        "Large Shoot",
-        "Activate the native mobile PowerShoot and redirect it from any distance",
-        7,
-        toggleLongShot,
-        {
-            parent = state.trsScroll,
-            registry = state.trsFeatures,
-        }
-    )
-    addKeyOption(LongShotFeature, "Long shot key", settings.longShotKey, function(value)
-        settings.longShotKey = value
-    end)
-    addInformationOption(
-        LongShotFeature,
-        "Key: R. No artificial bar check; the native PowerShoot callback controls the shot."
-    )
-
-    local GoalVisualFeature = createUniversalFeature(
-        "Best Goal Visual",
-        "Show left, center, and right entries; prefer the clearest side away from the keeper",
-        8,
-        toggleGoalTargetVisual,
-        {
-            parent = state.trsScroll,
-            registry = state.trsFeatures,
-        }
-    )
-    addNumberOption(GoalVisualFeature, "Display range", 100, 25, 180, function(value)
-        settings.goalVisualRange = value
-    end)
-    addNumberOption(GoalVisualFeature, "Target margin size", 2.5, 0.5, 6, function(value)
-        settings.goalVisualSize = value
-    end)
-    addNumberOption(GoalVisualFeature, "Visual curve", 5, -20, 20, function(value)
-        settings.goalVisualCurve = value
-    end)
-    addToggleOption(GoalVisualFeature, "Show aim line", true, function(value)
-        settings.goalVisualLine = value
-    end)
-    addInformationOption(
-        GoalVisualFeature,
-        "Green means the keeper cannot reach that entry; red means blocked."
-    )
-
-    local TrajectoryFeature = createUniversalFeature(
-        "Ball Trajectory",
-        "Show the predicted flight path and first landing point",
-        9,
-        toggleTrajectory,
-        {
-            parent = state.trsScroll,
-            registry = state.trsFeatures,
-        }
-    )
-    addNumberOption(TrajectoryFeature, "Prediction time", 2.4, 0.8, 4, function(value)
-        settings.trajectoryTime = value
-    end)
-
-    local GoalkeeperFeature = createUniversalFeature(
-        "Goalkeeper Assist",
-        "Predict shots toward your own goal and choose Dive, FrontDive, or GKJump",
-        10,
-        toggleGoalkeeperAssist,
-        {
-            parent = state.trsScroll,
-            registry = state.trsFeatures,
-        }
-    )
-    addNumberOption(GoalkeeperFeature, "Assist range", 32, 12, 45, function(value)
-        settings.goalkeeperRange = value
-    end)
-    addNumberOption(GoalkeeperFeature, "Minimum ball speed", 8, 4, 30, function(value)
-        settings.goalkeeperMinSpeed = value
-    end)
-    addNumberOption(GoalkeeperFeature, "High ball height", 5, 3, 9, function(value)
-        settings.goalkeeperHighBall = value
-    end)
-
-    local HeaderFeature = createUniversalFeature(
-        "Auto Header",
-        "Use the native mobile Header; near your own goal redirect it to a teammate",
-        11,
-        toggleAutoHeader,
-        {
-            parent = state.trsScroll,
-            registry = state.trsFeatures,
-        }
-    )
-    addNumberOption(HeaderFeature, "Ball reach", 7, 3, 10, function(value)
-        settings.headerRange = value
-    end)
-    addNumberOption(HeaderFeature, "Goal activation range", 50, 25, 60, function(value)
-        settings.headerGoalRange = value
-    end)
-    addInformationOption(
-        HeaderFeature,
-        "Ball reach: 3-10. Goal zone: 25-60. PassBV remains controlled by the native button."
-    )
-
-    state.cleanupTRSRuntime = function()
-        settings.power = false
-        tackleGeneration += 1
-        pickupGeneration += 1
-        nativeShotContext = nil
-        nativeHeaderContext = nil
-        uninstallShotHook()
-        disconnectFeatureConnection("TRSAutoTackle")
-        disconnectFeatureConnection("TRSAutoDribble")
-        disconnectFeatureConnection("TRSPickupKey")
-        disconnectFeatureConnection("TRSPickupLoop")
-        disconnectFeatureConnection("TRSPassKey")
-        disconnectFeatureConnection("TRSPassPressure")
-        disconnectFeatureConnection("TRSShootKey")
-        disconnectFeatureConnection("TRSPowerShotKey")
-        disconnectFeatureConnection("TRSLongShotKey")
-        disconnectFeatureConnection("TRSTrajectory")
-        disconnectFeatureConnection("TRSGoalTargetVisual")
-        disconnectFeatureConnection("TRSGoalkeeper")
-        disconnectFeatureConnection("TRSAutoHeader")
-        clearTackleBox()
-        clearDribbleBox()
-        clearTrajectory()
-        clearGoalVisual()
-    end
-end
-
-function Module.init(runtime: any): any
-    assert(type(runtime) == "table", "TRS requires a Runtime table")
-    assert(type(runtime.Menu) == "table", "TRS requires Runtime.Menu")
-    assert(runtime.TaskManager ~= nil, "TRS requires Runtime.TaskManager")
-    if Module.Initialized then
-        return Module
-    end
-
-    Module.Menu = runtime.Menu
-    Module.Runtime = runtime
-    buildTRSFeatures()
-    if type(state.cleanupTRSRuntime) == "function" then
-        moduleCleanup = state.cleanupTRSRuntime
-    end
-    Module.Events = featureConnections
-    Module.Initialized = true
-    return Module
-end
-
-function Module.destroy(): ()
-    if not Module.Initialized then
-        return
-    end
-    Module.Initialized = false
-    moduleCleanup()
-    Module.Events = {}
-    Module.Menu = nil
-    Module.Runtime = nil
-end
-
-return Module
-
-]],
-        ["src/games/VD/base.lua"] = [[
-local Module = {
-    Name = "VD",
-    PlaceId = 93978595733734,
-    Events = {} :: {[string]: any},
-    Initialized = false,
-    Menu = nil :: any,
-    Runtime = nil :: any,
-}
-
-type MarkerRecord = {
-    highlight: Highlight,
-    billboard: BillboardGui?,
-    label: TextLabel?,
-}
-
-type SoundState = {
-    volume: number,
-}
-
-type CollisionState = {
-    canCollide: boolean,
-}
-
-local moduleCleanup: () -> () = function(): () end
-
-local function buildVDFeatures(): ()
-
-    local VD_KILLER_COLOR: Color3 = Color3.fromRGB(166, 110, 255)
-    local VD_ALERT_COLOR: Color3 = Color3.fromRGB(255, 190, 88)
-
-    local settings: any = {
-        generatorDistance = 1800,
-        generatorTransparency = 0.82,
-        proximityRange = 150,
-        autoGeneratorRange = 18,
-        autoGeneratorInterval = 0.12,
-        autoGeneratorAnimation = true,
-        autoGeneratorGetOff = "Manual",
-        autoGeneratorMode = "Legit",
-        autoParryRange = 18,
-        hitAuraRange = 12,
-        hitAuraInterval = 0.72,
-        hitAuraMode = "Legit",
-        hitAuraRun = false,
-        hitAuraBlatantReach = 34,
-        vaultRange = 7,
-        vaultSpeed = 5,
-        actionSpeed = 4,
-        damageBoost = 5,
-        damageBoostDuration = 1,
-        walkSpeed = 16,
-        lockerRange = 45,
-    }
-    local runtime: any = {
-        generatorMarkers = {} :: {[Model]: any},
-        lockerMarkers = {} :: {[Player]: MarkerRecord},
-        generatorStates = {} :: {[Model]: string},
-        lockerAlerts = {} :: {[Player]: number},
-        proximityGui = nil :: ScreenGui?,
-        cooldownGui = nil :: ScreenGui?,
-        visualFolder = nil :: Folder?,
-        currentRepairPoint = nil :: BasePart?,
-        manualGeneratorBlocked = false,
-        manualGeneratorLeft = false,
-        manualGeneratorOrigin = nil :: Vector3?,
-        repairAnimation = nil :: AnimationTrack?,
-        repairAnimationObject = nil :: Animation?,
-        lastRepairFire = 0,
-        boundKillerAnimator = nil :: Animator?,
-        lastParry = 0,
-        lastHit = 0,
-        lastVaultInput = 0,
-        lastVaultPoint = nil :: BasePart?,
-        killerSpeedRecord = nil :: any,
-        walkSpeedRecord = nil :: any,
-        damageBoostToken = 0,
-        damageBoostUntil = 0,
-        damageOriginalSpeed = nil :: number?,
-        damageAppliedSpeed = nil :: number?,
-        damageSpeedHumanoid = nil :: Humanoid?,
-        trackedHumanoid = nil :: Humanoid?,
-        actionAnimator = nil :: Animator?,
-        actionTracks = {} :: {[AnimationTrack]: any},
-        selectiveCollisions = {} :: {[BasePart]: CollisionState},
-        effectStates = {} :: {[Instance]: any},
-        soundStates = {} :: {[Sound]: SoundState},
-        soundConnections = {} :: {[Sound]: RBXScriptConnection},
-        silentStepsEnabled = false,
-        cooldownModifierEnabled = false,
-        damageBoostEnabled = false,
-        walkSpeedEnabled = false,
-    }
-
-    local ReplicatedStorageService: ReplicatedStorage =
-        game:GetService("ReplicatedStorage")
-
-    local function lower(value: any): string
-        return string.lower(tostring(value))
-    end
-
-    local function contains(value: any, token: string): boolean
-        return string.find(lower(value), token, 1, true) ~= nil
-    end
-
-    local function getRoot(model: Model?): BasePart?
-        if not model then
-            return nil
-        end
-        return model:FindFirstChild("HumanoidRootPart") :: BasePart?
-            or model.PrimaryPart
-            or model:FindFirstChildWhichIsA("BasePart", true)
-    end
-
-    local function isPlayerInRound(player: Player): boolean
-        local team: Team? = player.Team
-        if not team then
-            return false
-        end
-        local teamName: string = lower(team.Name)
-        return teamName == "survivors" or teamName == "killer"
-    end
-
-    local function isLocalKiller(): boolean
-        local team: Team? = LocalPlayer.Team
-        return team ~= nil and lower(team.Name) == "killer"
-    end
-
-    local function isRoundActive(): boolean
-        return isPlayerInRound(LocalPlayer)
-            and workspace:FindFirstChild("Map") ~= nil
-    end
-
-    local function getMap(): Instance?
-        if not isRoundActive() then
-            return nil
-        end
-        return workspace:FindFirstChild("Map")
-    end
-
-    local function isGenerator(instance: Instance): boolean
-        return instance:IsA("Model")
-            and lower(instance.Name) == "generator"
-            and instance:FindFirstChild("GeneratorBody", true) ~= nil
-    end
-
-    local function isKillerCharacter(character: Model?): boolean
-        if not character then
-            return false
-        end
-        local player: Player? = Players:GetPlayerFromCharacter(character)
-        if player and player.Team and lower(player.Team.Name) == "killer" then
-            return true
-        end
-        local role: any = character:GetAttribute("Role")
-        if player and role == nil then
-            role = player:GetAttribute("Role")
-        end
-        if type(role) == "string" and lower(role) == "killer" then
-            return true
-        end
-        if character:GetAttribute("IsKiller") == true then
-            return true
-        end
-        local root: BasePart? = getRoot(character)
-        return root ~= nil and root.CollisionGroup == "Killer"
-    end
-
-    local function getKiller(): (Player?, Model?)
-        for _, player: Player in ipairs(Players:GetPlayers()) do
-            if isKillerCharacter(player.Character) then
-                return player, player.Character
-            end
-        end
-        return nil, nil
-    end
-
-    local function getVisualFolder(): Folder
-        if runtime.visualFolder and runtime.visualFolder.Parent then
-            return runtime.visualFolder
-        end
-        local folder: Folder = Instance.new("Folder")
-        folder.Name = "Wurst_VD_Visuals"
-        folder.Parent = ScreenGui
-        runtime.visualFolder = folder
-        return folder
-    end
-
-    local function destroyMarker(record: MarkerRecord?): ()
-        if not record then
-            return
-        end
-        record.highlight:Destroy()
-        if record.billboard then
-            record.billboard:Destroy()
-        end
-    end
-
-    local function createMarker(
-        adornee: Instance,
-        root: BasePart,
-        color: Color3,
-        text: string?,
-        maxDistance: number
-    ): MarkerRecord
-        local highlight: Highlight = Instance.new("Highlight")
-        highlight.Name = "Wurst_VD_Highlight"
-        highlight.Adornee = adornee
-        highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-        highlight.FillColor = color
-        highlight.FillTransparency = settings.generatorTransparency
-        highlight.OutlineColor = color
-        highlight.OutlineTransparency = 0.08
-        highlight.Parent = getVisualFolder()
-        local record: MarkerRecord = {
-            highlight = highlight,
-            billboard = nil,
-            label = nil,
-        }
-        if text then
-            local billboard: BillboardGui = Instance.new("BillboardGui")
-            billboard.Name = "Wurst_VD_Label"
-            billboard.Adornee = root
-            billboard.AlwaysOnTop = true
-            billboard.MaxDistance = maxDistance
-            billboard.Size = UDim2.fromOffset(205, 48)
-            billboard.StudsOffsetWorldSpace = Vector3.new(0, 4.2, 0)
-            billboard.Parent = getVisualFolder()
-            local label: TextLabel = Instance.new("TextLabel")
-            label.BackgroundColor3 = Color3.fromRGB(10, 13, 21)
-            label.BackgroundTransparency = 0.16
-            label.BorderSizePixel = 0
-            label.Font = Enum.Font.GothamSemibold
-            label.Size = UDim2.fromScale(1, 1)
-            label.Text = text
-            label.TextColor3 = color
-            label.TextSize = 13
-            label.TextWrapped = true
-            label.Parent = billboard
-            local corner: UICorner = Instance.new("UICorner")
-            corner.CornerRadius = UDim.new(0, 9)
-            corner.Parent = label
-            record.billboard = billboard
-            record.label = label
-        end
-        return record
-    end
-
-    local function readNumberAttribute(instance: Instance, names: {string}): number?
-        for _, name: string in ipairs(names) do
-            local value: any = instance:GetAttribute(name)
-            if type(value) == "number" then
-                return value
-            end
-            local child: Instance? = instance:FindFirstChild(name, true)
-            if child and (child:IsA("NumberValue") or child:IsA("IntValue")) then
-                return child.Value
-            end
-        end
-        return nil
-    end
-
-    local function generatorState(generator: Model): (number, string, Color3)
-        local progress: number = readNumberAttribute(
-            generator,
-            {"Progress", "RepairProgress", "CurrentProgress"}
-        ) or 0
-        if progress <= 1 then
-            progress *= 100
-        end
-        progress = math.clamp(progress, 0, 100)
-        local repairers: number = readNumberAttribute(
-            generator,
-            {"PlayersRepairingCount", "RepairingPlayers"}
-        ) or 0
-        local regression: Sound? = generator:FindFirstChild("Regression", true) :: Sound?
-        local regressing: boolean = generator:GetAttribute("Regressing") == true
-            or (regression ~= nil and regression.Playing)
-        if progress >= 99.95 then
-            return progress, "COMPLETE", Theme.positive
-        elseif regressing then
-            return progress, "REGRESSING", VD_ALERT_COLOR
-        elseif repairers > 0 then
-            return progress, "REPAIRING x" .. tostring(repairers), Theme.accent
-        end
-        return progress, "IDLE", Color3.fromRGB(244, 190, 88)
-    end
-
-    local function toggleGeneratorESP(enabled: boolean): ()
-        disconnectFeatureConnection("VDGeneratorESP")
-        local library: any = state.renderLibrary
-        local layer: Frame? = library and library:Layer("VDEspLayer") or nil
-        if not enabled then
-            if library and layer then
-                library:ReleaseAll(layer)
-                layer.Visible = false
-            else
-                for generator: Model, record: MarkerRecord in pairs(runtime.generatorMarkers) do
-                    destroyMarker(record)
-                    runtime.generatorMarkers[generator] = nil
-                end
-            end
-            table.clear(runtime.generatorMarkers)
-            table.clear(runtime.generatorStates)
-            return
-        end
-        if layer then
-            layer.Visible = true
-        end
-        local elapsed: number = 1
-        featureConnections.VDGeneratorESP = TaskManager:Connect(function(deltaTime: number): ()
-            elapsed += deltaTime
-            if elapsed < 0.2 then
-                return
-            end
-            elapsed = 0
-            local map: Instance? = getMap()
-            local camera: Camera? = workspace.CurrentCamera
-            if not map then
-                if library and layer then
-                    library:ReleaseAll(layer)
-                else
-                    for generator: Model, record: MarkerRecord in pairs(runtime.generatorMarkers) do
-                        destroyMarker(record)
-                        runtime.generatorMarkers[generator] = nil
-                        runtime.generatorStates[generator] = nil
-                    end
-                end
-                table.clear(runtime.generatorMarkers)
-                return
-            end
-            local localRoot: BasePart? = getRoot(LocalPlayer.Character)
-            local seen: {[Model]: boolean} = {}
-            for _, descendant: Instance in ipairs(map:GetDescendants()) do
-                if isGenerator(descendant) then
-                    local generator: Model = descendant :: Model
-                    local root: BasePart? = getRoot(generator)
-                    if not root then
-                        continue
-                    end
-                    local progress: number, status: string, color: Color3 = generatorState(generator)
-                    local distance: number = if localRoot
-                        then (root.Position - localRoot.Position).Magnitude
-                        else 0
-                    if library and layer and camera then
-                        local projected: Vector2? = library:Project(camera, root.Position)
-                        if projected then
-                            seen[generator] = true
-                            runtime.generatorMarkers[generator] = true :: any
-                            local drawings: any = library:Set(layer, generator)
-                            drawings:Show(true)
-                            drawings:Label(
-                                "NameTag",
-                                string.format(
-                                    "GENERATOR · %.1f%%  %s · %.0f STUDS",
-                                    progress,
-                                    status,
-                                    distance
-                                ),
-                                projected :: Vector2,
-                                0.5,
-                                13,
-                                color,
-                                true
-                            )
-                            drawings:Highlight(
-                                generator,
-                                color,
-                                settings.generatorTransparency,
-                                "Overlay"
-                            )
-                        end
-                    elseif not runtime.generatorMarkers[generator] then
-                        runtime.generatorMarkers[generator] = createMarker(
-                            generator,
-                            root,
-                            Theme.accent,
-                            "GENERATOR",
-                            settings.generatorDistance
-                        )
-                    end
-                    local previous: string? = runtime.generatorStates[generator]
-                    if previous == "REGRESSING" and status:find("REPAIRING", 1, true) then
-                        notify("A survivor touched a regressing generator.")
-                    end
-                    runtime.generatorStates[generator] = status
-                end
-            end
-            if library and layer then
-                for generator: Model in pairs(runtime.generatorMarkers) do
-                    if not seen[generator] then
-                        library:Release(layer, generator)
-                        runtime.generatorMarkers[generator] = nil
-                    end
-                end
-            else
-                for generator: Model, record: MarkerRecord in pairs(runtime.generatorMarkers) do
-                    if not generator:IsDescendantOf(map) then
-                        destroyMarker(record)
-                        runtime.generatorMarkers[generator] = nil
-                        runtime.generatorStates[generator] = nil
-                    else
-                        local progress: number, status: string, color: Color3 = generatorState(generator)
-                        record.highlight.FillColor = color
-                        record.highlight.OutlineColor = color
-                        record.highlight.FillTransparency = settings.generatorTransparency
-                        if record.label then
-                            local root: BasePart? = getRoot(generator)
-                            local distance: number = if root and localRoot
-                                then (root.Position - localRoot.Position).Magnitude
-                                else 0
-                            record.label.Text = string.format(
-                                "GENERATOR · %.1f%%\n%s · %.0f STUDS",
-                                progress,
-                                status,
-                                distance
-                            )
-                            record.label.TextColor3 = color
-                        end
-                    end
-                end
-            end
-        end)
-    end
-
-    local function createProximityGui(): ScreenGui
-        local gui: ScreenGui = Instance.new("ScreenGui")
-        gui.Name = "Wurst_VD_Proximity"
-        gui.IgnoreGuiInset = true
-        gui.ResetOnSpawn = false
-        gui.Parent = PlayerGui
-        local panel: Frame = Instance.new("Frame")
-        panel.Name = "Panel"
-        panel.AnchorPoint = Vector2.new(0.5, 1)
-        panel.BackgroundColor3 = Color3.fromRGB(10, 13, 21)
-        panel.BackgroundTransparency = 0.12
-        panel.BorderSizePixel = 0
-        panel.Position = UDim2.new(0.5, 0, 1, -28)
-        panel.Size = UDim2.fromOffset(320, 55)
-        panel.Parent = gui
-        local corner: UICorner = Instance.new("UICorner")
-        corner.CornerRadius = UDim.new(0, 12)
-        corner.Parent = panel
-        local label: TextLabel = Instance.new("TextLabel")
-        label.Name = "Distance"
-        label.BackgroundTransparency = 1
-        label.Font = Enum.Font.GothamSemibold
-        label.Position = UDim2.fromOffset(12, 4)
-        label.Size = UDim2.new(1, -24, 0, 25)
-        label.Text = "NEAREST SURVIVOR: NO SIGNAL"
-        label.TextColor3 = Theme.textMuted
-        label.TextSize = 14
-        label.TextXAlignment = Enum.TextXAlignment.Left
-        label.Parent = panel
-        local track: Frame = Instance.new("Frame")
-        track.Name = "Track"
-        track.BackgroundColor3 = Theme.surfaceRaised
-        track.BorderSizePixel = 0
-        track.Position = UDim2.fromOffset(12, 36)
-        track.Size = UDim2.new(1, -24, 0, 8)
-        track.Parent = panel
-        local trackCorner: UICorner = Instance.new("UICorner")
-        trackCorner.CornerRadius = UDim.new(1, 0)
-        trackCorner.Parent = track
-        local bar: Frame = Instance.new("Frame")
-        bar.Name = "Bar"
-        bar.BorderSizePixel = 0
-        bar.Size = UDim2.fromScale(0, 1)
-        bar.Parent = track
-        local barCorner: UICorner = Instance.new("UICorner")
-        barCorner.CornerRadius = UDim.new(1, 0)
-        barCorner.Parent = bar
-        return gui
-    end
-
-    local function toggleProximity(enabled: boolean): ()
-        disconnectFeatureConnection("VDKillerProximity")
-        if runtime.proximityGui then
-            runtime.proximityGui:Destroy()
-            runtime.proximityGui = nil
-        end
-        if not enabled then
-            return
-        end
-        local gui: ScreenGui = createProximityGui()
-        runtime.proximityGui = gui
-        local panel: Frame = gui:WaitForChild("Panel") :: Frame
-        local label: TextLabel = panel:WaitForChild("Distance") :: TextLabel
-        local bar: Frame = (panel:WaitForChild("Track") :: Frame):WaitForChild("Bar") :: Frame
-        featureConnections.VDKillerProximity = TaskManager:Connect(function(): ()
-            if not isRoundActive() or not isLocalKiller() then
-                gui.Enabled = false
-                label.Text = "NEAREST SURVIVOR: NO SIGNAL"
-                label.TextColor3 = Theme.textMuted
-                bar.Size = UDim2.fromScale(0, 1)
-                return
-            end
-            gui.Enabled = true
-            local localRoot: BasePart? = getRoot(LocalPlayer.Character)
-            local nearestDistance: number? = nil
-            if localRoot then
-                for _, player: Player in ipairs(Players:GetPlayers()) do
-                    local team: Team? = player.Team
-                    local targetRoot: BasePart? = getRoot(player.Character)
-                    if player ~= LocalPlayer
-                        and team ~= nil
-                        and lower(team.Name) == "survivors"
-                        and targetRoot ~= nil then
-                        local distance: number = (targetRoot.Position - localRoot.Position).Magnitude
-                        if nearestDistance == nil or distance < nearestDistance then
-                            nearestDistance = distance
-                        end
-                    end
-                end
-            end
-            if not nearestDistance then
-                label.Text = "NEAREST SURVIVOR: NO SIGNAL"
-                label.TextColor3 = Theme.textMuted
-                bar.Size = UDim2.fromScale(0, 1)
-                return
-            end
-            local distance: number = nearestDistance
-            local color: Color3 = if distance <= 25
-                then VD_KILLER_COLOR
-                elseif distance <= 60 then Color3.fromRGB(244, 190, 88)
-                else Theme.positive
-            label.Text = string.format("NEAREST SURVIVOR: %.1f STUDS", distance)
-            label.TextColor3 = color
-            bar.BackgroundColor3 = color
-            bar.Size = UDim2.fromScale(1 - math.clamp(distance / settings.proximityRange, 0, 1), 1)
-        end)
-    end
-
-
-    local function findRemoteEvent(folderName: string, eventName: string): RemoteEvent?
-        local remotes: Instance? = ReplicatedStorageService:FindFirstChild("Remotes")
-        local folder: Instance? = if remotes then remotes:FindFirstChild(folderName) else nil
-        local remote: Instance? = if folder then folder:FindFirstChild(eventName) else nil
-        return if remote and remote:IsA("RemoteEvent") then remote else nil
-    end
-
-    local function getGeneratorForPoint(point: BasePart): Model?
-        local parent: Instance? = point.Parent
-        return if parent and parent:IsA("Model") and isGenerator(parent)
-            then parent
-            else nil
-    end
-
-    local function nearestGeneratorPoint(root: BasePart): BasePart?
-        local map: Instance? = getMap()
-        if not map then
-            return nil
-        end
-        local bestPoint: BasePart? = nil
-        local bestDistance: number = settings.autoGeneratorRange
-        for _, descendant: Instance in ipairs(map:GetDescendants()) do
-            if descendant:IsA("BasePart")
-                and string.sub(lower(descendant.Name), 1, 14) == "generatorpoint" then
-                local generator: Model? = getGeneratorForPoint(descendant)
-                if generator then
-                    local progress: number = generatorState(generator)
-                    local distance: number = (descendant.Position - root.Position).Magnitude
-                    if progress < 99.95 and distance <= bestDistance then
-                        bestPoint = descendant
-                        bestDistance = distance
-                    end
-                end
-            end
-        end
-        return bestPoint
-    end
-
-    local function stopCurrentRepair(repairRemote: RemoteEvent?): ()
-        local point: BasePart? = runtime.currentRepairPoint
-        runtime.currentRepairPoint = nil
-        local animationTrack: AnimationTrack? = runtime.repairAnimation
-        if animationTrack then
-            animationTrack:Stop(0.12)
-            runtime.repairAnimation = nil
-        end
-        if runtime.repairAnimationObject then
-            runtime.repairAnimationObject:Destroy()
-            runtime.repairAnimationObject = nil
-        end
-        if repairRemote and point and point.Parent then
-            repairRemote:FireServer(point, false)
-        end
-    end
-
-    local function maintainRepairAnimation(): ()
-        if not settings.autoGeneratorAnimation then
-            local current: AnimationTrack? = runtime.repairAnimation
-            if current then
-                current:Stop(0.12)
-                runtime.repairAnimation = nil
-            end
-            return
-        end
-        local track: AnimationTrack? = runtime.repairAnimation
-        if track and track.IsPlaying then
-            return
-        end
-        local character: Model? = LocalPlayer.Character
-        local humanoid: Humanoid? = if character
-            then character:FindFirstChildOfClass("Humanoid")
-            else nil
-        local animator: Animator? = if humanoid
-            then humanoid:FindFirstChildOfClass("Animator")
-            else nil
-        if not animator then
-            return
-        end
-        local animation: Animation = Instance.new("Animation")
-        animation.Name = "Wurst_VD_RepairCrouch"
-        animation.AnimationId = "rbxassetid://73650663675588"
-        local ok: boolean, loaded: any = pcall(function(): AnimationTrack
-            return animator:LoadAnimation(animation)
-        end)
-        if not ok or not loaded then
-            animation:Destroy()
-            return
-        end
-        track = loaded :: AnimationTrack
-        track.Looped = true
-        track.Priority = Enum.AnimationPriority.Action
-        track:Play(0.12, 1, 1)
-        runtime.repairAnimationObject = animation
-        runtime.repairAnimation = track
-    end
-
-    local function killerInsideCriticalRange(root: BasePart): boolean
-        local _, killer: Model? = getKiller()
-        local killerRoot: BasePart? = getRoot(killer)
-        return killerRoot ~= nil
-            and (killerRoot.Position - root.Position).Magnitude < 4
-    end
-
-    local function toggleAutoGeneratorAura(enabled: boolean): ()
-        disconnectFeatureConnection("VDAutoGeneratorAura")
-        disconnectFeatureConnection("VDAutoGeneratorCancel")
-        local repairRemote: RemoteEvent? = findRemoteEvent("Generator", "RepairEvent")
-        stopCurrentRepair(repairRemote)
-        runtime.manualGeneratorBlocked = false
-        runtime.manualGeneratorLeft = false
-        runtime.manualGeneratorOrigin = nil
-        if not enabled then
-            return
-        end
-        assert(repairRemote, "VD Remotes.Generator.RepairEvent is unavailable")
-        featureConnections.VDAutoGeneratorCancel = UserInputService.InputBegan:Connect(function(
-            input: InputObject,
-            _gameProcessed: boolean
-        ): ()
-            if not state.keyCaptureCallback
-                and not state.waitingForKey
-                and input.KeyCode == Enum.KeyCode.Space
-                and settings.autoGeneratorGetOff == "Manual" then
-                local currentPoint: BasePart? = runtime.currentRepairPoint
-                local root: BasePart? = getRoot(LocalPlayer.Character)
-                runtime.manualGeneratorBlocked = true
-                runtime.manualGeneratorLeft = false
-                runtime.manualGeneratorOrigin = if currentPoint
-                    then currentPoint.Position
-                    elseif root then root.Position
-                    else nil
-                stopCurrentRepair(repairRemote)
-                notify("Auto Generator paused; move 5 studs away and return.")
-            end
-        end)
-        featureConnections.VDAutoGeneratorAura = TaskManager:Connect(function(): ()
-            local team: Team? = LocalPlayer.Team
-            local root: BasePart? = getRoot(LocalPlayer.Character)
-            if not isRoundActive()
-                or not team
-                or lower(team.Name) ~= "survivors"
-                or not root then
-                stopCurrentRepair(repairRemote)
-                return
-            end
-            if settings.autoGeneratorGetOff == "Smart"
-                and killerInsideCriticalRange(root) then
-                stopCurrentRepair(repairRemote)
-                return
-            end
-            if settings.autoGeneratorGetOff == "Manual"
-                and runtime.manualGeneratorBlocked then
-                local origin: Vector3? = runtime.manualGeneratorOrigin
-                local originDistance: number = if origin
-                    then (root.Position - origin).Magnitude
-                    else 0
-                if not runtime.manualGeneratorLeft and originDistance >= 5 then
-                    runtime.manualGeneratorLeft = true
-                elseif runtime.manualGeneratorLeft
-                    and originDistance <= settings.autoGeneratorRange then
-                    runtime.manualGeneratorBlocked = false
-                    runtime.manualGeneratorLeft = false
-                    runtime.manualGeneratorOrigin = nil
-                else
-                    stopCurrentRepair(repairRemote)
-                    return
-                end
-            end
-            local point: BasePart? = nearestGeneratorPoint(root)
-            if point ~= runtime.currentRepairPoint then
-                stopCurrentRepair(repairRemote)
-                runtime.currentRepairPoint = point
-            end
-            if not point then
-                stopCurrentRepair(repairRemote)
-                return
-            end
-            maintainRepairAnimation()
-            if settings.autoGeneratorMode == "Blatant" then
-
-                if os.clock() - runtime.lastRepairFire >= 0.03 then
-                    runtime.lastRepairFire = os.clock()
-                    repairRemote:FireServer(point, true)
-                end
-            elseif os.clock() - runtime.lastRepairFire >= settings.autoGeneratorInterval then
-                runtime.lastRepairFire = os.clock()
-                repairRemote:FireServer(point, true)
-            end
-        end)
-    end
-
-    local function isAttackTrack(track: AnimationTrack): boolean
-        local animation: Animation? = track.Animation
-        local descriptor: string = lower(track.Name)
-            .. " "
-            .. lower(if animation then animation.AnimationId else "")
-        for _, excluded: string in ipairs({
-            "idle", "walk", "run", "vault", "stun", "carry", "mori", "break",
-        }) do
-            if contains(descriptor, excluded) then
-                return false
-            end
-        end
-        for _, keyword: string in ipairs({
-            "attack", "swing", "slash", "stab", "strike", "lunge", "basic", "m1",
-        }) do
-            if contains(descriptor, keyword) then
-                return true
-            end
-        end
-        return track.Priority == Enum.AnimationPriority.Action
-            or track.Priority == Enum.AnimationPriority.Action2
-            or track.Priority == Enum.AnimationPriority.Action3
-            or track.Priority == Enum.AnimationPriority.Action4
-    end
-
-    local function bindAutoParryAnimator(
-        animator: Animator?,
-        parryRemote: RemoteEvent
-    ): ()
-        if runtime.boundKillerAnimator == animator then
-            return
-        end
-        disconnectFeatureConnection("VDAutoParryAnimation")
-        runtime.boundKillerAnimator = animator
-        if not animator then
-            return
-        end
-        featureConnections.VDAutoParryAnimation = animator.AnimationPlayed:Connect(function(
-            track: AnimationTrack
-        ): ()
-            if not isAttackTrack(track) or not isRoundActive() then
-                return
-            end
-            local team: Team? = LocalPlayer.Team
-            local localRoot: BasePart? = getRoot(LocalPlayer.Character)
-            local killer: Model? = animator:FindFirstAncestorOfClass("Model")
-            local killerRoot: BasePart? = getRoot(killer)
-            if not team
-                or lower(team.Name) ~= "survivors"
-                or not localRoot
-                or not killerRoot
-                or (killerRoot.Position - localRoot.Position).Magnitude > settings.autoParryRange
-                or os.clock() - runtime.lastParry < 0.22 then
-                return
-            end
-            runtime.lastParry = os.clock()
-            parryRemote:FireServer()
-        end)
-    end
-
-    local function toggleAutoParry(enabled: boolean): ()
-        disconnectFeatureConnection("VDAutoParryScan")
-        disconnectFeatureConnection("VDAutoParryAnimation")
-        runtime.boundKillerAnimator = nil
-        if not enabled then
-            return
-        end
-        local parryRemote: RemoteEvent? = nil
-        local remotes: Instance? = ReplicatedStorageService:FindFirstChild("Remotes")
-        local items: Instance? = if remotes then remotes:FindFirstChild("Items") else nil
-        local dagger: Instance? = if items then items:FindFirstChild("Parrying Dagger") else nil
-        local candidate: Instance? = if dagger then dagger:FindFirstChild("parry") else nil
-        if candidate and candidate:IsA("RemoteEvent") then
-            parryRemote = candidate
-        end
-        assert(parryRemote, "VD Remotes.Items.Parrying Dagger.parry is unavailable")
-        local elapsed: number = 1
-        featureConnections.VDAutoParryScan = TaskManager:Connect(function(deltaTime: number): ()
-            elapsed += deltaTime
-            if elapsed < 0.1 then
-                return
-            end
-            elapsed = 0
-            local _, killer: Model? = getKiller()
-            local humanoid: Humanoid? = if killer then killer:FindFirstChildOfClass("Humanoid") else nil
-            local animator: Animator? = if humanoid then humanoid:FindFirstChildOfClass("Animator") else nil
-            bindAutoParryAnimator(if getMap() then animator else nil, parryRemote :: RemoteEvent)
-        end)
-    end
-
-    local function nearestSurvivor(root: BasePart, maximumRange: number): BasePart?
-        local best: BasePart? = nil
-        local bestDistance: number = maximumRange
-        for _, player: Player in ipairs(Players:GetPlayers()) do
-            local character: Model? = player.Character
-            local humanoid: Humanoid? = if character then character:FindFirstChildOfClass("Humanoid") else nil
-            local targetRoot: BasePart? = getRoot(character)
-            if player ~= LocalPlayer
-                and player.Team ~= nil
-                and lower((player.Team :: Team).Name) == "survivors"
-                and humanoid
-                and humanoid.Health > 0
-                and targetRoot then
-                local distance: number = (targetRoot.Position - root.Position).Magnitude
-                if distance <= bestDistance then
-                    best = targetRoot
-                    bestDistance = distance
-                end
-            end
-        end
-        return best
-    end
-
-    local function restoreKillerSpeed(): ()
-        local record: any = runtime.killerSpeedRecord
-        if record and record.applied ~= nil and record.humanoid.Parent
-            and not runtime.walkSpeedEnabled and record.humanoid.WalkSpeed == record.applied then
-            record.humanoid.WalkSpeed = record.restore
-        end
-        runtime.killerSpeedRecord = nil
-    end
-
-    local function toggleKillerHitAura(enabled: boolean): ()
-        disconnectFeatureConnection("VDKillerHitAura")
-        restoreKillerSpeed()
-        if not enabled then return end
-        local attackRemote: RemoteEvent? = findRemoteEvent("Attacks", "BasicAttack")
-        assert(attackRemote, "VD Remotes.Attacks.BasicAttack is unavailable")
-        featureConnections.VDKillerHitAura = TaskManager:Connect(function(): ()
-            local team: Team? = LocalPlayer.Team
-            local character: Model? = LocalPlayer.Character
-            local localRoot: BasePart? = getRoot(LocalPlayer.Character)
-            local humanoid: Humanoid? = if character
-                then character:FindFirstChildOfClass("Humanoid")
-                else nil
-            if not isRoundActive()
-                or not team
-                or lower(team.Name) ~= "killer"
-                or not localRoot
-                or not humanoid then
-                restoreKillerSpeed()
-                return
-            end
-            local preventSlowdown: boolean = not runtime.walkSpeedEnabled
-                and (settings.hitAuraMode == "Blatant" or settings.hitAuraRun == true)
-            local record: any = runtime.killerSpeedRecord
-            if not preventSlowdown or (record and record.humanoid ~= humanoid) then
-                restoreKillerSpeed()
-                record = nil
-            end
-            if preventSlowdown then
-                if not record then
-                    local floor: number = if runtime.damageSpeedHumanoid == humanoid
-                        then runtime.damageOriginalSpeed else humanoid.WalkSpeed
-                    record = {humanoid = humanoid, floor = floor}
-                    runtime.killerSpeedRecord = record
-                end
-                if humanoid.WalkSpeed < record.floor then
-                    record.restore = humanoid.WalkSpeed
-                    record.applied = record.floor
-                    humanoid.WalkSpeed = record.floor
-                end
-            end
-            local attackRange: number = if settings.hitAuraMode == "Blatant"
-                then settings.hitAuraBlatantReach
-                else settings.hitAuraRange
-            local target: BasePart? = nearestSurvivor(localRoot, attackRange)
-            if not target then
-                return
-            end
-            if settings.hitAuraMode == "Blatant" then
-
-                if os.clock() - runtime.lastHit >= 0.12 then
-                    runtime.lastHit = os.clock()
-                    attackRemote:FireServer()
-                end
-            elseif os.clock() - runtime.lastHit >= settings.hitAuraInterval then
-                runtime.lastHit = os.clock()
-                attackRemote:FireServer()
-            end
-        end)
-    end
-
-    local function isFootstepSound(sound: Sound): boolean
-        local name: string = lower(sound.Name)
-        return contains(name, "foot")
-            or contains(name, "step")
-            or contains(name, "running")
-            or contains(name, "walking")
-            or contains(name, "sprint")
-    end
-
-    local function silenceSound(sound: Sound): ()
-        if not isFootstepSound(sound) or runtime.soundStates[sound] then
-            return
-        end
-        runtime.soundStates[sound] = {volume = sound.Volume}
-        sound.Volume = 0
-        sound:Stop()
-        runtime.soundConnections[sound] = sound.Played:Connect(function(): ()
-            if runtime.silentStepsEnabled then
-                sound.Volume = 0
-                sound:Stop()
-            end
-        end)
-    end
-
-    local function restoreSilentSounds(): ()
-        for sound: Sound, connection: RBXScriptConnection in pairs(runtime.soundConnections) do
-            connection:Disconnect()
-            runtime.soundConnections[sound] = nil
-        end
-        for sound: Sound, original: SoundState in pairs(runtime.soundStates) do
-            if sound.Parent then
-                sound.Volume = original.volume
-            end
-            runtime.soundStates[sound] = nil
-        end
-    end
-
-    local function bindSilentCharacter(character: Model): ()
-        disconnectFeatureConnection("VDSilentDescendant")
-        for _, descendant: Instance in ipairs(character:GetDescendants()) do
-            if descendant:IsA("Sound") then
-                silenceSound(descendant)
-            end
-        end
-        featureConnections.VDSilentDescendant = character.DescendantAdded:Connect(function(
-            descendant: Instance
-        ): ()
-            if descendant:IsA("Sound") then
-                silenceSound(descendant)
-            end
-        end)
-    end
-
-    local function toggleSilentSteps(enabled: boolean): ()
-        disconnectFeatureConnection("VDSilentCharacter")
-        disconnectFeatureConnection("VDSilentDescendant")
-        runtime.silentStepsEnabled = enabled
-        restoreSilentSounds()
-        if not enabled then
-            return
-        end
-        if LocalPlayer.Character then
-            bindSilentCharacter(LocalPlayer.Character)
-        end
-        featureConnections.VDSilentCharacter = LocalPlayer.CharacterAdded:Connect(function(
-            character: Model
-        ): ()
-            if runtime.silentStepsEnabled then
-                bindSilentCharacter(character)
-            end
-        end)
-    end
-
-    local function nearestVault(root: BasePart): BasePart?
-        local map: Instance? = getMap()
-        local best: BasePart? = nil
-        local bestDistance: number = settings.vaultRange
-        if not map then
-            return nil
-        end
-        for _, descendant: Instance in ipairs(map:GetDescendants()) do
-            if descendant:IsA("BasePart") and lower(descendant.Name) == "vaulttrigger" then
-                local distance: number = (descendant.Position - root.Position).Magnitude
-                if distance < bestDistance then
-                    best = descendant
-                    bestDistance = distance
-                end
-            end
-        end
-        return best
-    end
-
-    local function toggleFastVault(enabled: boolean): ()
-        disconnectFeatureConnection("VDFastVault")
-        if not enabled then
-            return
-        end
-        local vaultRemote: RemoteEvent? = findRemoteEvent("Window", "VaultEvent")
-        local fastVaultRemote: RemoteEvent? = findRemoteEvent("Window", "fastvault")
-        local completePartRemote: RemoteEvent? = findRemoteEvent(
-            "Window",
-            "VaultCompleteEventpart1"
-        )
-        local completeRemote: RemoteEvent? = findRemoteEvent("Window", "VaultCompleteEvent")
-        assert(vaultRemote, "VD Remotes.Window.VaultEvent is unavailable")
-        local verifiedVaultRemote: RemoteEvent = vaultRemote :: RemoteEvent
-        featureConnections.VDFastVault = TaskManager:Connect(function(): ()
-            local character: Model? = LocalPlayer.Character
-            local root: BasePart? = getRoot(character)
-            local humanoid: Humanoid? = if character then character:FindFirstChildOfClass("Humanoid") else nil
-            if not root or not humanoid or humanoid.MoveDirection.Magnitude < 0.2 then
-                return
-            end
-            local trigger: BasePart? = nearestVault(root)
-            if not trigger then
-                return
-            end
-            local repeatDelay: number = math.max(0.08, 0.55 / settings.vaultSpeed)
-            if trigger ~= runtime.lastVaultPoint
-                or os.clock() - runtime.lastVaultInput > repeatDelay then
-                runtime.lastVaultInput = os.clock()
-                runtime.lastVaultPoint = trigger
-                local destination: CFrame = trigger.CFrame * CFrame.new(0, 2, -1)
-                root.CFrame = root.CFrame:Lerp(
-                    destination,
-                    math.clamp(settings.vaultSpeed / 10, 0.25, 1)
-                )
-                verifiedVaultRemote:FireServer(trigger, true)
-                if fastVaultRemote then
-                    fastVaultRemote:FireServer(LocalPlayer)
-                end
-                if completePartRemote then
-                    completePartRemote:FireServer()
-                end
-                if completeRemote then
-                    completeRemote:FireServer(trigger, false)
-                end
-            end
-        end)
-    end
-
-    local facingParts: {[Player]: Part} = {}
-    local function clearFacing(): ()
-        for player: Player, part: Part in pairs(facingParts) do
-            part:Destroy()
-            facingParts[player] = nil
-        end
-    end
-
-    local function toggleFacingESP(enabled: boolean): ()
-        disconnectFeatureConnection("VDFacingESP")
-        clearFacing()
-        if not enabled then
-            return
-        end
-        featureConnections.VDFacingESP = TaskManager:Connect(function(): ()
-            if not getMap() then
-                clearFacing()
-                return
-            end
-            for _, player: Player in ipairs(Players:GetPlayers()) do
-                if player ~= LocalPlayer
-                    and isPlayerInRound(player)
-                    and player.Character then
-                    local head: BasePart? = player.Character:FindFirstChild("Head") :: BasePart?
-                    if head then
-                        local line: Part? = facingParts[player]
-                        if not line then
-                            line = Instance.new("Part")
-                            line.Name = "Wurst_VD_Facing"
-                            line.Anchored = true
-                            line.CanCollide = false
-                            line.CanQuery = false
-                            line.CanTouch = false
-                            line.CastShadow = false
-                            line.Material = Enum.Material.Neon
-                            line.Transparency = 0.28
-                            line.Parent = getVisualFolder()
-                            facingParts[player] = line
-                        end
-                        local length: number = 16
-                        local origin: Vector3 = head.Position
-                        local direction: Vector3 = head.CFrame.LookVector
-                        line.Color = if isKillerCharacter(player.Character)
-                            then VD_KILLER_COLOR else Theme.accent
-                        line.Size = Vector3.new(0.08, 0.08, length)
-                        line.CFrame = CFrame.lookAt(
-                            origin + direction * (length / 2),
-                            origin + direction * length
-                        )
-                    end
-                end
-            end
-            for player: Player, part: Part in pairs(facingParts) do
-                if not player.Parent or not player.Character then
-                    part:Destroy()
-                    facingParts[player] = nil
-                end
-            end
-        end)
-    end
-
-    local function isHiding(player: Player, character: Model): boolean
-        for _, name: string in ipairs({"Hiding", "InLocker", "IsHiding", "Hidden"}) do
-            if player:GetAttribute(name) == true or character:GetAttribute(name) == true then
-                return true
-            end
-        end
-        local lockerValue: Instance? = character:FindFirstChild("Locker", true)
-            or character:FindFirstChild("CurrentLocker", true)
-        return lockerValue ~= nil
-    end
-
-    local function clearLockerMarkers(): ()
-        for player: Player, record: MarkerRecord in pairs(runtime.lockerMarkers) do
-            destroyMarker(record)
-            runtime.lockerMarkers[player] = nil
-        end
-    end
-
-    local function toggleLockerDetector(enabled: boolean): ()
-        disconnectFeatureConnection("VDLockerDetector")
-        table.clear(runtime.lockerAlerts)
-        clearLockerMarkers()
-        if not enabled then
-            return
-        end
-        local elapsed: number = 1
-        featureConnections.VDLockerDetector = TaskManager:Connect(function(deltaTime: number): ()
-            elapsed += deltaTime
-            if elapsed < 0.25 then
-                return
-            end
-            elapsed = 0
-            local localRoot: BasePart? = getRoot(LocalPlayer.Character)
-            if not getMap() or not localRoot then
-                clearLockerMarkers()
-                return
-            end
-            for _, player: Player in ipairs(Players:GetPlayers()) do
-                local character: Model? = player.Character
-                local root: BasePart? = getRoot(character)
-                local record: MarkerRecord? = runtime.lockerMarkers[player]
-                local hidingInRange: boolean = player ~= LocalPlayer and character ~= nil and root ~= nil
-                    and not isKillerCharacter(character)
-                    and isHiding(player, character)
-                    and (root.Position - localRoot.Position).Magnitude <= settings.lockerRange
-                if hidingInRange and character and root then
-                    local distance: number = (root.Position - localRoot.Position).Magnitude
-                    local text: string = string.format(
-                        "HIDDEN PLAYER\n%s · %.0f STUDS",
-                        player.DisplayName,
-                        distance
-                    )
-                    if not record or record.highlight.Adornee ~= character then
-                        destroyMarker(record)
-                        record = createMarker(character, root, Theme.accent, text, 600)
-                        record.highlight.FillTransparency = 0.3
-                        record.highlight.OutlineTransparency = 0
-                        runtime.lockerMarkers[player] = record
-                    elseif record.label then
-                        record.label.Text = text
-                    end
-                    local lastAlert: number = runtime.lockerAlerts[player] or 0
-                    if os.clock() - lastAlert > 8 then
-                        runtime.lockerAlerts[player] = os.clock()
-                        notify(player.DisplayName .. " entered a nearby locker/hideout.")
-                    end
-                elseif record then
-                    destroyMarker(record)
-                    runtime.lockerMarkers[player] = nil
-                end
-            end
-            for player: Player, record: MarkerRecord in pairs(runtime.lockerMarkers) do
-                if not player.Parent then
-                    destroyMarker(record)
-                    runtime.lockerMarkers[player] = nil
-                end
-            end
-        end)
-    end
-
-    local function isAcceleratedAction(track: AnimationTrack): boolean
-        local animation: Animation? = track.Animation
-        local descriptor: string = lower(track.Name)
-            .. " "
-            .. lower(if animation then animation.AnimationId else "")
-        for _, keyword: string in ipairs({
-            "vault", "pallet", "break", "hook", "unhook", "rescue",
-            "repair", "heal", "interact", "open", "lever", "pickup",
-        }) do
-            if contains(descriptor, keyword) then
-                return true
-            end
-        end
-        return track.Priority == Enum.AnimationPriority.Action
-            or track.Priority == Enum.AnimationPriority.Action2
-            or track.Priority == Enum.AnimationPriority.Action3
-            or track.Priority == Enum.AnimationPriority.Action4
-    end
-
-    local function restoreActionTracks(): ()
-        for track: AnimationTrack, record: any in pairs(runtime.actionTracks) do
-            -- A track can already have been destroyed during respawn.
-            pcall(function(): ()
-                if track.Speed == record.applied then track:AdjustSpeed(record.base) end
-            end)
-            runtime.actionTracks[track] = nil
-        end
-    end
-
-    local function accelerateAction(track: AnimationTrack): ()
-        if not isAcceleratedAction(track) then return end
-        local record: any = runtime.actionTracks[track]
-        if not record then
-            record = {base = track.Speed}
-            runtime.actionTracks[track] = record
-        elseif track.Speed ~= record.applied then
-            record.base = track.Speed
-        end
-        if track.Speed ~= settings.actionSpeed then track:AdjustSpeed(settings.actionSpeed) end
-        record.applied = settings.actionSpeed
-    end
-
-    local function bindActionAnimator(animator: Animator?): ()
-        if runtime.actionAnimator == animator then
-            return
-        end
-        disconnectFeatureConnection("VDCooldownAnimation")
-        restoreActionTracks()
-        runtime.actionAnimator = animator
-        if not animator then
-            return
-        end
-        featureConnections.VDCooldownAnimation = animator.AnimationPlayed:Connect(function(
-            track: AnimationTrack
-        ): ()
-            if runtime.cooldownModifierEnabled then accelerateAction(track) end
-        end)
-        for _, track: AnimationTrack in ipairs(animator:GetPlayingAnimationTracks()) do
-            accelerateAction(track)
-        end
-    end
-
-    local function toggleCooldownModifier(enabled: boolean): ()
-        disconnectFeatureConnection("VDCooldownModifier")
-        disconnectFeatureConnection("VDCooldownAnimation")
-        runtime.cooldownModifierEnabled = enabled
-        runtime.actionAnimator = nil
-        restoreActionTracks()
-        if not enabled then return end
-        featureConnections.VDCooldownModifier = TaskManager:Connect(function(): ()
-            local character: Model? = LocalPlayer.Character
-            local humanoid: Humanoid? = if character
-                then character:FindFirstChildOfClass("Humanoid")
-                else nil
-            local animator: Animator? = if humanoid
-                then humanoid:FindFirstChildOfClass("Animator")
-                else nil
-            bindActionAnimator(animator)
-        end)
-    end
-
-    local function restoreDamageSpeed(): ()
-        local humanoid: Humanoid? = runtime.damageSpeedHumanoid
-        if humanoid and humanoid.Parent and humanoid.WalkSpeed == runtime.damageAppliedSpeed then
-            local walk: any = runtime.walkSpeedRecord
-            if runtime.walkSpeedEnabled then
-                if walk and walk.humanoid == humanoid and walk.applied ~= nil then
-                    humanoid.WalkSpeed = walk.applied
-                end
-            else
-                humanoid.WalkSpeed = runtime.damageOriginalSpeed
-            end
-        end
-        runtime.damageSpeedHumanoid = nil
-        runtime.damageOriginalSpeed = nil
-        runtime.damageAppliedSpeed = nil
-    end
-
-    local function bindDamageHumanoid(humanoid: Humanoid?): ()
-        if runtime.trackedHumanoid == humanoid then
-            return
-        end
-        disconnectFeatureConnection("VDDamageHealth")
-        runtime.damageBoostToken += 1
-        runtime.damageBoostUntil = 0
-        restoreDamageSpeed()
-        runtime.trackedHumanoid = humanoid
-        if not humanoid then
-            return
-        end
-        local previousHealth: number = humanoid.Health
-        featureConnections.VDDamageHealth = humanoid.HealthChanged:Connect(function(
-            health: number
-        ): ()
-            if runtime.damageBoostEnabled and health < previousHealth and health > 0 then
-                runtime.damageBoostToken += 1
-                local boostToken: number = runtime.damageBoostToken
-                if runtime.damageSpeedHumanoid ~= humanoid then
-                    runtime.damageSpeedHumanoid = humanoid
-                    runtime.damageOriginalSpeed = humanoid.WalkSpeed
-                elseif not runtime.walkSpeedEnabled and humanoid.WalkSpeed ~= runtime.damageAppliedSpeed then
-                    runtime.damageOriginalSpeed = humanoid.WalkSpeed
-                end
-                runtime.damageBoostUntil = os.clock() + settings.damageBoostDuration
-                local base: number = if runtime.walkSpeedEnabled
-                    then settings.walkSpeed else runtime.damageOriginalSpeed
-                local boosted: number = math.max(humanoid.WalkSpeed, base + settings.damageBoost)
-                if humanoid.WalkSpeed ~= boosted then humanoid.WalkSpeed = boosted end
-                runtime.damageAppliedSpeed = boosted
-                task.delay(settings.damageBoostDuration, function(): ()
-                    if runtime.damageBoostEnabled and runtime.damageBoostToken == boostToken then
-                        runtime.damageBoostUntil = 0
-                        restoreDamageSpeed()
-                    end
-                end)
-            end
-            previousHealth = health
-        end)
-    end
-
-    local function toggleDamageBoost(enabled: boolean): ()
-        disconnectFeatureConnection("VDDamageBoost")
-        disconnectFeatureConnection("VDDamageHealth")
-        runtime.damageBoostEnabled = enabled
-        runtime.trackedHumanoid = nil
-        runtime.damageBoostToken += 1
-        runtime.damageBoostUntil = 0
-        if not enabled then
-            restoreDamageSpeed()
-            return
-        end
-        featureConnections.VDDamageBoost = TaskManager:Connect(function(): ()
-            local character: Model? = LocalPlayer.Character
-            local humanoid: Humanoid? = if character
-                then character:FindFirstChildOfClass("Humanoid")
-                else nil
-            bindDamageHumanoid(humanoid)
-        end)
-    end
-
-    local function isSelectiveNoclipPart(part: BasePart): boolean
-        local cursor: Instance? = part
-        for _depth: number = 1, 4 do
-            if not cursor then
-                break
-            end
-            local name: string = lower(cursor.Name)
-            if contains(name, "pallet")
-                or contains(name, "vault")
-                or contains(name, "window") then
-                return true
-            end
-            if cursor:IsA("Model")
-                and cursor:FindFirstChild("VaultTrigger") ~= nil then
-                return true
-            end
-            cursor = cursor.Parent
-        end
-        return false
-    end
-
-    local function restoreSelectiveCollisions(): ()
-        for part: BasePart, original: CollisionState in pairs(runtime.selectiveCollisions) do
-            if part.Parent then
-                part.CanCollide = original.canCollide
-            end
-            runtime.selectiveCollisions[part] = nil
-        end
-    end
-
-    local function toggleSelectiveNoclip(enabled: boolean): ()
-        disconnectFeatureConnection("VDSelectiveNoclip")
-        restoreSelectiveCollisions()
-        if not enabled then
-            return
-        end
-        local elapsed: number = 1
-        featureConnections.VDSelectiveNoclip = TaskManager:Connect(function(
-            deltaTime: number
-        ): ()
-            elapsed += deltaTime
-            if elapsed < 0.35 then
-                return
-            end
-            elapsed = 0
-            local map: Instance? = getMap()
-            if not map then
-                restoreSelectiveCollisions()
-                return
-            end
-            for _, descendant: Instance in ipairs(map:GetDescendants()) do
-                if descendant:IsA("BasePart")
-                    and descendant.CanCollide
-                    and isSelectiveNoclipPart(descendant) then
-                    if not runtime.selectiveCollisions[descendant] then
-                        runtime.selectiveCollisions[descendant] = {
-                            canCollide = descendant.CanCollide,
-                        }
-                    end
-                    descendant.CanCollide = false
-                end
-            end
-            for part: BasePart, original: CollisionState in pairs(runtime.selectiveCollisions) do
-                if not part:IsDescendantOf(map) then
-                    if part.Parent then
-                        part.CanCollide = original.canCollide
-                    end
-                    runtime.selectiveCollisions[part] = nil
-                end
-            end
-        end)
-    end
-
-    local function restoreWalkSpeed(keepDamage: boolean): ()
-        local record: any = runtime.walkSpeedRecord
-        if not record then return end
-        local humanoid: Humanoid = record.humanoid
-        local ownsDamage: boolean = runtime.damageSpeedHumanoid == humanoid
-            and humanoid.WalkSpeed == runtime.damageAppliedSpeed
-        if humanoid.Parent and (humanoid.WalkSpeed == record.applied or ownsDamage) then
-            local restored: number = record.base
-            if keepDamage and ownsDamage and os.clock() < runtime.damageBoostUntil then
-                runtime.damageOriginalSpeed = restored
-                restored += settings.damageBoost
-                runtime.damageAppliedSpeed = restored
-            end
-            if humanoid.WalkSpeed ~= restored then humanoid.WalkSpeed = restored end
-        end
-        runtime.walkSpeedRecord = nil
-    end
-
-    local function toggleWalkSpeed(enabled: boolean): ()
-        disconnectFeatureConnection("VDWalkSpeed")
-        runtime.walkSpeedEnabled = enabled
-        if not enabled then
-            restoreWalkSpeed(true)
-            return
-        end
-        featureConnections.VDWalkSpeed = TaskManager:Connect(function(): ()
-            local currentCharacter: Model? = LocalPlayer.Character
-            local currentHumanoid: Humanoid? = if currentCharacter
-                then currentCharacter:FindFirstChildOfClass("Humanoid")
-                else nil
-            local record: any = runtime.walkSpeedRecord
-            if not currentHumanoid or not isRoundActive() then
-                restoreWalkSpeed(false)
-                return
-            end
-            if record and record.humanoid ~= currentHumanoid then
-                restoreWalkSpeed(false)
-                record = nil
-            end
-            if not record then
-                local base: number = if runtime.damageSpeedHumanoid == currentHumanoid
-                    then runtime.damageOriginalSpeed else currentHumanoid.WalkSpeed
-                record = {humanoid = currentHumanoid, base = base}
-                runtime.walkSpeedRecord = record
-            elseif currentHumanoid.WalkSpeed ~= record.applied
-                and not (runtime.damageSpeedHumanoid == currentHumanoid
-                    and currentHumanoid.WalkSpeed == runtime.damageAppliedSpeed) then
-                record.base = currentHumanoid.WalkSpeed
-            end
-            local activeBoost: number = if runtime.damageSpeedHumanoid == currentHumanoid
-                    and os.clock() < runtime.damageBoostUntil
-                then settings.damageBoost else 0
-            local target: number = settings.walkSpeed + activeBoost
-            if currentHumanoid.WalkSpeed ~= target then currentHumanoid.WalkSpeed = target end
-            record.applied = target
-            if runtime.damageSpeedHumanoid == currentHumanoid and activeBoost > 0 then
-                runtime.damageAppliedSpeed = target
-            end
-        end)
-    end
-
-    local function createCooldownGui(): ScreenGui
-        local gui: ScreenGui = Instance.new("ScreenGui")
-        gui.Name = "Wurst_VD_Cooldowns"
-        gui.IgnoreGuiInset = true
-        gui.ResetOnSpawn = false
-        gui.Parent = PlayerGui
-        local label: TextLabel = Instance.new("TextLabel")
-        label.Name = "Cooldowns"
-        label.AnchorPoint = Vector2.new(1, 0.5)
-        label.BackgroundColor3 = Color3.fromRGB(10, 13, 21)
-        label.BackgroundTransparency = 0.12
-        label.BorderSizePixel = 0
-        label.Font = Enum.Font.GothamMedium
-        label.Position = UDim2.new(1, -22, 0.5, 0)
-        label.Size = UDim2.fromOffset(260, 100)
-        label.Text = "KILLER POWER\nNO DATA"
-        label.TextColor3 = Theme.text
-        label.TextSize = 13
-        label.TextWrapped = true
-        label.Parent = gui
-        local corner: UICorner = Instance.new("UICorner")
-        corner.CornerRadius = UDim.new(0, 11)
-        corner.Parent = label
-        return gui
-    end
-
-    local function cooldownText(): string
-        local killerPlayer: Player?, killer: Model? = getKiller()
-        if not killer then
-            return "KILLER POWER\nNO SIGNAL"
-        end
-        local lines: {string} = {"KILLER POWER"}
-        local function appendAttributes(instance: Instance): ()
-            for name: string, value: any in pairs(instance:GetAttributes()) do
-                local key: string = lower(name)
-                if (contains(key, "cooldown") or contains(key, "charge") or contains(key, "power"))
-                    and (type(value) == "number" or type(value) == "boolean") then
-                    table.insert(lines, name .. ": " .. tostring(value))
-                    if #lines >= 6 then
-                        return
-                    end
-                end
-            end
-        end
-        appendAttributes(killer)
-        if killerPlayer and #lines < 6 then
-            appendAttributes(killerPlayer)
-        end
-        if #lines == 1 then
-            table.insert(lines, "READY / NO REPLICATED TIMER")
-        end
-        return table.concat(lines, "\n")
-    end
-
-    local function toggleCooldownTracker(enabled: boolean): ()
-        disconnectFeatureConnection("VDCooldownTracker")
-        if runtime.cooldownGui then
-            runtime.cooldownGui:Destroy()
-            runtime.cooldownGui = nil
-        end
-        if not enabled then
-            return
-        end
-        local gui: ScreenGui = createCooldownGui()
-        runtime.cooldownGui = gui
-        local label: TextLabel = gui:WaitForChild("Cooldowns") :: TextLabel
-        local elapsed: number = 1
-        featureConnections.VDCooldownTracker = TaskManager:Connect(function(deltaTime: number): ()
-            elapsed += deltaTime
-            if elapsed >= 0.15 then
-                elapsed = 0
-                label.Text = cooldownText()
-            end
-        end)
-    end
-
-    local function suppressBlindEffect(effect: Instance): ()
-        local name: string = lower(effect.Name)
-        if not contains(name, "blind")
-            and not contains(name, "flash")
-            and not contains(name, "whiteout") then
-            return
-        end
-        if effect:IsA("PostEffect") then
-            if runtime.effectStates[effect] == nil then
-                runtime.effectStates[effect] = effect.Enabled
-            end
-            effect.Enabled = false
-        elseif effect:IsA("GuiObject") and effect ~= ScreenGui then
-            if runtime.effectStates[effect] == nil then
-                runtime.effectStates[effect] = effect.Visible
-            end
-            effect.Visible = false
-        end
-    end
-
-    local function toggleNoBlind(enabled: boolean): ()
-        disconnectFeatureConnection("VDNoBlindLighting")
-        disconnectFeatureConnection("VDNoBlindGui")
-        disconnectFeatureConnection("VDNoBlindGuard")
-        if not enabled then
-            for effect: Instance, original: any in pairs(runtime.effectStates) do
-                if effect.Parent then
-                    if effect:IsA("PostEffect") then
-                        effect.Enabled = original
-                    elseif effect:IsA("GuiObject") then
-                        effect.Visible = original
-                    end
-                end
-                runtime.effectStates[effect] = nil
-            end
-            return
-        end
-        for _, root: Instance in ipairs({Lighting, PlayerGui}) do
-            for _, descendant: Instance in ipairs(root:GetDescendants()) do
-                suppressBlindEffect(descendant)
-            end
-        end
-        featureConnections.VDNoBlindLighting = Lighting.DescendantAdded:Connect(function(
-            descendant: Instance
-        ): ()
-            suppressBlindEffect(descendant)
-        end)
-        featureConnections.VDNoBlindGui = PlayerGui.DescendantAdded:Connect(function(
-            descendant: Instance
-        ): ()
-            suppressBlindEffect(descendant)
-        end)
-        featureConnections.VDNoBlindGuard = TaskManager:Connect(function(): ()
-            for effect: Instance, _original: any in pairs(runtime.effectStates) do
-                if not effect.Parent then
-                    runtime.effectStates[effect] = nil
-                elseif effect:IsA("PostEffect") then
-                    effect.Enabled = false
-                elseif effect:IsA("GuiObject") then
-                    effect.Visible = false
-                end
-            end
-        end)
-    end
-
-    local roleProvider: any = {
-        Name = "VD",
-        Roles = {"Killer", "Survivor"},
-        Colors = {
-            Killer = Color3.fromRGB(226, 72, 72),
-            Survivor = Color3.fromRGB(120, 190, 255),
-        },
-        Get = function(player: Player): string?
-            local character: Model? = player.Character
-            if not character then
-                return nil
-            end
-            return isKillerCharacter(character) and "Killer" or "Survivor"
+                restoreWater()
+                terrain:ReplaceMaterial(newpos, 4, Enum.Material.Air, Enum.Material.Water)
+                lastpos = newpos
+            end))
+            swim:SetStatus("Active")
         end,
-    }
-    registerRoleProvider(roleProvider)
-
-    registerEspExtra({
-        Name = "Generators",
-        Default = false,
-        Tooltip = "Match generators with their exact progress, state and "
-            .. "distance. workspace.Map only; Lobby and Spectator objects are "
-            .. "ignored.",
-        Toggle = toggleGeneratorESP,
-        Options = {
-            {
-                Kind = "number",
-                Name = "max distance",
-                Default = 1800,
-                Min = 200,
-                Max = 3000,
-                Set = function(value: number): ()
-                    settings.generatorDistance = value
-                end,
-            },
-            {
-                Kind = "number",
-                Name = "fill",
-                Default = 0.82,
-                Min = 0,
-                Max = 1,
-                Set = function(value: number): ()
-                    settings.generatorTransparency = math.clamp(value, 0, 1)
-                end,
-            },
-        },
     })
 
-    local GeneratorAuraFeature: any = createUniversalFeature(
-        "Auto Generator",
-        "Automatically maintains the native RepairEvent on a nearby generator point",
-        3,
-        toggleAutoGeneratorAura,
-        {parent = state.vdScroll, registry = state.vdFeatures}
-    )
-    addToggleOption(GeneratorAuraFeature, "Animation", true, function(value: boolean): ()
-        settings.autoGeneratorAnimation = value
-    end)
-    addCycleOption(GeneratorAuraFeature, "Get Off", {"Manual", "Smart"}, 1, function(value: string): ()
-        settings.autoGeneratorGetOff = value
-        runtime.manualGeneratorBlocked = false
-        runtime.manualGeneratorLeft = false
-        runtime.manualGeneratorOrigin = nil
-    end)
-    addNumberOption(GeneratorAuraFeature, "Interaction range", 18, 5, 30, function(value: number): ()
-        settings.autoGeneratorRange = math.max(1, value)
-    end)
-    local GeneratorIntervalOption: Frame = addNumberOption(
-        GeneratorAuraFeature,
-        "Legit interval",
-        0.12,
-        0.03,
-        0.5,
-        function(value: number): ()
-            settings.autoGeneratorInterval = math.max(0.01, value)
-        end
-    )
-    addCycleOption(GeneratorAuraFeature, "Mode", {"Legit", "Blatant"}, 1, function(value: string): ()
-        settings.autoGeneratorMode = value
-        setOptionVisible(GeneratorAuraFeature, GeneratorIntervalOption, value == "Legit")
-    end)
-
-    local AutoParryFeature: any = createUniversalFeature(
-        "Auto Parry / Auto Block",
-        "Fire the dagger parry remote when an in-range Killer attack starts",
-        4,
-        toggleAutoParry,
-        {parent = state.vdScroll, registry = state.vdFeatures}
-    )
-    addNumberOption(AutoParryFeature, "Parry range", 18, 4, 35, function(value: number): ()
-        settings.autoParryRange = math.max(1, value)
-    end)
-
-    local HitAuraFeature: any = createUniversalFeature(
-        "Killer Hit Aura",
-        "Trigger the native BasicAttack without forcing camera or character rotation",
-        5,
-        toggleKillerHitAura,
-        {parent = state.vdScroll, registry = state.vdFeatures}
-    )
-    local HitRunButton: TextButton = addToggleOption(
-        HitAuraFeature,
-        "Run",
-        false,
-        function(value: boolean): ()
-            settings.hitAuraRun = value
-        end
-    )
-    local HitRangeOption: Frame = addNumberOption(
-        HitAuraFeature,
-        "Legit range",
-        12,
-        3,
-        18,
-        function(value: number): ()
-            settings.hitAuraRange = math.max(1, value)
-        end
-    )
-    local HitIntervalOption: Frame = addNumberOption(
-        HitAuraFeature,
-        "Legit cooldown",
-        0.72,
-        0.2,
-        1.5,
-        function(value: number): ()
-            settings.hitAuraInterval = math.max(0.05, value)
-        end
-    )
-    local BlatantReachOption: Frame = addNumberOption(
-        HitAuraFeature,
-        "Blatant reach",
-        34,
-        12,
-        60,
-        function(value: number): ()
-            settings.hitAuraBlatantReach = math.max(1, value)
-        end
-    )
-    addCycleOption(HitAuraFeature, "Mode", {"Legit", "Blatant"}, 1, function(value: string): ()
-        settings.hitAuraMode = value
-        local legit: boolean = value == "Legit"
-        setOptionVisible(HitAuraFeature, HitRunButton.Parent :: GuiObject, legit)
-        setOptionVisible(HitAuraFeature, HitRangeOption, legit)
-        setOptionVisible(HitAuraFeature, HitIntervalOption, legit)
-        setOptionVisible(HitAuraFeature, BlatantReachOption, not legit)
-    end)
-
-    local VaultFeature: any = createUniversalFeature(
-        "Fast Vault Optimizer",
-        "Use VD's verified vault sequence and accelerate local alignment",
-        6,
-        toggleFastVault,
-        {parent = state.vdScroll, registry = state.vdFeatures}
-    )
-    addNumberOption(VaultFeature, "Activation range", 7, 3, 12, function(value: number): ()
-        settings.vaultRange = value
-    end)
-    addNumberOption(VaultFeature, "Vault speed", 5, 1, 10, function(value: number): ()
-        settings.vaultSpeed = math.clamp(value, 1, 10)
-    end)
-
-    local ActionFeature: any = createUniversalFeature(
-        "Cooldown Modifier",
-        "Accelerate vault, pallet, break, rescue and interaction action tracks",
-        7,
-        toggleCooldownModifier,
-        {parent = state.vdScroll, registry = state.vdFeatures}
-    )
-    addNumberOption(ActionFeature, "Action speed", 4, 1, 10, function(value: number): ()
-        settings.actionSpeed = math.clamp(value, 1, 10)
-    end)
-
-    local DamageFeature: any = createUniversalFeature(
-        "Damage Boost",
-        "Apply an immediate configurable WalkSpeed burst after losing health",
-        8,
-        toggleDamageBoost,
-        {parent = state.vdScroll, registry = state.vdFeatures}
-    )
-    addNumberOption(DamageFeature, "Speed boost", 5, 1, 20, function(value: number): ()
-        settings.damageBoost = math.max(0, value)
-    end)
-    addNumberOption(DamageFeature, "Boost duration", 1, 0.1, 4, function(value: number): ()
-        settings.damageBoostDuration = math.max(0.05, value)
-    end)
-
-    createUniversalFeature(
-        "Noclip (Vaults & Pallets)",
-        "Disable collision only on vault/window and pallet descendants, never floors or walls",
-        9,
-        toggleSelectiveNoclip,
-        {parent = state.vdScroll, registry = state.vdFeatures}
-    )
-
-    local currentCharacter: Model? = LocalPlayer.Character
-    local currentHumanoid: Humanoid? = if currentCharacter
-        then currentCharacter:FindFirstChildOfClass("Humanoid")
-        else nil
-    local defaultWalkSpeed: number = if currentHumanoid then currentHumanoid.WalkSpeed else 16
-    settings.walkSpeed = defaultWalkSpeed
-    local WalkSpeedFeature: any = createUniversalFeature(
-        "WalkSpeed Hack",
-        "Maintain a configurable movement speed from the game's current base up to 50",
-        10,
-        toggleWalkSpeed,
-        {parent = state.vdScroll, registry = state.vdFeatures}
-    )
-    addNumberOption(WalkSpeedFeature, "WalkSpeed", defaultWalkSpeed, 1, 50, function(value: number): ()
-        settings.walkSpeed = math.clamp(value, 1, 50)
-    end)
-
-    createUniversalFeature(
-        "Silent Steps / Anti-Sound",
-        "Stop and mute local running, walking, sprint and footstep sounds as they appear",
-        11,
-        toggleSilentSteps,
-        {parent = state.vdScroll, registry = state.vdFeatures}
-    )
-
-    local ProximityFeature: any = createUniversalFeature(
-        "Killer Proximity Visualizer",
-        "Killer-only widget showing the nearest active Survivor distance",
-        12,
-        toggleProximity,
-        {parent = state.vdScroll, registry = state.vdFeatures}
-    )
-    addNumberOption(ProximityFeature, "Safe range", 150, 50, 400, function(value: number): ()
-        settings.proximityRange = value
-    end)
-    local function updateProximityFeatureVisibility(): ()
-        ProximityFeature.row.Visible = isLocalKiller()
-    end
-    updateProximityFeatureVisibility()
-    featureConnections.VDProximityVisibility = LocalPlayer:GetPropertyChangedSignal("Team"):Connect(
-        updateProximityFeatureVisibility
-    )
-
-    createUniversalFeature(
-        "Line of Sight ESP",
-        "Draw a lightweight facing vector from every active-round character",
-        13,
-        toggleFacingESP,
-        {parent = state.vdScroll, registry = state.vdFeatures}
-    )
-
-    local LockerFeature: any = createUniversalFeature(
-        "Locker & Hideout Detector",
-        "Show a bright through-wall marker and Toast for nearby hidden Survivors",
-        14,
-        toggleLockerDetector,
-        {parent = state.vdScroll, registry = state.vdFeatures}
-    )
-    addNumberOption(LockerFeature, "Alert range", 45, 10, 150, function(value: number): ()
-        settings.lockerRange = value
-    end)
-
-    createUniversalFeature(
-        "Killer Power Cooldowns",
-        "Show replicated Killer power, charge and cooldown attributes",
-        15,
-        toggleCooldownTracker,
-        {parent = state.vdScroll, registry = state.vdFeatures}
-    )
-
-    createUniversalFeature(
-        "Optimize Blind / Flash Protection",
-        "Disable local flashlight, blind and whiteout overlays as soon as they appear",
-        17,
-        toggleNoBlind,
-        {parent = state.vdScroll, registry = state.vdFeatures}
-    )
-
-    state.cleanupVDRuntime = function(): ()
-        if type(state.unregisterRoleProvider) == "function" then state.unregisterRoleProvider(roleProvider) end
-        disconnectFeatureConnection("VDProximityVisibility")
-        toggleGeneratorESP(false)
-        toggleAutoGeneratorAura(false)
-        toggleAutoParry(false)
-        toggleKillerHitAura(false)
-        toggleFastVault(false)
-        toggleCooldownModifier(false)
-        toggleDamageBoost(false)
-        toggleSelectiveNoclip(false)
-        toggleWalkSpeed(false)
-        toggleSilentSteps(false)
-        toggleProximity(false)
-        toggleFacingESP(false)
-        toggleLockerDetector(false)
-        toggleCooldownTracker(false)
-        toggleNoBlind(false)
-        clearFacing()
-        clearLockerMarkers()
-        restoreSelectiveCollisions()
-        if runtime.visualFolder then
-            runtime.visualFolder:Destroy()
-            runtime.visualFolder = nil
-        end
-    end
-end
-
-function Module.init(runtime: any): any
-    assert(type(runtime) == "table", "VD requires a Runtime table")
-    assert(type(runtime.Menu) == "table", "VD requires Runtime.Menu")
-    assert(runtime.TaskManager ~= nil, "VD requires Runtime.TaskManager")
-    if Module.Initialized then
-        return Module
-    end
-    Module.Menu = runtime.Menu
-    Module.Runtime = runtime
-    buildVDFeatures()
-    if type(state.cleanupVDRuntime) == "function" then
-        moduleCleanup = state.cleanupVDRuntime
-    end
-    Module.Events = featureConnections
-    Module.Initialized = true
-    return Module
-end
-
-function Module.destroy(): ()
-    if not Module.Initialized then
-        return
-    end
-    Module.Initialized = false
-    moduleCleanup()
-    Module.Events = {}
-    Module.Menu = nil
-    Module.Runtime = nil
-end
-
-return Module
-
-]],
-        ["src/games/X2Duels/Other/AutoFarm.lua"] = [[
--- Halloween PumpkinCurrency and round-team PumpCoins farming for X2 Duels.
--- This is intentionally independent from Auto Win and its combat logic.
-
-local Module = {
-    Name = "X2Duels Auto Farm",
-    PlaceId = 0,
-    Events = {} :: {[string]: any},
-    Initialized = false,
-    Runtime = nil :: any,
-}
-
-local moduleCleanup: () -> () = function(): () end
-
-local function buildAutoFarm(runtime: any): ()
-    local host: any = getfenv()
-    local state: any = runtime.State or host.state
-    local players: Players = game:GetService("Players")
-    local localPlayer: Player = players.LocalPlayer
-    local currentWorkspace: Workspace = host.workspace or workspace
-    local core: any = state.x2duelsCore
-    assert(state.mvsdScroll and state.mvsdFeatures,
-        "X2Duels Auto Farm requires the MVS menu section")
-
-    local settings: {[string]: any} = {
-        enabled = false,
-        interval = 0.12,
-    }
-    local coins: {[Model]: BasePart} = {}
-    local farms: {[Model]: {BasePart}} = {}
-    local farmTeams: {[Model]: any} = {}
-    local podiums: {Model} = {}
-    local retryAt: {[Instance]: number} = {}
-    local connections: {any} = {}
-    local nextRefreshAt: number = 0
-    local nextStructureAt: number = 0
-    local nextFarmAt: number = 0
-    local savedRoot: BasePart? = nil
-    local savedCharacter: Model? = nil
-    local savedCFrame: CFrame? = nil
-    local farmCard: any = nil
-    local roundTeam: string? = nil
-    local roundStarted: boolean = false
-    local podiumEvidence: boolean = false
-
-    local TEAM_NAMES: {[string]: boolean} = {
-        team = true,
-        teamvalue = true,
-        teamname = true,
-        teamid = true,
-        side = true,
-        faction = true,
-        matchteam = true,
-    }
-    local VALUE_CLASSES: {[string]: boolean} = {
-        StringValue = true,
-        ObjectValue = true,
-        IntValue = true,
-        NumberValue = true,
-        BoolValue = true,
-        TeamValue = true,
-    }
-
-    local function setStatus(text: string?): ()
-        if farmCard and type(farmCard.SetStatus) == "function" then
-            farmCard:SetStatus(text)
-        end
-    end
-
-    local function normalized(value: any): string?
-        if value == nil or value == false then
-            return nil
-        end
-        if typeof(value) == "Instance" then
-            local ok: boolean, name: any = pcall(function(): any
-                return value.Name
-            end)
-            return ok and normalized(name) or nil
-        end
-        local text: string = string.lower(
-            string.match(tostring(value), "^%s*(.-)%s*$") or ""
-        )
-        if text == "" or text == "nil" or text == "none" or text == "false" then
-            return nil
-        end
-        return text
-    end
-
-    local function readValue(instance: Instance): any
-        if not VALUE_CLASSES[instance.ClassName] then
-            return nil
-        end
-        local ok: boolean, value: any = pcall(function(): any
-            return (instance :: any).Value
-        end)
-        return ok and value or nil
-    end
-
-    local function teamOf(player: Player): string?
-        -- Share the MVS resolver with combat/ESP. In particular, do not use a
-        -- common Roblox lobby Team or an FFA sentinel as farm ownership.
-        if core and type(core.teamOf) == "function" then
-            local ok: boolean, token: any = pcall(core.teamOf, player)
-            return ok and token or nil
-        end
-        for _, name: string in ipairs({
-            "Team", "TeamName", "TeamId", "TeamID", "Side", "Faction", "MatchTeam",
-        }) do
-            local ok: boolean, value: any = pcall(function(): any
-                return player:GetAttribute(name)
-            end)
-            local token: string? = ok and normalized(value) or nil
-            if token then return token end
-        end
-        local ok: boolean, team: any = pcall(function(): any
-            return player.Team
-        end)
-        return ok and normalized(team) or nil
-    end
-
-    local function playerFromValue(value: any): Player?
-        if typeof(value) == "Instance" then
-            if value:IsA("Player") then
-                return value :: Player
-            end
-            if value:IsA("Model") then
-                local ok: boolean, player: any = pcall(function(): any
-                    return players:GetPlayerFromCharacter(value :: Model)
-                end)
-                if ok and player then return player end
-                for _, candidate: Player in ipairs(players:GetPlayers()) do
-                    if candidate.Character == value then return candidate end
-                end
-            end
-            return nil
-        end
-        if type(value) == "number" then
-            local ok: boolean, player: any = pcall(function(): any
-                return players:GetPlayerByUserId(value)
-            end)
-            return ok and player or nil
-        end
-        if type(value) ~= "string" then
-            return nil
-        end
-        local text: string = string.match(value, "^%s*(.-)%s*$") or ""
-        local userId: number? = tonumber(text)
-        if userId then
-            local ok: boolean, player: any = pcall(function(): any
-                return players:GetPlayerByUserId(userId)
-            end)
-            if ok and player then return player end
-        end
-        local lowered: string = string.lower(text)
-        for _, candidate: Player in ipairs(players:GetPlayers()) do
-            if string.lower(candidate.Name) == lowered
-                or string.lower(candidate.DisplayName) == lowered then
-                return candidate
-            end
-        end
-        return nil
-    end
-
-    local function playerEntries(container: Instance): {Player}
-        local members: Instance = container
-        for _, descendant: Instance in ipairs(container:GetDescendants()) do
-            if string.lower(descendant.Name) == "teammembers" then
-                members = descendant
-                break
-            end
-        end
-        local result: {Player} = {}
-        local seen: {[Player]: boolean} = {}
-        local function visit(node: Instance): ()
-            for _, child: Instance in ipairs(node:GetChildren()) do
-                local key: string = string.lower(child.Name)
-                if not TEAM_NAMES[key] then
-                    local player: Player? = playerFromValue(readValue(child))
-                    if player and not seen[player] then
-                        seen[player] = true
-                        table.insert(result, player)
-                    end
-                end
-                visit(child)
-            end
-        end
-        visit(members)
-        return result
-    end
-
-    local function findTeamToken(container: Instance): string?
-        for _, name: string in ipairs({
-            "Team", "TeamName", "TeamId", "TeamID", "Side", "Faction", "MatchTeam",
-        }) do
-            local ok: boolean, value: any = pcall(function(): any
-                return container:GetAttribute(name)
-            end)
-            local token: string? = ok and normalized(value) or nil
-            if token then return token end
-        end
-        local function fromEntry(entry: Instance): string?
-            if not TEAM_NAMES[string.lower(entry.Name)] then
-                return nil
-            end
-            local value: any = readValue(entry)
-            local player: Player? = playerFromValue(value)
-            if player then return teamOf(player) end
-            return normalized(value)
-        end
-        local direct: string? = fromEntry(container)
-        if direct then return direct end
-        for _, descendant: Instance in ipairs(container:GetDescendants()) do
-            local token: string? = fromEntry(descendant)
-            if token then return token end
-        end
-        return nil
-    end
-
-    local function describe(container: Instance): (string?, {Player})
-        local token: string? = findTeamToken(container)
-        local entries: {Player} = playerEntries(container)
-        if not token then
-            for _, player: Player in ipairs(entries) do
-                token = teamOf(player)
-                if token then break end
-            end
-        end
-        return token, entries
-    end
-
-    -- Team membership comes from podium values/players, never from whichever
-    -- character model happens to be closest to the local root.
-    local function claimRoundTeamFromPodiums(): ()
-        podiumEvidence = #podiums > 0
-        roundStarted = false
-        roundTeam = nil
-        if not podiumEvidence then
-            roundTeam = teamOf(localPlayer)
-            return
-        end
-
-        local infos: {any} = {}
-        local ownToken: string? = nil
-        for _, podium: Model in ipairs(podiums) do
-            local token: string?, entries: {Player} = describe(podium)
-            table.insert(infos, {token = token, entries = entries})
-            if not ownToken then
-                for _, player: Player in ipairs(entries) do
-                    if player == localPlayer then
-                        ownToken = token or teamOf(localPlayer)
-                        break
-                    end
-                end
-            end
-        end
-        local localTeam: string? = teamOf(localPlayer)
-        if not ownToken and localTeam then
-            for _, info: any in ipairs(infos) do
-                if info.token == localTeam then
-                    ownToken = localTeam
-                    break
-                end
-            end
-        end
-        -- This is the actual local team, not a claim based on a nearby model.
-        ownToken = ownToken or localTeam
-        roundTeam = ownToken
-        if not ownToken then return end
-        for _, info: any in ipairs(infos) do
-            if info.token and info.token ~= ownToken then
-                roundStarted = true -- at least one opposing podium entry
-                return
-            end
-        end
-    end
-
-    local function ownerPlayer(model: Model): Player?
-        for _, child: Instance in ipairs(model:GetChildren()) do
-            local key: string = string.lower(child.Name)
-            if key == "owner" or key == "player" or key == "user"
-                or key == "userid" or key == "owneruserid" then
-                local player: Player? = playerFromValue(readValue(child))
-                if player then return player end
-            end
-        end
-        for _, name: string in ipairs({"OwnerUserId", "UserId", "PlayerUserId"}) do
-            local ok: boolean, value: any = pcall(function(): any
-                return model:GetAttribute(name)
-            end)
-            if ok and value ~= nil then
-                local player: Player? = playerFromValue(value)
-                if player then return player end
-            end
-        end
-        for _, name: string in ipairs({"Owner", "Player"}) do
-            local ok: boolean, value: any = pcall(function(): any
-                return model:GetAttribute(name)
-            end)
-            if ok and value ~= nil then
-                local player: Player? = playerFromValue(value)
-                if player then return player end
-            end
-        end
-        return playerFromValue(model.Name)
-    end
-
-    local function friendlyFarm(model: Model): boolean
-        if not roundStarted then
-            return false
-        end
-        local owner: Player? = ownerPlayer(model)
-        if owner then
-            if owner == localPlayer then return true end
-            local ownerTeam: string? = teamOf(owner)
-            return roundTeam ~= nil and ownerTeam == roundTeam
-        end
-        local entries: {Player} = playerEntries(model)
-        for _, player: Player in ipairs(entries) do
-            if player == localPlayer then return true end
-        end
-        local token: string? = farmTeams[model] or findTeamToken(model)
-        local effectiveTeam: string? = roundTeam or teamOf(localPlayer)
-        if token and effectiveTeam then
-            return token == effectiveTeam
-        end
-        if effectiveTeam then
-            for _, player: Player in ipairs(entries) do
-                local playerTeam: string? = teamOf(player)
-                if playerTeam and playerTeam == effectiveTeam then
-                    return true
-                end
-            end
-        end
-        -- No ownership/team evidence means no teleport, even if it is close.
-        return false
-    end
-
-    local function rootOf(): BasePart?
-        local character: Model? = localPlayer.Character
-        if not character then return nil end
-        local humanoid: Humanoid? = character:FindFirstChildOfClass("Humanoid")
-        if not humanoid or humanoid.Health <= 0 then return nil end
-        local root: Instance? = character:FindFirstChild("HumanoidRootPart")
-        return root and root:IsA("BasePart") and root :: BasePart or nil
-    end
-
-    local function rememberPosition(root: BasePart): ()
-        if savedRoot == root and savedCFrame ~= nil then return end
-        savedRoot = root
-        savedCharacter = localPlayer.Character
-        savedCFrame = root.CFrame
-    end
-
-    local function restoreSavedPosition(): ()
-        local root: BasePart? = savedRoot
-        local character: Model? = savedCharacter
-        local cframe: CFrame? = savedCFrame
-        savedRoot = nil
-        savedCharacter = nil
-        savedCFrame = nil
-        if not root or not character or not cframe or not root.Parent
-            or localPlayer.Character ~= character then
-            return
-        end
-        pcall(function(): ()
-            root.CFrame = cframe
-            root.AssemblyLinearVelocity = Vector3.zero
-            root.AssemblyAngularVelocity = Vector3.zero
-        end)
-    end
-
-    local function addCoin(instance: Instance): ()
-        if not instance:IsA("Model")
-            or not string.match(instance.Name, "^PumpkinCurrency_%d+$") then
-            return
-        end
-        local pumpkin: Instance? = instance:FindFirstChild("Pumpkin", true)
-        if pumpkin and pumpkin:IsA("BasePart") then
-            coins[instance :: Model] = pumpkin :: BasePart
-        end
-    end
-
-    local function addCoinFromDescendant(instance: Instance): ()
-        local current: Instance? = instance
-        local depth: number = 0
-        while current and current ~= currentWorkspace and depth < 6 do
-            if current:IsA("Model")
-                and string.match(current.Name, "^PumpkinCurrency_%d+$") then
-                addCoin(current)
-                return
-            end
-            current = current.Parent
-            depth += 1
-        end
-    end
-
-    local function refreshCoins(): ()
-        table.clear(coins)
-        for _, descendant: Instance in ipairs(currentWorkspace:GetDescendants()) do
-            if descendant:IsA("Model") then addCoin(descendant) end
-        end
-        for key: Instance, _time: number in pairs(retryAt) do
-            if not key.Parent then retryAt[key] = nil end
-        end
-    end
-
-    local function isAvailable(model: Model, part: BasePart): boolean
-        -- The editor stores these spawnables with CanTouch=false. A live
-        -- event controller may enable them, so do not discard them permanently.
-        if not model.Parent or not part.Parent or part.Transparency >= 0.95 then
-            return false
-        end
-        return model:GetAttribute("Collected") ~= true
-            and part:GetAttribute("Collected") ~= true
-    end
-
-    local function isFarmAvailable(model: Model, part: BasePart): boolean
-        -- PumpCoins are often invisible TouchTransmitter parts: transparency
-        -- is not a collected state for this family.
-        if not model.Parent or not part.Parent then return false end
-        return model:GetAttribute("Collected") ~= true
-            and part:GetAttribute("Collected") ~= true
-    end
-
-    local function nearestCoin(root: BasePart, now: number): (Model?, BasePart?, number)
-        local bestModel: Model? = nil
-        local bestPart: BasePart? = nil
-        local bestDistance: number = math.huge
-        local remaining: number = 0
-        for model: Model, part: BasePart in pairs(coins) do
-            if isAvailable(model, part) then
-                remaining += 1
-                if (retryAt[part] or 0) <= now then
-                    local distance: number = (part.Position - root.Position).Magnitude
-                    if distance < bestDistance then
-                        bestDistance = distance
-                        bestModel = model
-                        bestPart = part
-                    end
-                end
-            end
-        end
-        return bestModel, bestPart, remaining
-    end
-
-    local function nearestOwned(root: BasePart, now: number): (Model?, BasePart?, number)
-        if not roundStarted then
-            return nil, nil, 0
-        end
-        local bestModel: Model? = nil
-        local bestPart: BasePart? = nil
-        local bestDistance: number = math.huge
-        local remaining: number = 0
-        for model: Model, parts: {BasePart} in pairs(farms) do
-            if friendlyFarm(model) then
-                for _, part: BasePart in ipairs(parts) do
-                    if isFarmAvailable(model, part) then
-                        remaining += 1
-                        if (retryAt[part] or 0) <= now then
-                            local distance: number = (part.Position - root.Position).Magnitude
-                            if distance < bestDistance then
-                                bestDistance = distance
-                                bestModel = model
-                                bestPart = part
-                            end
-                        end
-                    end
-                end
-            end
-        end
-        return bestModel, bestPart, remaining
-    end
-
-    local function touchCoin(model: Model, part: BasePart, root: BasePart): ()
-        rememberPosition(root)
-        local currentCFrame: CFrame = root.CFrame
-        local currencyCFrame: CFrame = part.CFrame
-        -- Use the currency's own CFrame, including invisible PumpCoins, never
-        -- an owner character's HumanoidRootPart as a proxy for the coin.
-        root.CFrame = CFrame.fromMatrix(
-            currencyCFrame.Position + Vector3.new(0, 1.25, 0),
-            currentCFrame.RightVector,
-            currentCFrame.UpVector
-        )
-        root.AssemblyLinearVelocity = Vector3.zero
-        root.AssemblyAngularVelocity = Vector3.zero
-
-        local prompt: Instance? = part:FindFirstChildOfClass("ProximityPrompt")
-        local touch: Instance? = part:FindFirstChildOfClass("TouchTransmitter")
-        local fireTouch: any = host.firetouchinterest
-        local firePrompt: any = host.fireproximityprompt
-        if prompt and not touch and type(firePrompt) == "function" then
-            pcall(firePrompt, prompt)
-        elseif type(fireTouch) == "function" then
-            pcall(fireTouch, root, part, 0)
-            pcall(fireTouch, root, part, 1)
-        end
-        retryAt[part] = os.clock() + 4
-    end
-
-    local function isPumpContainer(instance: Instance): boolean
-        local name: string = string.lower(instance.Name)
-        return name == "pumpcoins" or name == "pumpcoin" or name == "pumpkincoins"
-    end
-
-    local function ancestorModel(instance: Instance): Model?
-        local current: Instance? = instance.Parent
-        while current and current ~= currentWorkspace do
-            if current:IsA("Model") then return current :: Model end
-            current = current.Parent
-        end
-        return instance:IsA("Model") and instance :: Model or nil
-    end
-
-    local function hasInteraction(part: BasePart): boolean
-        return part:FindFirstChildOfClass("TouchTransmitter") ~= nil
-            or part:FindFirstChildOfClass("ProximityPrompt") ~= nil
-    end
-
-    local function currencyParts(model: Model): {BasePart}
-        local result: {BasePart} = {}
-        local seen: {[BasePart]: boolean} = {}
-        local function addContainer(container: Instance): ()
-            if container:IsA("BasePart") and hasInteraction(container :: BasePart) then
-                seen[container :: BasePart] = true
-                table.insert(result, container :: BasePart)
-            end
-            for _, descendant: Instance in ipairs(container:GetDescendants()) do
-                if descendant:IsA("BasePart") then
-                    local part: BasePart = descendant :: BasePart
-                    if not seen[part] and hasInteraction(part) then
-                        seen[part] = true
-                        table.insert(result, part)
-                    end
-                end
-            end
-        end
-        if isPumpContainer(model) then addContainer(model) end
-        for _, descendant: Instance in ipairs(model:GetDescendants()) do
-            if isPumpContainer(descendant) then addContainer(descendant) end
-        end
-        return result
-    end
-
-    local function refreshStructures(): ()
-        table.clear(farms)
-        table.clear(farmTeams)
-        table.clear(podiums)
-        local farmSet: {[Model]: boolean} = {}
-        local podiumSet: {[Model]: boolean} = {}
-        for _, descendant: Instance in ipairs(currentWorkspace:GetDescendants()) do
-            if isPumpContainer(descendant) then
-                local model: Model? = ancestorModel(descendant)
-                if model then farmSet[model] = true end
-            elseif string.lower(descendant.Name) == "teammembers" then
-                local model: Model? = ancestorModel(descendant)
-                if model then podiumSet[model] = true end
-            end
-        end
-        for model: Model, _present: boolean in pairs(farmSet) do
-            local parts: {BasePart} = currencyParts(model)
-            if #parts > 0 then
-                farms[model] = parts
-                farmTeams[model] = findTeamToken(model)
-            end
-        end
-        for model: Model, _present: boolean in pairs(podiumSet) do
-            table.insert(podiums, model)
-        end
-        claimRoundTeamFromPodiums()
-    end
-
-    local function update(_deltaTime: number): ()
-        if not settings.enabled then return end
-        local now: number = os.clock()
-        if now >= nextRefreshAt then
-            nextRefreshAt = now + 10
-            refreshCoins()
-        end
-        if now >= nextStructureAt then
-            nextStructureAt = now + 2
-            refreshStructures()
-        end
-        if now < nextFarmAt then return end
-        local root: BasePart? = rootOf()
-        if not root then
-            setStatus("No character")
-            nextFarmAt = now + 0.5
-            return
-        end
-
-        local farmModel: Model?, farmPart: BasePart?, farmRemaining: number =
-            nearestOwned(root, now)
-        if farmModel and farmPart then
-            touchCoin(farmModel, farmPart, root)
-            nextFarmAt = now + settings.interval
-            setStatus("Farming team coins · " .. tostring(farmRemaining))
-            return
-        end
-
-        local model: Model?, part: BasePart?, remaining: number = nearestCoin(root, now)
-        if model and part then
-            touchCoin(model, part, root)
-            nextFarmAt = now + settings.interval
-            setStatus("Farming · " .. tostring(remaining) .. " visible")
-            return
-        end
-        if not roundStarted and next(farms) ~= nil then
-            setStatus("Waiting for round team")
-        elseif farmRemaining > 0 or remaining > 0 then
-            setStatus("Retrying currency")
-        else
-            setStatus("No currency")
-        end
-        nextFarmAt = now + 0.5
-    end
-
-    moduleCleanup = function(): ()
-        settings.enabled = false
-        restoreSavedPosition()
-        setStatus(nil)
-        if host.featureConnections.X2DuelsAutoFarm then
-            host.disconnectFeatureConnection("X2DuelsAutoFarm")
-        end
-        for _, connection: any in ipairs(connections) do
-            pcall(function(): () connection:Disconnect() end)
-        end
-        table.clear(connections)
-        table.clear(coins)
-        table.clear(farms)
-        table.clear(farmTeams)
-        table.clear(podiums)
-        table.clear(retryAt)
-    end
-
-    farmCard = host.createUniversalFeature(
-        "Auto Farm",
-        "Farm friendly PumpCoins and Halloween PumpkinCurrency through native contact",
-        1,
-        function(enabled: boolean): ()
-            settings.enabled = enabled
-            nextRefreshAt = 0
-            nextStructureAt = 0
-            nextFarmAt = 0
-            table.clear(retryAt)
-            if enabled then
-                savedRoot = nil
-                savedCharacter = nil
-                savedCFrame = nil
-                setStatus("Scanning currency")
-            else
-                restoreSavedPosition()
-                setStatus(nil)
-            end
-        end,
-        {
-            parent = state.mvsdScroll,
-            registry = state.mvsdFeatures,
-            categoryName = "Utilities",
-        }
-    )
-    host.addNumberOption(farmCard, "Step interval", 0.12, 0.06, 0.5, function(value: number): ()
-        settings.interval = value
-    end)
-    host.addInformationOption(
-        farmCard,
-        "PumpCoins use podium player/team evidence; nearby enemy models are rejected. Attempts are not confirmed currency."
-    )
-
-    table.insert(connections, currentWorkspace.DescendantAdded:Connect(function(instance: Instance): ()
-        nextStructureAt = 0
-        if settings.enabled then addCoinFromDescendant(instance) end
-    end))
-    table.insert(connections, currentWorkspace.DescendantRemoving:Connect(function(instance: Instance): ()
-        nextStructureAt = 0
-        if instance:IsA("Model") then coins[instance :: Model] = nil end
-        retryAt[instance] = nil
-    end))
-    table.insert(connections, localPlayer.CharacterAdded:Connect(function(): ()
-        savedRoot = nil
-        savedCharacter = nil
-        savedCFrame = nil
-        nextRefreshAt = 0
-        nextStructureAt = 0
-        nextFarmAt = 0
-        table.clear(retryAt)
-    end))
-    host.featureConnections.X2DuelsAutoFarm = runtime.TaskManager:Connect(update)
-end
-
-function Module.init(runtime: any): any
-    if Module.Initialized then return Module end
-    assert(type(runtime) == "table" and runtime.TaskManager,
-        "X2Duels Auto Farm requires Runtime.TaskManager")
-    Module.Runtime = runtime
-    local ok: boolean, failure: any = pcall(buildAutoFarm, runtime)
-    if not ok then
-        moduleCleanup()
-        Module.Runtime = nil
-        error(failure)
+    activeCleanup = function()
+        if swim.Enabled then swim:Toggle(false) end
+        restoreWater()
     end
     Module.Initialized = true
-    return Module
+    return swim
 end
 
-function Module.destroy(): ()
-    moduleCleanup()
-    moduleCleanup = function(): () end
-    Module.Runtime = nil
-    Module.Initialized = false
-end
-
-return Module
-
-]],
-        ["src/games/X2Duels/Rules.lua"] = [[
--- Pure rules shared by X2 Duels combat, ESP and match automation.
--- No remote argument schemas live here: combat uses the game's native Tools.
-
-local Module = {
-    Name = "X2Duels Rules",
-    PlaceId = 0,
-    Events = {} :: {[string]: any},
-    Initialized = false,
-}
-
-local function compact(value: any): string
-    return string.lower(tostring(value or "")):gsub("[%W_]", "")
-end
-
-local function normalizeToken(value: any): string?
-    if value == nil or value == false then
-        return nil
-    end
-    local valueType: string = type(value)
-    if valueType == "string" then
-        local trimmed: string = string.match(value, "^%s*(.-)%s*$") or ""
-        local lowered: string = string.lower(trimmed)
-        if lowered == "" or lowered == "false" or lowered == "none"
-            or lowered == "nil" then
-            return nil
-        end
-        return lowered
-    end
-    if valueType == "number" or valueType == "boolean" then
-        return string.lower(tostring(value))
-    end
-
-    -- Team objects are accepted without making the pure rules depend on
-    -- Roblox's typeof(). Unsupported userdata simply has no readable Name.
-    local ok: boolean, name: any = pcall(function(): any
-        return value.Name
-    end)
-    if ok and name ~= nil and name ~= value then
-        return normalizeToken(name)
-    end
-    return nil
-end
-
--- MVS also uses Team for FFA/lobby state. A shared sentinel is not a
--- team: treating it as one paints every player green and protects everyone.
-local NON_TEAM_TOKENS: {[string]: boolean} = {
-    ffa = true,
-    freeforall = true,
-    lobby = true,
-    neutral = true,
-    none = true,
-    spectator = true,
-    spectating = true,
-    unknown = true,
-    unassigned = true,
-    solo = true,
-    all = true,
-    everyone = true,
-    default = true,
-    team = true,
-    ["true"] = true,
-}
-
-local function normalizeTeamToken(value: any): string?
-    local token: string? = normalizeToken(value)
-    if token == nil or NON_TEAM_TOKENS[token] then
-        return nil
-    end
-    return token
-end
-
-local function sameMatch(localMatch: any, otherMatch: any): boolean
-    local mine: string? = normalizeToken(localMatch)
-    if mine == nil then
-        -- Manual features can still work in places without match attributes.
-        -- Auto Win additionally requires its own active-match signal.
-        return true
-    end
-    local theirs: string? = normalizeToken(otherMatch)
-    return theirs ~= nil and mine == theirs
-end
-
-local function relation(
-    localTeam: any,
-    otherTeam: any,
-    sharesMatch: boolean
-): string
-    if not sharesMatch then
-        return "Outside"
-    end
-    local mine: string? = normalizeTeamToken(localTeam)
-    local theirs: string? = normalizeTeamToken(otherTeam)
-    if mine == nil or theirs == nil then
-        return "Unknown"
-    end
-    return mine == theirs and "Teammate" or "Enemy"
-end
-
-local function isOpponent(
-    localTeam: any,
-    otherTeam: any,
-    sharesMatch: boolean,
-    teamCheck: boolean
-): boolean
-    if not sharesMatch then
-        return false
-    end
-    if not teamCheck then
-        return true
-    end
-    -- Fail closed in team modes. Painting an unknown player amber is safer
-    -- than killing a teammate because an attribute was late to replicate.
-    return relation(localTeam, otherTeam, sharesMatch) == "Enemy"
-end
-
-local GUN_WORDS: {string} = {
-    "gun", "revolver", "pistol", "rifle", "shotgun", "sniper", "uzi",
-    "crossfire", "lightburst", "shooter", "shot",
-}
-local KNIFE_WORDS: {string} = {
-    "knife", "blade", "dagger", "sword", "katana", "machete", "fang",
-    "starcarver", "cometfall",
-}
-
-local function containsAny(text: string, words: {string}): boolean
-    for _, word: string in ipairs(words) do
-        if string.find(text, word, 1, true) then
-            return true
-        end
-    end
-    return false
-end
-
-local function classifyTool(
-    name: any,
-    hasGunStructure: boolean?,
-    hasKnifeStructure: boolean?
-): string?
-    local lowered: string = string.lower(tostring(name or ""))
-    if hasGunStructure == true or containsAny(lowered, GUN_WORDS) then
-        return "Gun"
-    end
-    if hasKnifeStructure == true or containsAny(lowered, KNIFE_WORDS) then
-        return "Knife"
-    end
-    return nil
-end
-
-local function isPlayAgainText(value: any): boolean
-    local key: string = compact(value)
-    if key == "" then
-        return false
-    end
-    if string.find(key, "playagain", 1, true)
-        or string.find(key, "queueagain", 1, true) then
-        return true
-    end
-    return key == "rematch"
-        or key == "rematchbutton"
-        or string.find(key, "rematchbutton", 1, true) ~= nil
-end
-
-local function isVictoryText(value: any): boolean
-    if type(value) ~= "string" then
-        return false
-    end
-    local key: string = compact(value)
-    return key == "victory" or key == "winner" or key == "winners"
-        or key == "win" or key == "won" or key == "youwin"
-        or key == "youwon" or key == "roundwin" or key == "roundwon"
-end
-
-local function isLocalVictoryLabel(value: any): boolean
-    if type(value) ~= "string" then
-        return false
-    end
-    local key: string = compact(value)
-    return key == "victory" or key == "youwin" or key == "youwon"
-        or key == "roundwin" or key == "roundwon"
-end
-
-local function safeField(value: any, key: string): any
-    if type(value) ~= "table" and type(value) ~= "userdata" then
-        return nil
-    end
-    local ok: boolean, field: any = pcall(function(): any
-        return value[key]
-    end)
-    return ok and field or nil
-end
-
-local function matchesIdentity(
-    value: any,
-    identity: {[string]: any},
-    allowTeam: boolean,
-    seen: {[any]: boolean}?,
-    depth: number?
-): boolean
-    if value == nil then
-        return false
-    end
-    if identity.player ~= nil and value == identity.player then
-        return true
-    end
-
-    local valueType: string = type(value)
-    if valueType == "string" or valueType == "number" then
-        local token: string? = normalizeToken(value)
-        if token == nil then
-            return false
-        end
-        if token == "you" or token == "local" or token == "localplayer"
-            or (allowTeam and token == "yourteam") then
-            return true
-        end
-        for _, key: string in ipairs({"userId", "name", "displayName"}) do
-            local expected: string? = normalizeToken(identity[key])
-            if expected ~= nil and token == expected then
-                return true
-            end
-        end
-        if allowTeam then
-            local team: string? = normalizeToken(identity.team)
-            return team ~= nil and token == team
-        end
-        return false
-    end
-    if valueType ~= "table" and valueType ~= "userdata" then
-        return false
-    end
-    if allowTeam then
-        local expectedTeam: string? = normalizeToken(identity.team)
-        local valueTeam: string? = normalizeToken(value)
-        if expectedTeam ~= nil and valueTeam == expectedTeam then
-            return true
-        end
-    end
-
-    local level: number = depth or 0
-    if level > 4 then
-        return false
-    end
-    local visited: {[any]: boolean} = seen or {}
-    if visited[value] then
-        return false
-    end
-    visited[value] = true
-
-    local userId: any = safeField(value, "UserId")
-        or safeField(value, "PlayerId")
-    if userId ~= nil then
-        local expected: string? = normalizeToken(identity.userId)
-        if expected ~= nil and normalizeToken(userId) == expected then
-            return true
-        end
-    end
-    for _, key: string in ipairs({"Player", "Name", "DisplayName"}) do
-        local field: any = safeField(value, key)
-        if field ~= nil and matchesIdentity(
-            field, identity, false, visited, level + 1
-        ) then
-            return true
-        end
-    end
-    if allowTeam then
-        for _, key: string in ipairs({"Team", "TeamName", "TeamId", "Side"}) do
-            local field: any = safeField(value, key)
-            if field ~= nil then
-                local expected: string? = normalizeToken(identity.team)
-                local token: string? = normalizeToken(field)
-                if expected ~= nil and token == expected then
-                    return true
-                end
-            end
-        end
-    end
-    if valueType == "table" then
-        for key: any, field: any in pairs(value) do
-            if type(key) == "number" and matchesIdentity(
-                field, identity, allowTeam, visited, level + 1
-            ) then
-                return true
-            end
-        end
-    end
-    return false
-end
-
-local WINNER_KEYS: {[string]: boolean} = {
-    winner = true,
-    winners = true,
-    winningplayer = true,
-    winningplayers = true,
-    winningteam = true,
-    winningteams = true,
-    winnerteam = true,
-    teamwinner = true,
-    victor = true,
-    victors = true,
-}
-local OUTCOME_KEYS: {[string]: boolean} = {
-    result = true,
-    outcome = true,
-    localresult = true,
-    matchresult = true,
-    roundresult = true,
-}
-local LOCAL_WIN_FLAGS: {[string]: boolean} = {
-    won = true,
-    iswinner = true,
-    victory = true,
-    localwon = true,
-}
-
-local function recordBelongsToOther(
-    record: {[any]: any},
-    identity: {[string]: any}
-): boolean
-    local userId: any = safeField(record, "UserId")
-        or safeField(record, "PlayerId")
-    local expectedUserId: string? = normalizeToken(identity.userId)
-    if userId ~= nil and expectedUserId ~= nil then
-        return normalizeToken(userId) ~= expectedUserId
-    end
-    local player: any = safeField(record, "Player")
-    if player ~= nil and identity.player ~= nil then
-        return player ~= identity.player
-    end
-    return false
-end
-
-local function scanResult(
-    record: {[any]: any},
-    identity: {[string]: any},
-    seen: {[any]: boolean},
-    depth: number
-): boolean
-    if depth > 5 or seen[record] then
-        return false
-    end
-    seen[record] = true
-    local belongsToOther: boolean = recordBelongsToOther(record, identity)
-
-    for key: any, value: any in pairs(record) do
-        if type(key) == "string" then
-            local normalized: string = compact(key)
-            if WINNER_KEYS[normalized] and matchesIdentity(
-                value, identity, true, seen, depth + 1
-            ) then
-                return true
-            end
-            if not belongsToOther and OUTCOME_KEYS[normalized]
-                and isVictoryText(value) then
-                return true
-            end
-            if not belongsToOther and LOCAL_WIN_FLAGS[normalized]
-                and value == true then
-                return true
-            end
-        end
-        if type(value) == "table" and scanResult(
-            value, identity, seen, depth + 1
-        ) then
-            return true
-        end
-    end
-    return false
-end
-
-local function didLocalWin(
-    arguments: {[any]: any},
-    identity: {[string]: any},
-    directWinnerArguments: boolean?
-): boolean
-    if directWinnerArguments == true then
-        for _, value: any in ipairs(arguments) do
-            if type(value) == "string" then
-                local outcome: string = compact(value)
-                if string.find(outcome, "defeat", 1, true)
-                    or string.find(outcome, "loss", 1, true)
-                    or outcome == "lost" then
-                    return false
-                end
-            end
-        end
-        for _, value: any in ipairs(arguments) do
-            if type(value) ~= "table" and matchesIdentity(
-                value, identity, true, nil, 0
-            ) then
-                return true
-            end
-        end
-    end
-    for _, value: any in ipairs(arguments) do
-        if type(value) == "table" and scanResult(value, identity, {}, 0) then
-            return true
-        end
-    end
-    return false
-end
-
-Module.compact = compact
-Module.normalizeToken = normalizeToken
-Module.normalizeTeamToken = normalizeTeamToken
-Module.sameMatch = sameMatch
-Module.relation = relation
-Module.isOpponent = isOpponent
-Module.classifyTool = classifyTool
-Module.isPlayAgainText = isPlayAgainText
-Module.isVictoryText = isVictoryText
-Module.isLocalVictoryLabel = isLocalVictoryLabel
-Module.matchesIdentity = matchesIdentity
-Module.didLocalWin = didLocalWin
-
-function Module.init(runtime: any): any
-    if Module.Initialized then
-        return Module
-    end
-    assert(type(runtime) == "table" and type(runtime.State) == "table",
-        "X2Duels Rules requires Runtime.State")
-    Module.Runtime = runtime
-    runtime.State.x2duelsRules = Module
-    Module.Initialized = true
-    return Module
-end
-
-function Module.destroy(): ()
-    local runtime: any = Module.Runtime
-    if runtime and runtime.State and runtime.State.x2duelsRules == Module then
-        runtime.State.x2duelsRules = nil
-    end
-    Module.Runtime = nil
-    Module.Initialized = false
-end
-
-return Module
-
-]],
-        ["src/games/X2Duels/base.lua"] = [[
--- X2 Duels (MVS) native combat and observed session statistics.
---
--- The supplied Cobalt log captures DefaultGun/DefaultKnife native calls,
--- including fire/showBeam and the respawn/death events. Combat still goes
--- through the game's own Tool:Activate() path; no remote arguments are guessed.
-
-local Module = {
-    Name = "X2Duels",
-    PlaceId = 92876937625630,
-    Events = {} :: {[string]: any},
-    Initialized = false,
-    Runtime = nil :: any,
-}
-
-local moduleCleanup: () -> () = function(): () end
-
-local function buildX2Duels(runtime: any): ()
-    local host: any = getfenv()
-    local state: any = runtime.State or host.state
-    local rules: any = state and state.x2duelsRules
-    assert(type(rules) == "table", "X2Duels Rules must initialize before base")
-    assert(type(host.createUniversalFeature) == "function",
-        "X2Duels requires the Wurst card API")
-    assert(state.mvsdScroll and state.mvsdFeatures,
-        "X2Duels requires the existing MVS menu section")
-
-    local players: Players = game:GetService("Players")
-    local replicated: ReplicatedStorage = game:GetService("ReplicatedStorage")
-    local localPlayer: Player = players.LocalPlayer
-    local currentWorkspace: Workspace = host.workspace or workspace
-    local services: any = runtime.Services or {}
-    local protectedTargets: any = services.protectedTargets
-    local activity: any = services.activity
-    local notify: any = host.notify or (runtime.Menu and runtime.Menu.Notify)
-        or function(): () end
-
-    local settings: {[string]: any} = {
-        -- Auto Win is now a session-statistics card, not a combat driver.
-        stats = false,
-        silentAim = false,
-        silentMode = "Legit",
-        autoShoot = false,
-        knifeThrow = false,
-        killAura = false,
-        hitboxes = false,
-        teamCheck = true,
-        wallCheck = true,
-        senderMode = "CFrame",
-        maxDistance = 1000,
-        shotInterval = 0.035,
-        killAuraInterval = 0.12,
-        killAuraRange = 12,
-        hitboxSize = 10,
-    }
-
-    local runtimeState: {[string]: any} = {
-        connections = {},
-        selected = nil,
-        observedRound = false,
-        resultsPending = false,
-        resultWinCounted = false,
-        lastMatchToken = nil,
-        roundSerial = 0,
-        lastWinRound = -1,
-        lastWinAt = -math.huge,
-        wins = 0,
-        kills = 0,
-        loses = 0,
-        lastLossRound = -1,
-        killVictims = setmetatable({}, {__mode = "k"}),
-        sessionStartedAt = os.clock(),
-        nextStatsAt = 0,
-        nextSelectionAt = 0,
-        nextGunAt = 0,
-        knifeBusy = false,
-        knifeToken = 0,
-        knifePending = nil,
-        nextAuraAt = 0,
-        nextHitboxAt = 0,
-        nextRemoteAt = 0,
-        remoteBound = {},
-        deadPlayers = setmetatable({}, {__mode = "k"}),
-        hitboxes = {},
-        suppressRaycast = false,
-        cameraOverride = nil,
-        rayHookInstalled = false,
-        oldRay = nil,
-        rayWrapper = nil,
-        raycastHookInstalled = false,
-        oldRaycast = nil,
-        raycastWrapper = nil,
-    }
-
-    local autoWinCard: any = nil
-    local silentAimCard: any = nil
-
-    -- MVS stores the real side in Team/TeamName/etc. Role is deliberately
-    -- excluded: a role is not proof that two players share a team.
-    local TEAM_ATTRIBUTES: {string} = {
-        "Team", "TeamName", "TeamId", "TeamID", "Side", "Faction", "MatchTeam",
-    }
-    local ROLE_COLORS: {[string]: Color3} = {
-        Enemy = Color3.fromRGB(255, 82, 82),
-        Teammate = Color3.fromRGB(75, 220, 135),
-        Unknown = Color3.fromRGB(255, 190, 75),
-        Outside = Color3.fromRGB(255, 190, 75),
-    }
-    local MATCH_ATTRIBUTES: {string} = {
-        "Game", "Match", "MatchId", "MatchID",
-    }
-
-    local function track(connection: any): ()
-        if connection then
-            table.insert(runtimeState.connections, connection)
-        end
-    end
-
-    local function forceCardOff(card: any): ()
-        if not card then
-            return
-        end
-        task.defer(function(): ()
-            card.enabled = false
-            if host.configData and card.configKey then
-                host.configData.states[card.configKey] = false
-            end
-            if type(host.refreshFeatureToggle) == "function" then
-                pcall(host.refreshFeatureToggle, card)
-            end
-            if type(host.flushConfigSave) == "function" then
-                pcall(host.flushConfigSave)
-            end
-        end)
-    end
-
-    local function setAimActivity(active: boolean): ()
-        if activity and type(activity.set) == "function" then
-            pcall(activity.set, "mvsdSilentAim", active)
-        end
-    end
-
-    local function firstAttribute(player: Player, names: {string}): any
-        local containers: {Instance?} = {player, player.Character}
-        for _, container: Instance? in ipairs(containers) do
-            if container then
-                for _, name: string in ipairs(names) do
-                    local ok: boolean, value: any = pcall(
-                        container.GetAttribute, container, name
-                    )
-                    if ok and value ~= nil and value ~= "" then
-                        return value
-                    end
-                end
-            end
-        end
-        return nil
-    end
-
-    local function matchToken(player: Player): string?
-        return rules.normalizeToken(firstAttribute(player, MATCH_ATTRIBUTES))
-    end
-
-    local function teamToken(player: Player): string?
-        -- Do not fall back to player.Team here. MVS keeps players on a common
-        -- Roblox lobby team in some states; that fallback made everyone green.
-        -- Read every supported attribute so an FFA sentinel can be followed by
-        -- a real replicated side instead of hiding it.
-        local containers: {Instance?} = {player, player.Character}
-        for _, container: Instance? in ipairs(containers) do
-            if container then
-                for _, name: string in ipairs(TEAM_ATTRIBUTES) do
-                    local ok: boolean, value: any = pcall(
-                        container.GetAttribute, container, name
-                    )
-                    local token: string? = ok and rules.normalizeTeamToken(value) or nil
-                    if token ~= nil then
-                        return token
-                    end
-                end
-            end
-        end
-        return nil
-    end
-
-    local function sharesMatch(other: Player): boolean
-        local mine: string? = matchToken(localPlayer)
-        local theirs: string? = matchToken(other)
-        -- Once either side has a match id, a missing/different id is not the
-        -- same round. With no match API at all, retain manual-team compatibility.
-        if mine ~= nil or theirs ~= nil then
-            return mine ~= nil and mine == theirs
-        end
-        return true
-    end
-
-    local function relation(other: Player): string
-        if other == localPlayer then
-            return "Local"
-        end
-        return rules.relation(
-            teamToken(localPlayer), teamToken(other), sharesMatch(other)
-        )
-    end
-
-    local function isAlive(player: Player): boolean
-        if runtimeState.deadPlayers[player] == true
-            or firstAttribute(player, {"Died", "Dead"}) == true then
-            return false
-        end
-        local character: Model? = player.Character
-        local humanoid: Humanoid? = character
-            and character:FindFirstChildOfClass("Humanoid")
-        return humanoid ~= nil and humanoid.Health > 0
-    end
-
-    local function isProtected(player: Player): boolean
-        if not protectedTargets or type(protectedTargets.isProtected) ~= "function" then
-            return false
-        end
-        local ok: boolean, protected: any = pcall(
-            protectedTargets.isProtected, player
-        )
-        return ok and protected == true
-    end
-
-    local function isTeammate(other: Player?): boolean
-        return other ~= nil and other ~= localPlayer and relation(other) == "Teammate"
-    end
-
-    local function isEnemy(other: Player?, allowTeammates: boolean?): boolean
-        if not other or other == localPlayer or not isAlive(other)
-            or isProtected(other) then
-            return false
-        end
-        return rules.isOpponent(
-            teamToken(localPlayer), teamToken(other), sharesMatch(other),
-            settings.teamCheck and allowTeammates ~= true
-        )
-    end
-
-    local function rootOf(character: Model?): BasePart?
-        if not character then
-            return nil
-        end
-        local root: Instance? = character:FindFirstChild("HumanoidRootPart")
-        if root and root:IsA("BasePart") then
-            return root :: BasePart
-        end
-        return character.PrimaryPart
-    end
-
-    local function targetPartOf(character: Model?): BasePart?
-        if not character then
-            return nil
-        end
-        local head: Instance? = character:FindFirstChild("Head")
-        if head and head:IsA("BasePart") then
-            return head :: BasePart
-        end
-        return rootOf(character)
-    end
-
-    local function targetRecord(player: Player): {[string]: any}?
-        local character: Model? = player.Character
-        local part: BasePart? = targetPartOf(character)
-        if not character or not part then
-            return nil
-        end
-        return {player = player, character = character, part = part}
-    end
-
-    local function hasLineOfSight(target: {[string]: any}): boolean
-        local camera: Camera? = currentWorkspace.CurrentCamera
-        local localRoot: BasePart? = rootOf(localPlayer.Character)
-        local origin: Vector3? = if camera then camera.CFrame.Position
-            elseif localRoot then localRoot.Position else nil
-        if not origin then
-            return false
-        end
-        local direction: Vector3 = target.part.Position - origin
-        if direction.Magnitude < 0.05 then
-            return true
-        end
-        local parameters: RaycastParams = RaycastParams.new()
-        parameters.FilterType = Enum.RaycastFilterType.Exclude
-        parameters.IgnoreWater = true
-        parameters.FilterDescendantsInstances = localPlayer.Character
-            and {localPlayer.Character} or {}
-        runtimeState.suppressRaycast = true
-        local ok: boolean, hit: any = pcall(function(): any
-            return currentWorkspace:Raycast(origin, direction, parameters)
-        end)
-        runtimeState.suppressRaycast = false
-        if not ok then
-            return false
-        end
-        return hit == nil or hit.Instance:IsDescendantOf(target.character)
-    end
-
-    local function nearestEnemy(maxDistance: number): {[string]: any}?
-        local localRoot: BasePart? = rootOf(localPlayer.Character)
-        if not localRoot then
-            return nil
-        end
-        local best: {[string]: any}? = nil
-        local bestDistance: number = maxDistance
-        for _, player: Player in ipairs(players:GetPlayers()) do
-            if isEnemy(player) then
-                local target: {[string]: any}? = targetRecord(player)
-                if target then
-                    local distance: number =
-                        (target.part.Position - localRoot.Position).Magnitude
-                    if distance <= bestDistance
-                        and (not settings.wallCheck or hasLineOfSight(target)) then
-                        best = target
-                        bestDistance = distance
-                    end
-                end
-            end
-        end
-        runtimeState.selected = best
-        return best
-    end
-
-    local function candidateTools(): {Tool}
-        local result: {Tool} = {}
-        local backpack: Instance? = localPlayer:FindFirstChildOfClass("Backpack")
-        for _, container: Instance? in ipairs({localPlayer.Character, backpack}) do
-            if container then
-                for _, child: Instance in ipairs(container:GetChildren()) do
-                    if child:IsA("Tool") then
-                        table.insert(result, child :: Tool)
-                    end
-                end
-            end
-        end
-        return result
-    end
-
-    local function hasChild(tool: Tool, names: {string}): boolean
-        for _, name: string in ipairs(names) do
-            if tool:FindFirstChild(name, true) then
-                return true
-            end
-        end
-        return false
-    end
-
-    local function toolKind(tool: Tool?): string?
-        if not tool then
-            return nil
-        end
-        local gunStructure: boolean = hasChild(tool, {"fire", "showBeam", "GunKill"})
-        local knifeStructure: boolean = hasChild(tool, {
-            "ThrowEvent", "SlashEvent", "MobileKnifeLocalScript", "KnifeKill",
-        })
-        return rules.classifyTool(tool.Name, gunStructure, knifeStructure)
-    end
-
-    local function findWeapon(kind: string): Tool?
-        for _, tool: Tool in ipairs(candidateTools()) do
-            if toolKind(tool) == kind then
-                return tool
-            end
-        end
-        return nil
-    end
-
-    local function equippedTool(): Tool?
-        local character: Model? = localPlayer.Character
-        if not character then
-            return nil
-        end
-        for _, child: Instance in ipairs(character:GetChildren()) do
-            if child:IsA("Tool") then
-                return child :: Tool
-            end
-        end
-        return nil
-    end
-
-    local function equip(tool: Tool?): boolean
-        if not tool then
-            return false
-        end
-        local character: Model? = localPlayer.Character
-        if not character then
-            return false
-        end
-        if tool.Parent == character then
-            return true
-        end
-        local humanoid: Humanoid? = character:FindFirstChildOfClass("Humanoid")
-        if not humanoid or humanoid.Health <= 0 then
-            return false
-        end
-        pcall(function(): ()
-            humanoid:EquipTool(tool)
-        end)
-        return tool.Parent == character
-    end
-
-    local function restoreCamera(): ()
-        local override: any = runtimeState.cameraOverride
-        runtimeState.cameraOverride = nil
-        if override and override.camera and override.camera.Parent then
-            pcall(function(): ()
-                override.camera.CFrame = override.cframe
-            end)
-        end
-    end
-
-    local function aimWithCFrame(position: Vector3): ()
-        local camera: Camera? = currentWorkspace.CurrentCamera
-        if camera then
-            local override: any = runtimeState.cameraOverride
-            if not override or override.camera ~= camera then
-                override = {
-                    camera = camera,
-                    cframe = camera.CFrame,
-                    token = 0,
-                }
-                runtimeState.cameraOverride = override
-            end
-            override.token += 1
-            local token: number = override.token
-            camera.CFrame = CFrame.lookAt(camera.CFrame.Position, position)
-            task.defer(function(): ()
-                local current: any = runtimeState.cameraOverride
-                if current == override and current.token == token then
-                    restoreCamera()
-                end
-            end)
-        end
-
-        local root: BasePart? = rootOf(localPlayer.Character)
-        if root then
-            local flat: Vector3 = Vector3.new(position.X, root.Position.Y, position.Z)
-            if (flat - root.Position).Magnitude > 0.05 then
-                root.CFrame = CFrame.lookAt(root.Position, flat)
-            end
-        end
-    end
-
-    local function activateNative(
-        tool: Tool?,
-        target: {[string]: any}?
-    ): boolean
-        if not tool or not equip(tool) then
-            return false
-        end
-        local enabledOk: boolean, enabled: any = pcall(function(): any
-            return tool.Enabled
-        end)
-        if enabledOk and enabled == false then
-            return false
-        end
-        if settings.senderMode == "CFrame" and target then
-            aimWithCFrame(target.part.Position)
-        end
-        local ok: boolean = pcall(function(): ()
-            tool:Activate()
-        end)
-        return ok
-    end
-
-    local function selectedTarget(): {[string]: any}?
-        local target: any = runtimeState.selected
-        if not target or not isEnemy(target.player) then
-            return nil
-        end
-        if not target.part.Parent or not target.character.Parent then
-            return nil
-        end
-        return target
-    end
-
-    local function fireGun(target: {[string]: any}?): (boolean, boolean)
-        local gun: Tool? = findWeapon("Gun")
-        if not gun then
-            return false, false
-        end
-        if not target then
-            return false, true
-        end
-        -- The exact same target drives Legit rendering, Silent ray rewriting
-        -- and native activation; no hidden crosshair/mouse packet is involved.
-        runtimeState.selected = target
-        return activateNative(gun, target), true
-    end
-
-    local function cancelKnifeThrow(): ()
-        runtimeState.knifeToken = (runtimeState.knifeToken or 0) + 1
-        local pending: any = runtimeState.knifePending
-        runtimeState.knifePending = nil
-        runtimeState.knifeBusy = false
-        if pending then
-            if pending.rightDown and type(host.mouse2release) == "function" then
-                pcall(host.mouse2release)
-            end
-            if pending.forceThrow and pending.tool then
-                pcall(function(): ()
-                    pending.tool:SetAttribute("ForceThrow", pending.previousForceThrow)
-                end)
-            end
-        end
-        restoreCamera()
-    end
-
-    local function fireKnife(target: {[string]: any}?): boolean
-        if not target or runtimeState.knifeBusy then
-            return false
-        end
-        local knife: Tool? = findWeapon("Knife")
-        if not knife or not equip(knife) then
-            return false
-        end
-        local enabledOk: boolean, enabled: any = pcall(function(): any
-            return knife.Enabled
-        end)
-        if enabledOk and enabled == false then
-            return false
-        end
-
-        local token: number = (runtimeState.knifeToken or 0) + 1
-        runtimeState.knifeToken = token
-        runtimeState.knifeBusy = true
-        local pending: {[string]: any} = {
-            tool = knife,
-            rightDown = false,
-            forceThrow = false,
-            previousForceThrow = nil,
-        }
-        runtimeState.knifePending = pending
-
-        task.spawn(function(): ()
-            local ok: boolean, failure: any = pcall(function(): ()
-                if token ~= runtimeState.knifeToken then return end
-                if settings.senderMode == "CFrame" then
-                    aimWithCFrame(target.part.Position)
-                end
-
-                local usedMouse: boolean = false
-                if type(host.mouse2press) == "function"
-                    and type(host.mouse2release) == "function" then
-                    local pressed: boolean = pcall(host.mouse2press)
-                    if pressed then
-                        usedMouse = true
-                        pending.rightDown = true
-                        -- X2's desktop LocalScript enters its throwing state
-                        -- from MouseButton2 before Tool:Activate().
-                        task.wait(0.2)
-                        if token ~= runtimeState.knifeToken then return end
-                        if target.part.Parent then
-                            activateNative(knife, target)
-                        end
-                        pending.rightDown = false
-                        pcall(host.mouse2release)
-                    end
-                end
-
-                if not usedMouse then
-                    -- The touch/ForceThrow path is read by the same native
-                    -- controller. It does not manufacture remote arguments.
-                    pending.previousForceThrow = knife:GetAttribute("ForceThrow")
-                    knife:SetAttribute("ForceThrow", true)
-                    pending.forceThrow = true
-                    if token ~= runtimeState.knifeToken then return end
-                    if target.part.Parent then
-                        activateNative(knife, target)
-                    end
-                    task.wait()
-                end
-            end)
-
-            if token == runtimeState.knifeToken then
-                if pending.rightDown and type(host.mouse2release) == "function" then
-                    pcall(host.mouse2release)
-                end
-                if pending.forceThrow then
-                    pcall(function(): ()
-                        knife:SetAttribute("ForceThrow", pending.previousForceThrow)
-                    end)
-                end
-                runtimeState.knifePending = nil
-                runtimeState.knifeBusy = false
-                restoreCamera()
-            end
-            if not ok then
-                runtimeState.lastKnifeError = tostring(failure)
-            end
-        end)
-        return true
-    end
-
-    local function redirectRay(origin: Vector3, direction: Vector3): Vector3?
-        if runtimeState.suppressRaycast or not settings.silentAim
-            or settings.silentMode ~= "Silent" then
-            return nil
-        end
-        local equipped: Tool? = equippedTool()
-        if not equipped or toolKind(equipped) == nil then
-            return nil
-        end
-        local target: {[string]: any}? = selectedTarget()
-        if not target or direction.Magnitude < 0.05 then
-            return nil
-        end
-        local camera: Camera? = currentWorkspace.CurrentCamera
-        local root: BasePart? = rootOf(localPlayer.Character)
-        local nearCamera: boolean = camera ~= nil
-            and (origin - camera.CFrame.Position).Magnitude <= 35
-        local nearCharacter: boolean = root ~= nil
-            and (origin - root.Position).Magnitude <= 35
-        if not nearCamera and not nearCharacter then
-            return nil
-        end
-        local offset: Vector3 = target.part.Position - origin
-        if offset.Magnitude < 0.05 then
-            return nil
-        end
-        local reach: number = math.max(direction.Magnitude, offset.Magnitude + 5)
-        return offset.Unit * reach
-    end
-
-    local function installHooks(): boolean
-        local hookFunction: any = host.hookfunction
-        if type(hookFunction) ~= "function" then
-            return false
-        end
-        local newClosure: any = host.newcclosure
-        local function wrap(callback: any): any
-            return type(newClosure) == "function" and newClosure(callback) or callback
-        end
-
-        if not runtimeState.rayHookInstalled and host.Ray ~= nil then
-            local predecessor: any = nil
-            local callback: any = function(origin: any, direction: any): any
-                if predecessor == nil then
-                    return nil
-                end
-                if typeof(origin) == "Vector3" and typeof(direction) == "Vector3" then
-                    local redirected: Vector3? = redirectRay(origin, direction)
-                    if redirected then
-                        return predecessor(origin, redirected)
-                    end
-                end
-                return predecessor(origin, direction)
-            end
-            local wrapper: any = wrap(callback)
-            local ok: boolean, old: any = pcall(hookFunction, host.Ray.new, wrapper)
-            if ok and old ~= nil then
-                runtimeState.oldRay = old
-                runtimeState.rayWrapper = wrapper
-                runtimeState.rayHookInstalled = true
-                predecessor = old
-            end
-        end
-
-        if not runtimeState.raycastHookInstalled then
-            local method: any = currentWorkspace.Raycast
-            if type(method) == "function" then
-                local predecessor: any = nil
-                local callback: any = function(self: any, ...: any): any
-                    if predecessor == nil then
-                        return nil
-                    end
-                    if runtimeState.suppressRaycast then
-                        return predecessor(self, ...)
-                    end
-                    local arguments: {any} = {...}
-                    local origin: any = arguments[1]
-                    local direction: any = arguments[2]
-                    if typeof(origin) == "Vector3" and typeof(direction) == "Vector3" then
-                        local redirected: Vector3? = redirectRay(origin, direction)
-                        if redirected then
-                            arguments[2] = redirected
-                            return predecessor(self, unpack(arguments))
-                        end
-                    end
-                    return predecessor(self, ...)
-                end
-                local wrapper: any = wrap(callback)
-                local ok: boolean, old: any = pcall(hookFunction, method, wrapper)
-                if ok and old ~= nil then
-                    runtimeState.oldRaycast = old
-                    runtimeState.raycastWrapper = wrapper
-                    runtimeState.raycastHookInstalled = true
-                    predecessor = old
-                end
-            end
-        end
-        return runtimeState.rayHookInstalled or runtimeState.raycastHookInstalled
-    end
-
-    local function uninstallHooks(): ()
-        local hookFunction: any = host.hookfunction
-        if type(hookFunction) ~= "function" then
-            return
-        end
-        if runtimeState.rayHookInstalled and host.Ray ~= nil then
-            local ok: boolean, displaced: any = pcall(
-                hookFunction, host.Ray.new, runtimeState.oldRay
-            )
-            -- If another script hooked after us, put its hook back instead of
-            -- deleting it while removing ours from the chain.
-            if ok and displaced ~= runtimeState.rayWrapper
-                and type(displaced) == "function" then
-                pcall(hookFunction, host.Ray.new, displaced)
-            end
-            if ok then
-                runtimeState.rayHookInstalled = false
-                runtimeState.oldRay = nil
-                runtimeState.rayWrapper = nil
-            end
-        end
-        if runtimeState.raycastHookInstalled then
-            local ok: boolean, displaced: any = pcall(
-                hookFunction, currentWorkspace.Raycast, runtimeState.oldRaycast
-            )
-            if ok and displaced ~= runtimeState.raycastWrapper
-                and type(displaced) == "function" then
-                pcall(hookFunction, currentWorkspace.Raycast, displaced)
-            end
-            if ok then
-                runtimeState.raycastHookInstalled = false
-                runtimeState.oldRaycast = nil
-                runtimeState.raycastWrapper = nil
-            end
-        end
-    end
-
-    local function registerWin(): boolean
-        local now: number = os.clock()
-        if runtimeState.lastWinRound == runtimeState.roundSerial then
-            return false
-        end
-        if now - runtimeState.lastWinAt < 0.5 then
-            return false
-        end
-        runtimeState.lastWinAt = now
-        runtimeState.lastWinRound = runtimeState.roundSerial
-        runtimeState.wins += 1
-        return true
-    end
-
-    local function registerLoss(): boolean
-        if runtimeState.lastLossRound == runtimeState.roundSerial
-            or runtimeState.resultWinCounted then
-            return false
-        end
-        runtimeState.lastLossRound = runtimeState.roundSerial
-        runtimeState.loses += 1
-        return true
-    end
-
-    local function formatTimePlayed(seconds: number): string
-        local total: number = math.max(0, math.floor(seconds))
-        local hours: number = math.floor(total / 3600)
-        local minutes: number = math.floor((total % 3600) / 60)
-        local remainder: number = total % 60
-        return string.format("%02d:%02d:%02d", hours, minutes, remainder)
-    end
-
-    local function updateStats(): ()
-        if not autoWinCard or type(autoWinCard.SetStatus) ~= "function" then
-            return
-        end
-        if not settings.stats then
-            autoWinCard:SetStatus(nil)
-            return
-        end
-        local played: number = os.clock() - runtimeState.sessionStartedAt
-        autoWinCard:SetStatus(string.format(
-            "Wins: %d | Time Played: %s | Kills: %d | Loses: %d",
-            runtimeState.wins,
-            formatTimePlayed(played),
-            runtimeState.kills,
-            runtimeState.loses
-        ))
-    end
-
-    local function resultIdentity(): {[string]: any}
-        return {
-            player = localPlayer,
-            userId = localPlayer.UserId,
-            name = localPlayer.Name,
-            displayName = localPlayer.DisplayName,
-            team = teamToken(localPlayer),
-        }
-    end
-
-    local function playerFromEventValue(value: any): Player?
-        if typeof(value) ~= "Instance" then
-            return nil
-        end
-        if value:IsA("Player") then
-            return value :: Player
-        end
-        if value:IsA("Model") then
-            local ok: boolean, player: any = pcall(function(): any
-                return players:GetPlayerFromCharacter(value :: Model)
-            end)
-            if ok and player then
-                return player :: Player
-            end
-        end
-        return nil
-    end
-
-    local function playerFromEvent(arguments: {any}): Player?
-        -- Cobalt captured PlayerRespawned with different argument layouts,
-        -- including nil, Player. Never assume the Player is argument one.
-        for _, value: any in pairs(arguments) do
-            local player: Player? = playerFromEventValue(value)
-            if player then
-                return player
-            end
-        end
-        return nil
-    end
-
-    local function onMatchResults(...: any): ()
-        runtimeState.resultsPending = true
-        runtimeState.observedRound = false
-        runtimeState.resultWinCounted = false
-        runtimeState.selected = nil
-        cancelKnifeThrow()
-        local arguments: {any} = {...}
-        if rules.didLocalWin(arguments, resultIdentity(), false) then
-            runtimeState.resultWinCounted = true
-            registerWin()
-            updateStats()
-        end
-    end
-
-    local function onRemovePlayer(...: any): ()
-        local arguments: {any} = {...}
-        local removed: Player? = playerFromEvent(arguments)
-        if removed and removed ~= localPlayer then
-            return
-        end
-        -- RemovePlayer ends a round; it is not itself a victory or loss.
-        runtimeState.resultsPending = true
-        runtimeState.observedRound = false
-        runtimeState.selected = nil
-        cancelKnifeThrow()
-    end
-
-    local function onWinNotification(...: any): ()
-        local arguments: {any} = {...}
-        if rules.didLocalWin(arguments, resultIdentity(), true) then
-            if registerWin() then
-                runtimeState.resultWinCounted = true
-            end
-            updateStats()
-        end
-    end
-
-    local function onSetDead(...: any): ()
-        local arguments: {any} = {...}
-        local dead: Player? = playerFromEvent(arguments)
-        if not dead then
-            return
-        end
-        runtimeState.deadPlayers[dead] = true
-        local selected: any = runtimeState.selected
-        if selected and selected.player == dead then
-            runtimeState.selected = nil
-        end
-        if dead == localPlayer then
-            -- SetDead is a death signal, never a win signal. Count one local
-            -- loss per round and leave the other combat preferences alone.
-            registerLoss()
-            cancelKnifeThrow()
-            restoreCamera()
-            updateStats()
-        end
-    end
-
-    local function onDestroyBody(...: any): ()
-        local arguments: {any} = {...}
-        -- The captured MVS DestroyBody shape is victim, optional data, killer.
-        -- Only that observed third Player value is accepted as a local kill;
-        -- a remote name or a victim alone never fabricates a kill.
-        local victim: Player? = playerFromEventValue(arguments[1])
-        local killer: Player? = playerFromEventValue(arguments[3])
-        if victim and killer == localPlayer
-            and runtimeState.killVictims[victim] ~= runtimeState.roundSerial then
-            runtimeState.killVictims[victim] = runtimeState.roundSerial
-            runtimeState.kills += 1
-            updateStats()
-        end
-    end
-
-    local function onPlayerRespawned(...: any): ()
-        local arguments: {any} = {...}
-        local respawned: Player? = playerFromEvent(arguments)
-        if respawned then
-            runtimeState.deadPlayers[respawned] = nil
-            runtimeState.killVictims[respawned] = nil
-        end
-        if respawned and respawned ~= localPlayer then
-            -- Another player's respawn must not reset our session statistics.
-            return
-        end
-        runtimeState.deadPlayers[localPlayer] = nil
-        runtimeState.roundSerial += 1
-        runtimeState.observedRound = true
-        runtimeState.resultsPending = false
-        runtimeState.resultWinCounted = false
-        runtimeState.nextGunAt = 0
-        cancelKnifeThrow()
-    end
-
-    local function findRemote(path: string): Instance?
-        local current: Instance? = replicated
-        for segment: string in string.gmatch(path, "[^/]+") do
-            current = current and current:FindFirstChild(segment)
-        end
-        return current
-    end
-
-    local function connectRemote(path: string, callback: any): ()
-        if runtimeState.remoteBound[path] then
-            return
-        end
-        local remote: Instance? = findRemote(path)
-        if not remote then
-            return
-        end
-        local ok: boolean, connection: any = pcall(function(): any
-            return (remote :: any).OnClientEvent:Connect(callback)
-        end)
-        if ok and connection then
-            runtimeState.remoteBound[path] = true
-            track(connection)
-        end
-    end
-
-    local function ensureRemoteEvents(): ()
-        connectRemote("Packages/Networking/RE/Match/MatchResults", onMatchResults)
-        connectRemote("Packages/Networking/RE/Match/RemovePlayer", onRemovePlayer)
-        connectRemote("Packages/Networking/RE/Match/WinNotification", onWinNotification)
-        connectRemote("Packages/Networking/RE/Match/SetDead", onSetDead)
-        connectRemote("Packages/Networking/RE/Match/PlayerRespawned", onPlayerRespawned)
-        connectRemote("Packages/Networking/RE/Combat/DestroyBody", onDestroyBody)
-    end
-
-    local function runGun(maxDistance: number, interval: number): (boolean, boolean)
-        runtimeState.nextGunAt = os.clock() + interval
-        local target: {[string]: any}? = nil
-        if settings.silentAim then
-            target = selectedTarget()
-        end
-        if not target then
-            target = nearestEnemy(maxDistance)
-        end
-        return fireGun(target)
-    end
-
-    local function runKnifeThrow(maxDistance: number): ()
-        -- No user interval: try on every scheduler tick. fireKnife only holds
-        -- the short native windup, so a new attempt starts as soon as it ends.
-        local target: {[string]: any}? = nearestEnemy(maxDistance)
-        fireKnife(target)
-    end
-
-    local function runKillAura(): ()
-        runtimeState.nextAuraAt = os.clock() + settings.killAuraInterval
-        local knife: Tool? = findWeapon("Knife")
-        if not knife then
-            return
-        end
-        local target: {[string]: any}? = nearestEnemy(settings.killAuraRange)
-        if target and equip(knife) then
-            activateNative(knife, target)
-        end
-    end
-
-    local function restoreHitbox(player: Player): ()
-        local record: any = runtimeState.hitboxes[player]
-        runtimeState.hitboxes[player] = nil
-        if record and record.part then
-            pcall(function(): ()
-                record.part.Size = record.size
-                record.part.Transparency = record.transparency
-                record.part.CanCollide = record.canCollide
-            end)
-        end
-    end
-
-    local function restoreAllHitboxes(): ()
-        for player: Player, _record: any in pairs(runtimeState.hitboxes) do
-            restoreHitbox(player)
-        end
-        table.clear(runtimeState.hitboxes)
-    end
-
-    local function updateHitboxes(): ()
-        local seen: {[Player]: boolean} = {}
-        local desiredSize: Vector3 = Vector3.new(
-            settings.hitboxSize, settings.hitboxSize, settings.hitboxSize
-        )
-        for _, player: Player in ipairs(players:GetPlayers()) do
-            if isEnemy(player) then
-                local root: BasePart? = rootOf(player.Character)
-                if root then
-                    seen[player] = true
-                    local record: any = runtimeState.hitboxes[player]
-                    if not record or record.part ~= root then
-                        restoreHitbox(player)
-                        record = {
-                            part = root,
-                            size = root.Size,
-                            transparency = root.Transparency,
-                            canCollide = root.CanCollide,
-                        }
-                        runtimeState.hitboxes[player] = record
-                    end
-                    if root.Size ~= desiredSize then
-                        root.Size = desiredSize
-                    end
-                    root.Transparency = 0.65
-                    root.CanCollide = false
-                end
-            end
-        end
-        for player: Player, _record: any in pairs(runtimeState.hitboxes) do
-            if not seen[player] then
-                restoreHitbox(player)
-            end
-        end
-    end
-
-    local function updateMatchToken(): ()
-        local token: string? = matchToken(localPlayer)
-        if token ~= runtimeState.lastMatchToken then
-            table.clear(runtimeState.deadPlayers)
-            if token ~= nil then
-                -- A lobby transition clears the old token before the next
-                -- match arrives. That still starts a new win-counting round.
-                runtimeState.resultsPending = false
-                runtimeState.resultWinCounted = false
-                runtimeState.observedRound = true
-                runtimeState.roundSerial += 1
-                runtimeState.nextGunAt = 0
-            else
-                runtimeState.observedRound = false
-                runtimeState.selected = nil
-            end
-            runtimeState.lastMatchToken = token
-        end
-    end
-
-    local function update(_deltaTime: number): ()
-        updateMatchToken()
-        local now: number = os.clock()
-        if now >= runtimeState.nextRemoteAt then
-            runtimeState.nextRemoteAt = now + 2
-            ensureRemoteEvents()
-        end
-        if settings.silentAim and now >= runtimeState.nextSelectionAt then
-            runtimeState.nextSelectionAt = now + 0.06
-            nearestEnemy(settings.maxDistance)
-        elseif not settings.silentAim then
-            runtimeState.selected = nil
-        end
-
-        if settings.silentAim and settings.autoShoot
-            and now >= runtimeState.nextGunAt then
-            runGun(settings.maxDistance, settings.shotInterval)
-        end
-        if settings.silentAim and settings.knifeThrow then
-            runKnifeThrow(600)
-        end
-        if settings.killAura and now >= runtimeState.nextAuraAt then
-            runKillAura()
-        end
-        if settings.hitboxes and now >= runtimeState.nextHitboxAt then
-            runtimeState.nextHitboxAt = now + 0.2
-            updateHitboxes()
-        end
-        if settings.stats and now >= runtimeState.nextStatsAt then
-            runtimeState.nextStatsAt = now + 0.25
-            updateStats()
-        end
-    end
-
-    local function render(deltaTime: number): ()
-        if not settings.silentAim or settings.silentMode ~= "Legit" then
-            return
-        end
-        local camera: Camera? = currentWorkspace.CurrentCamera
-        local target: {[string]: any}? = selectedTarget()
-        if not camera or not target then
-            return
-        end
-        local desired: CFrame = CFrame.lookAt(camera.CFrame.Position, target.part.Position)
-        camera.CFrame = camera.CFrame:Lerp(
-            desired, math.clamp(deltaTime * 18, 0.05, 1)
-        )
-    end
-
-    local core: any = nil
-    local teamProvider: any = nil
-    local roleProvider: any = nil
-
-    moduleCleanup = function(): ()
-        settings.stats = false
-        settings.silentAim = false
-        settings.autoShoot = false
-        settings.knifeThrow = false
-        settings.killAura = false
-        settings.hitboxes = false
-        updateStats()
-        setAimActivity(false)
-        restoreAllHitboxes()
-        cancelKnifeThrow()
-        restoreCamera()
-        uninstallHooks()
-        if host.featureConnections.X2DuelsCore then
-            host.disconnectFeatureConnection("X2DuelsCore")
-        end
-        if host.featureConnections.X2DuelsLegitAim then
-            host.disconnectFeatureConnection("X2DuelsLegitAim")
-        end
-        for _, connection: any in ipairs(runtimeState.connections) do
-            pcall(function(): () connection:Disconnect() end)
-        end
-        table.clear(runtimeState.connections)
-        table.clear(runtimeState.remoteBound)
-        table.clear(runtimeState.deadPlayers)
-        if roleProvider and state.gameBridge
-            and state.gameBridge.roleProvider == roleProvider then
-            if type(state.unregisterRoleProvider) == "function" then
-                state.unregisterRoleProvider(roleProvider)
-            else
-                state.gameBridge.roleProvider = nil
-            end
-        end
-        if teamProvider and state.gameBridge
-            and state.gameBridge.teamProvider == teamProvider then
-            state.gameBridge.teamProvider = nil
-            state.teamProvider = nil
-        end
-        if state.x2duelsCore == core then
-            state.x2duelsCore = nil
-        end
-        if state.mvsdCore == core then
-            state.mvsdCore = nil
-        end
-    end
-
-
-    core = {
-        settings = settings,
-        RoleColors = ROLE_COLORS,
-        teamOf = teamToken,
-        matchIdOf = matchToken,
-        relation = relation,
-        inSameMatch = sharesMatch,
-        isAlive = isAlive,
-        isTeammate = isTeammate,
-        isEnemy = isEnemy,
-        nearestEnemy = nearestEnemy,
-        targetFor = targetRecord,
-        findGun = function(): Tool? return findWeapon("Gun") end,
-        findKnife = function(): Tool? return findWeapon("Knife") end,
-        equippedTool = equippedTool,
-        toolKind = toolKind,
-        equip = equip,
-        activateNative = activateNative,
-        fireGun = fireGun,
-        fireKnife = fireKnife,
-        getWins = function(): number return runtimeState.wins end,
-        getStats = function(): {[string]: number}
-            return {
-                Wins = runtimeState.wins,
-                TimePlayed = math.max(0, os.clock() - runtimeState.sessionStartedAt),
-                Kills = runtimeState.kills,
-                Loses = runtimeState.loses,
-            }
-        end,
-    }
-    state.x2duelsCore = core
-    state.mvsdCore = core
-
-    local function playerFromInstance(instance: Instance): Player?
-        if instance:IsA("Player") then
-            return instance :: Player
-        end
-        if instance:IsA("Model") then
-            local ok: boolean, player: any = pcall(function(): any
-                return players:GetPlayerFromCharacter(instance :: Model)
-            end)
-            return ok and player or nil
-        end
-        return nil
-    end
-
-    teamProvider = {
-        Name = "X2Duels",
-        Get = function(instance: Instance): string?
-            local player: Player? = playerFromInstance(instance)
-            return player and teamToken(player) or nil
-        end,
-        GetRelation = function(instance: Instance): string
-            local player: Player? = playerFromInstance(instance)
-            return player and relation(player) or "Unknown"
-        end,
-        IsFriendly = function(player: Player?): boolean
-            return isTeammate(player)
-        end,
-    }
-    if type(host.registerTeamProvider) == "function" then
-        host.registerTeamProvider(teamProvider)
-    end
-
-    -- Supply the same palette to universal PlayerESP/Chams/Nametags without
-    -- disabling their teammate filters. ReplacesTeams stays false: Team Check
-    -- must still reject confirmed teammates and fail closed on Unknown.
-    roleProvider = {
-        Name = "X2Duels",
-        ReplacesTeams = false,
-        Roles = {"Enemy", "Teammate", "Unknown", "Outside"},
-        Colors = ROLE_COLORS,
-        Get = function(player: Player): string?
-            local current: string = relation(player)
-            return current ~= "Local" and current or nil
-        end,
-        GetColor = function(roleName: string): Color3?
-            return ROLE_COLORS[roleName]
-        end,
-    }
-    if type(host.registerRoleProvider) == "function" then
-        host.registerRoleProvider(roleProvider)
-    end
-
-    local parentConfiguration: {[string]: any} = {
-        parent = state.mvsdScroll,
-        registry = state.mvsdFeatures,
-    }
-    local function card(
-        name: string,
-        description: string,
-        order: number,
-        callback: any,
-        category: string?
-    ): any
-        local configuration: {[string]: any} = table.clone(parentConfiguration)
-        configuration.categoryName = category
-        return host.createUniversalFeature(name, description, order, callback, configuration)
-    end
-
-    local configData: any = host.configData
-    if type(configData) == "table"
-        and configData.values["X2Duels.layout"] ~= "v119" then
-        local states: any = configData.states
-        local values: any = configData.values
-        if states["MVSD.SilentAIM.AutoShoot"] == nil
-            and states["MVSD.AutoShoot"] ~= nil then
-            states["MVSD.SilentAIM.AutoShoot"] = states["MVSD.AutoShoot"] == true
-            if states["MVSD.AutoShoot"] == true then
-                states["MVSD.SilentAIM"] = true
-            end
-        end
-        if states["MVSD.SilentAIM.KnifeThrow"] == nil
-            and states["MVSD.KnifeThrow"] ~= nil then
-            states["MVSD.SilentAIM.KnifeThrow"] = states["MVSD.KnifeThrow"] == true
-            if states["MVSD.KnifeThrow"] == true then
-                states["MVSD.SilentAIM"] = true
-            end
-        end
-        for _, optionKey: string in ipairs({"Sender", "Fireinterval"}) do
-            local oldKey: string = "MVSD.AutoShoot." .. optionKey
-            local newKey: string = "MVSD.SilentAIM." .. optionKey
-            if values[newKey] == nil and values[oldKey] ~= nil then
-                values[newKey] = values[oldKey]
-            end
-        end
-        if states["MVSD.Hitbox"] == nil and states["MVSD.Hitboxes"] ~= nil then
-            states["MVSD.Hitbox"] = states["MVSD.Hitboxes"] == true
-        end
-        -- The former Auto Win was a combat driver. Restore it as an opt-in
-        -- statistics card, never as the old automation or its GUI options.
-        states["MVSD.AutoFarm"] = false
-        states["MVSD.AutoWin"] = false
-        states["MVSD.TriggerBot"] = nil
-        states["MVSD.AutoShoot"] = nil
-        states["MVSD.KnifeThrow"] = nil
-        states["MVSD.TeamESP"] = nil
-        states["MVSD.AutoWin.PlayAgain"] = nil
-        states["MVSD.PlayAgain"] = nil
-        values["MVSD.AutoShoot.Throwinterval"] = nil
-        values["MVSD.SilentAIM.Throwinterval"] = nil
-        values["X2Duels.layout"] = "v119"
-        if type(host.queueConfigSave) == "function" then
-            host.queueConfigSave()
-        end
-    end
-
-    local refreshAutoShootMode: () -> () = function(): () end
-
-    autoWinCard = card(
-        "Auto Win",
-        "Session statistics only: Wins, Time Played, Kills and Loses",
-        2,
-        function(enabled: boolean): ()
-            settings.stats = enabled
-            runtimeState.nextStatsAt = 0
-            updateStats()
-        end,
-        "Utilities"
-    )
-    host.addInformationOption(
-        autoWinCard,
-        "Status only. No automatic combat, rematch clicks or invented results; counters come from observed MVS events."
-    )
-
-    silentAimCard = card(
-        "Silent AIM",
-        "Nearest-player Gun/Knife combat with Legit camera aim or Silent local ray redirection",
-        3,
-        function(enabled: boolean): ()
-            settings.silentAim = enabled
-            setAimActivity(enabled)
-            if enabled and settings.silentMode == "Silent" and not installHooks() then
-                settings.silentAim = false
-                setAimActivity(false)
-                pcall(notify, "X2 Duels · Silent requiere hookfunction; Legit no lo necesita")
-                forceCardOff(silentAimCard)
-            end
-            if not settings.silentAim then
-                runtimeState.selected = nil
-                cancelKnifeThrow()
-                uninstallHooks()
-                restoreCamera()
-            end
-            refreshAutoShootMode()
-        end,
-        "Exploits"
-    )
-    local autoShootOptionLabel: TextLabel? = nil
-    refreshAutoShootMode = function(): ()
-        if autoShootOptionLabel then
-            autoShootOptionLabel.Text = "Auto Shoot · " .. settings.silentMode
-        end
-        if silentAimCard and type(silentAimCard.SetStatus) == "function" then
-            silentAimCard:SetStatus(
-                settings.silentAim and settings.autoShoot and settings.silentMode or nil
-            )
-        end
-    end
-    if type(host.addSectionOption) == "function" then
-        host.addSectionOption(silentAimCard, "Gun")
-    end
-    local autoShootButton: TextButton = host.addToggleOption(
-        silentAimCard,
-        "Auto Shoot",
-        false,
-        function(enabled: boolean): ()
-            settings.autoShoot = enabled
-            runtimeState.nextGunAt = 0
-            if not enabled then
-                restoreCamera()
-            end
-            refreshAutoShootMode()
-        end,
-        "Runs only while Silent AIM is ON; the same Legit/Silent mode is used for every shot.",
-        true
-    )
-    if autoShootButton.Parent then
-        autoShootOptionLabel = autoShootButton.Parent:FindFirstChild("OptionLabel") :: TextLabel?
-    end
-    refreshAutoShootMode()
-    host.addCycleOption(
-        silentAimCard, "Mode", {"Legit", "Silent"}, 1,
-        function(value: string): ()
-            settings.silentMode = value
-            if value == "Silent" then
-                if settings.silentAim and not installHooks() then
-                    settings.silentAim = false
-                    setAimActivity(false)
-                    pcall(notify, "X2 Duels · no se pudieron instalar los hooks Silent")
-                    forceCardOff(silentAimCard)
-                end
-            else
-                uninstallHooks()
-            end
-            refreshAutoShootMode()
-        end
-    )
-    host.addCycleOption(
-        silentAimCard, "Sender", {"CFrame", "Button"}, 1,
-        function(value: string): ()
-            settings.senderMode = value
-            restoreCamera()
-        end
-    )
-    host.addNumberOption(
-        silentAimCard, "Fire interval", 0.035, 0.02, 0.25,
-        function(value: number): ()
-            settings.shotInterval = value
-        end
-    )
-    host.addToggleOption(silentAimCard, "Team Check", true, function(value: boolean): ()
-        settings.teamCheck = value
-        runtimeState.selected = nil
-        restoreAllHitboxes()
-    end)
-    host.addToggleOption(silentAimCard, "Wall Check", true, function(value: boolean): ()
-        settings.wallCheck = value
-        runtimeState.selected = nil
-    end)
-    host.addNumberOption(silentAimCard, "Range", 1000, 50, 1500, function(value: number): ()
-        settings.maxDistance = value
-    end)
-    host.addInformationOption(
-        silentAimCard,
-        "Team Check rejects confirmed teammates and unknown sides. Wall Check never redirects a ray through geometry."
-    )
-    host.addInformationOption(
-        silentAimCard,
-        "CFrame aims before native Tool:Activate() and needs no action button. Button preserves your camera; the assigned key fires without toggling Silent AIM."
-    )
-
-    local function pressSenderButton(): ()
-        -- This is an action key, not the Silent AIM master toggle. CFrame is
-        -- driven by Auto Shoot/native activation and never needs this button.
-        if not settings.silentAim or settings.senderMode ~= "Button" then
-            return
-        end
-        local target: {[string]: any}? = selectedTarget()
-            or nearestEnemy(settings.maxDistance)
-        fireGun(target)
-    end
-    if type(state.bindFeatureActivationKey) == "function" then
-        state.bindFeatureActivationKey(
-            silentAimCard, Enum.KeyCode.Unknown, pressSenderButton
-        )
-    end
-
-    if type(host.addSectionOption) == "function" then
-        host.addSectionOption(silentAimCard, "Knife")
-    end
-    host.addToggleOption(
-        silentAimCard,
-        "Knife Throw",
-        false,
-        function(enabled: boolean): ()
-            settings.knifeThrow = enabled
-            if not enabled then cancelKnifeThrow() end
-        end,
-        "Requires Silent AIM ON. Attempts the native throw on every frame; there is no interval setting.",
-        true
-    )
-    host.addInformationOption(
-        silentAimCard,
-        "Knife Throw uses the native right-click/ForceThrow path and waits only for the native windup."
-    )
-
-    local auraCard: any = card(
-        "Kill Aura",
-        "Use native knife activation on a nearby valid target",
-        5,
-        function(enabled: boolean): ()
-            settings.killAura = enabled
-            runtimeState.nextAuraAt = 0
-            if not enabled then restoreCamera() end
-        end,
-        "Exploits"
-    )
-    host.addNumberOption(auraCard, "Reach", 12, 3, 25, function(value: number): ()
-        settings.killAuraRange = value
-    end)
-    host.addNumberOption(auraCard, "Swing interval", 0.12, 0.05, 0.6, function(value: number): ()
-        settings.killAuraInterval = value
-    end)
-
-    local hitboxCard: any = card(
-        "Hitbox",
-        "Expand only valid target roots and restore their original properties when disabled",
-        6,
-        function(enabled: boolean): ()
-            settings.hitboxes = enabled
-            runtimeState.nextHitboxAt = 0
-            if not enabled then restoreAllHitboxes() end
-        end,
-        "Exploits"
-    )
-    host.addNumberOption(hitboxCard, "Size", 10, 2, 30, function(value: number): ()
-        settings.hitboxSize = value
-        restoreAllHitboxes()
-    end)
-
-    runtimeState.lastMatchToken = matchToken(localPlayer)
-    ensureRemoteEvents()
-    track(localPlayer.CharacterAdded:Connect(function(): ()
-        runtimeState.deadPlayers[localPlayer] = nil
-        runtimeState.selected = nil
-        runtimeState.nextGunAt = 0
-        cancelKnifeThrow()
-        restoreCamera()
-    end))
-    track(players.PlayerRemoving:Connect(function(player: Player): ()
-        runtimeState.deadPlayers[player] = nil
-        if runtimeState.selected and runtimeState.selected.player == player then
-            runtimeState.selected = nil
-        end
-        restoreHitbox(player)
-    end))
-
-    host.featureConnections.X2DuelsCore = runtime.TaskManager:Connect(update)
-    host.featureConnections.X2DuelsLegitAim = runtime.TaskManager:Connect(render, "render")
-
-end
-
-function Module.init(runtime: any): any
-    if Module.Initialized then
-        return Module
-    end
-    assert(type(runtime) == "table" and runtime.TaskManager,
-        "X2Duels requires Runtime.TaskManager")
-    Module.Runtime = runtime
-    local ok: boolean, failure: any = pcall(buildX2Duels, runtime)
-    if not ok then
-        moduleCleanup()
-        Module.Runtime = nil
-        error(failure)
-    end
-    Module.Initialized = true
-    return Module
-end
-
-function Module.destroy(): ()
-    moduleCleanup()
-    moduleCleanup = function(): () end
-    Module.Runtime = nil
+function Module.destroy()
+    if activeCleanup then activeCleanup(); activeCleanup = nil end
     Module.Initialized = false
 end
 
@@ -29811,7 +21883,7 @@ end
 return Module
 
 ]],
-        ["src/games/universal/Blatant/Invisible.lua"] = [[
+        ["src/games/universal/Blatant/Invisibility.lua"] = [[
 -- Invisibility (v190 name; the module and its config key are still "Ghost"
 -- so saved profiles and keybinds survive): a real, unanchored Humanoid walks
 -- under native gravity. Only explicit Fly uses velocity; the real character
@@ -30346,318 +22418,6 @@ end
 return Module
 
 ]],
-        ["src/games/universal/Blatant/Spider.lua"] = [[
-export type Runtime = {
-    framework: any,
-    entity: any,
-    host: any,
-}
-
--- v191: renamed "Spider" -> "Wall Crawling" (visible name only; the
--- ConfigKey/state/keybind stay "Universal.Spider").
-local Module = {
-    Name = "Wall Crawling",
-    PlaceId = 0,
-    Events = {} :: {[string]: any},
-    Initialized = false,
-}
-
-local activeCleanup: (() -> ())? = nil
-
-function Module.init(context: Runtime): any
-    local host: any = context.host
-    local Players: any = host.Players
-    local LocalPlayer: any = host.LocalPlayer
-    local TaskManager: any = host.TaskManager
-    local featureConnections: any = host.featureConnections
-    local disconnectFeatureConnection: any = host.disconnectFeatureConnection
-    local getCharacterParts: any = host.getCharacterParts
-    local createUniversalFeature: any = host.createUniversalFeature
-    local addToggleOption: any = host.addToggleOption
-    local addNumberOption: any = host.addNumberOption
-    local addCycleOption: any = host.addCycleOption
-    local workspace: Workspace = host.workspace or workspace
-
-    type SpiderSettings = {
-        mode: string,
-        speed: number,
-        climbState: boolean,
-        impulseInterval: number,
-    }
-    local spiderSettings: SpiderSettings = {
-        mode = "Velocity",
-        speed = 30,
-        climbState = false,
-        impulseInterval = 0.15,
-    }
-    local SpiderFeature: any = nil
-    local climbingHumanoid: Humanoid? = nil
-    local function releaseClimbState()
-        local humanoid = climbingHumanoid
-        climbingHumanoid = nil
-        if humanoid and humanoid.Parent and humanoid.Health > 0 and humanoid:GetState() == Enum.HumanoidStateType.Climbing then
-            humanoid:ChangeState(humanoid.FloorMaterial == Enum.Material.Air
-                and Enum.HumanoidStateType.Freefall or Enum.HumanoidStateType.Running)
-        end
-    end
-
-    local function toggleSpider(enabled: boolean): ()
-        disconnectFeatureConnection("Spider")
-        releaseClimbState()
-        if not enabled then
-            if SpiderFeature then
-                SpiderFeature:SetStatus(nil)
-            end
-
-            return
-        end
-
-        SpiderFeature:SetStatus(spiderSettings.mode)
-
-        local impulseElapsed: number = math.huge
-
-        -- v160: the per-frame callback used to build a fresh RaycastParams and
-        -- a fresh ignore list with `Players:GetPlayers()` BEFORE it looked at
-        -- the input, so a Spider that was merely sitting still still paid for
-        -- one table per frame plus one lookup per player. Order is now: read
-        -- the character and the input (cheap), and only then build the ray.
-        -- The ignore list is rebuilt at 2 Hz: characters appear and vanish a
-        -- few times per round, not 60 times per second.
-        local raycastParams: RaycastParams = RaycastParams.new()
-        raycastParams.FilterType = Enum.RaycastFilterType.Exclude
-        raycastParams.RespectCanCollide = true
-        local ignoreRefreshAt: number = -math.huge
-        local ignoredCharacter: Model? = nil
-        local ignoreList: {Instance} = {}
-        local function refreshIgnore(character: Model): ()
-            local now: number = os.clock()
-            if character == ignoredCharacter and now - ignoreRefreshAt < 0.5 then return end
-            ignoredCharacter, ignoreRefreshAt = character, now
-            table.clear(ignoreList)
-            table.insert(ignoreList, character)
-            for _, player: Player in ipairs(Players:GetPlayers()) do
-                if player ~= LocalPlayer and player.Character then
-                    table.insert(ignoreList, player.Character)
-                end
-            end
-            raycastParams.FilterDescendantsInstances = ignoreList
-        end
-
-        featureConnections.Spider = TaskManager:Connect(function(deltaTime: number): ()
-            impulseElapsed += math.max(0, deltaTime)
-            local character: Model?, humanoidOrNil: Humanoid?, rootOrNil: BasePart? =
-                getCharacterParts()
-            if not character or not humanoidOrNil or not rootOrNil or humanoidOrNil.Health <= 0
-                or humanoidOrNil.Sit or rootOrNil.Anchored then
-                releaseClimbState()
-                return
-            end
-            local moveDir: Vector3 = humanoidOrNil.MoveDirection
-            -- Standing still (or climbing nothing) costs two property reads.
-            if moveDir.Magnitude < 0.05 then
-                releaseClimbState()
-                return
-            end
-            if climbingHumanoid and climbingHumanoid ~= humanoidOrNil then releaseClimbState() end
-            local humanoid: Humanoid = humanoidOrNil :: Humanoid
-            local root: BasePart = rootOrNil :: BasePart
-
-            refreshIgnore(character :: Model)
-            raycastParams.CollisionGroup = root.CollisionGroup
-            local hipHeight: number = humanoid.HipHeight > 0 and humanoid.HipHeight or 2.0
-            local rootPos: Vector3 = root.Position
-            local origin: Vector3 = rootPos - Vector3.new(0, math.max(hipHeight - 0.5, 0), 0)
-            local wall: RaycastResult? = workspace:Raycast(
-                origin,
-                moveDir.Unit * 2.5,
-                raycastParams
-            )
-            local velocity: Vector3 = root.AssemblyLinearVelocity
-            if not wall or math.abs((wall :: RaycastResult).Normal.Y) >= 0.35 then
-                releaseClimbState()
-                return
-            end
-
-            if moveDir:Dot(wall.Normal) > -0.1 then releaseClimbState();return end
-
-            if spiderSettings.climbState then
-                climbingHumanoid = humanoid
-                humanoid:ChangeState(Enum.HumanoidStateType.Climbing)
-            end
-
-            if spiderSettings.mode == "CFrame" then
-                root.AssemblyLinearVelocity = Vector3.new(velocity.X, 0, velocity.Z)
-                local rise = Vector3.new(0, spiderSettings.speed * math.clamp(deltaTime, 0, 0.1), 0)
-                local ceiling = workspace:Raycast(rootPos, rise + Vector3.new(0, hipHeight + 1, 0), raycastParams)
-                if ceiling then rise = Vector3.new(0, math.max(0, ceiling.Distance - hipHeight - 1), 0) end
-                root.CFrame = root.CFrame + rise
-            elseif spiderSettings.mode == "Impulse" then
-                -- Pulsed, mass-independent boost, not +speed every frame.
-                -- The old integration accelerated indefinitely and depended on FPS.
-                if impulseElapsed >= spiderSettings.impulseInterval then
-                    impulseElapsed = 0
-                    local deltaVelocity: number = math.max(0, spiderSettings.speed - velocity.Y)
-                    if deltaVelocity > 0 then root:ApplyImpulse(Vector3.new(0, deltaVelocity, 0) * root.AssemblyMass) end
-                end
-            else
-                root.AssemblyLinearVelocity = Vector3.new(velocity.X, spiderSettings.speed, velocity.Z)
-            end
-        end, nil, "Spider")
-    end
-
-    SpiderFeature = createUniversalFeature(
-        "Wall Crawling",
-        "Climb a wall while moving toward it",
-        20,
-        toggleSpider,
-        -- The visible name changed in v191; the config key must not, or the
-        -- saved toggle and the player's keybind would be orphaned.
-        {categoryName = "Exploits", configKey = "Universal.Spider"}
-    )
-    local modeRows: {[string]: any} = {}
-    local function refreshModeRows(): ()
-        for name: string, row: any in pairs(modeRows) do
-            local visible: boolean = name == "Impulse interval" and spiderSettings.mode == "Impulse"
-            if host.setOptionVisible then host.setOptionVisible(SpiderFeature, row, visible)
-            elseif row then row.Visible = visible end
-        end
-    end
-    addCycleOption(
-        SpiderFeature,
-        "Mode",
-        {"Velocity", "Impulse", "CFrame"},
-        1,
-        function(value: string): ()
-            spiderSettings.mode = value
-            refreshModeRows()
-            if SpiderFeature.enabled then
-                -- Restart the pulse timer on a mode change.
-                toggleSpider(false)
-                toggleSpider(true)
-            end
-        end,
-        "Velocity: continuous climb. Impulse: timed upward boosts. CFrame: bounded vertical steps."
-    )
-    addNumberOption(
-        SpiderFeature,
-        "Climb speed",
-        spiderSettings.speed,
-        1,
-        250,
-        function(value: number): ()
-            spiderSettings.speed = value
-        end
-    )
-    addToggleOption(
-        SpiderFeature,
-        "Climb state",
-        spiderSettings.climbState,
-        function(value: boolean): ()
-            spiderSettings.climbState = value
-            if not value then releaseClimbState() end
-        end,
-        "Uses climbing state in classic modes (Velocity, Impulse, CFrame)."
-    )
-    local impulseRow: any = addNumberOption(SpiderFeature, "Impulse interval", spiderSettings.impulseInterval,
-        0.05, 0.5, function(value: number): () spiderSettings.impulseInterval = value end,
-        "Seconds between bounded upward impulses. Only used by Impulse mode.", 0.05)
-    if impulseRow then modeRows["Impulse interval"] = impulseRow end
-    refreshModeRows()
-
-    activeCleanup = function(): ()
-        toggleSpider(false)
-    end
-    Module.Initialized = true
-    return SpiderFeature
-end
-
-function Module.destroy(): ()
-    if activeCleanup then
-        activeCleanup()
-    end
-    activeCleanup = nil
-    Module.Initialized = false
-end
-
-return Module
-
-]],
-        ["src/games/universal/Blatant/Swim.lua"] = [[
-export type Runtime = {framework: any, entity: any, host: any, services: any}
-
--- v191: renamed "Swim" -> "Air Swim" (visible name only; ConfigKey, state and
--- keybind stay "Universal.Swim").
-local Module = {Name = "Air Swim", PlaceId = 0, Events = {} :: {[string]: any}, Initialized = false}
-local activeCleanup
-
-function Module.init(context: Runtime): any
-    local host, framework = context.host, context.framework
-    local player = host.LocalPlayer
-    local terrain = host.workspace:FindFirstChildWhichIsA("Terrain")
-    local lastpos: Region3? = nil
-    local swim
-
-    -- Vape's terrain-water method. This clears Water in the region, including
-    -- any water that was already there before the module was enabled.
-    local function restoreWater()
-        if terrain and lastpos then
-            terrain:ReplaceMaterial(lastpos, 4, Enum.Material.Water, Enum.Material.Air)
-            lastpos = nil
-        end
-    end
-
-    swim = framework.Categories.Exploits:CreateModule({
-        Name = "Air Swim",
-        Category = "Exploits",
-        ConfigKey = "Universal.Swim",
-        Order = 3,
-        Tooltip = "Swim using local terrain water. Moving or turning off clears existing water in the affected region.",
-        Function = function(enabled)
-            if not enabled then
-                swim:SetStatus(nil)
-                return
-            end
-            swim:Clean(restoreWater)
-            swim:Clean(host.RunService.PreSimulation:Connect(function()
-                local character = player.Character
-                if not character then return end
-                local root = character:FindFirstChild("HumanoidRootPart")
-                local humanoid = character:FindFirstChild("Humanoid")
-                if not root or not humanoid or humanoid.Health <= 0 or not terrain then return end
-
-                local moving = humanoid.MoveDirection ~= Vector3.zero
-                local space = host.UserInputService:IsKeyDown(Enum.KeyCode.Space)
-                local factor = (moving or space) and Vector3.new(6, 6, 6) or Vector3.new(2, 1, 2)
-                local pos = root.Position - Vector3.new(0, 1, 0)
-                local newpos = Region3.new(pos - factor, pos + factor):ExpandToGrid(4)
-                -- Do not rewrite the same voxels every physics frame.
-                if lastpos and lastpos.CFrame.Position == newpos.CFrame.Position and lastpos.Size == newpos.Size then
-                    return
-                end
-                restoreWater()
-                terrain:ReplaceMaterial(newpos, 4, Enum.Material.Air, Enum.Material.Water)
-                lastpos = newpos
-            end))
-            swim:SetStatus("Active")
-        end,
-    })
-
-    activeCleanup = function()
-        if swim.Enabled then swim:Toggle(false) end
-        restoreWater()
-    end
-    Module.Initialized = true
-    return swim
-end
-
-function Module.destroy()
-    if activeCleanup then activeCleanup(); activeCleanup = nil end
-    Module.Initialized = false
-end
-
-return Module
-
-]],
         ["src/games/universal/Blatant/WalkFling.lua"] = [[
 export type Runtime = {
     framework: any,
@@ -30836,11 +22596,11 @@ function Module.init(context: Runtime): any
         end)
     end
 
-    -- v190: MM2-only notice. Anti Fling shields every colliding part against a
-    -- body moving at fling speeds -- which is exactly the contact Walk Fling
+    -- v190: MM2-only notice. AntiFling shields every colliding part against a
+    -- body moving at fling speeds -- which is exactly the contact WalkFling
     -- needs -- so enabling both at once made the fling look broken. The player
     -- asked for the warning instead of silent failure: refusing here makes the
-    -- card revert itself and report "Could not toggle Walk Fling: ...".
+    -- card revert itself and report "Could not toggle WalkFling: ...".
     local function mm2Game(): boolean
         local shared: any = host.state
         if shared and shared.activeGameName == "MM2" then
@@ -30858,7 +22618,7 @@ function Module.init(context: Runtime): any
     local function toggleWalkFling(state: boolean): ()
         if state == true then
             if mm2Game() and antiFlingOn() then
-                error("Anti Fling is ON. Turn it off first to use Walk Fling.", 0)
+                error("AntiFling is ON. Turn it off first to use WalkFling.", 0)
             end
             startWalkFling()
             return
@@ -30867,7 +22627,7 @@ function Module.init(context: Runtime): any
     end
 
     walkFlingFeature = createUniversalFeature(
-        "Walk Fling",
+        "WalkFling",
         "Fling on contact while walking (Infinite Yield walkfling)",
         8,
         toggleWalkFling,
@@ -30898,7 +22658,243 @@ end
 return Module
 
 ]],
-        ["src/games/universal/Combat/AimAssist.lua"] = [[
+        ["src/games/universal/Blatant/WallClimb.lua"] = [[
+export type Runtime = {
+    framework: any,
+    entity: any,
+    host: any,
+}
+
+-- v191: renamed "Spider" -> "WallClimb" (visible name only; the
+-- ConfigKey/state/keybind stay "Universal.Spider").
+local Module = {
+    Name = "WallClimb",
+    PlaceId = 0,
+    Events = {} :: {[string]: any},
+    Initialized = false,
+}
+
+local activeCleanup: (() -> ())? = nil
+
+function Module.init(context: Runtime): any
+    local host: any = context.host
+    local Players: any = host.Players
+    local LocalPlayer: any = host.LocalPlayer
+    local TaskManager: any = host.TaskManager
+    local featureConnections: any = host.featureConnections
+    local disconnectFeatureConnection: any = host.disconnectFeatureConnection
+    local getCharacterParts: any = host.getCharacterParts
+    local createUniversalFeature: any = host.createUniversalFeature
+    local addToggleOption: any = host.addToggleOption
+    local addNumberOption: any = host.addNumberOption
+    local addCycleOption: any = host.addCycleOption
+    local workspace: Workspace = host.workspace or workspace
+
+    type SpiderSettings = {
+        mode: string,
+        speed: number,
+        climbState: boolean,
+        impulseInterval: number,
+    }
+    local spiderSettings: SpiderSettings = {
+        mode = "Velocity",
+        speed = 30,
+        climbState = false,
+        impulseInterval = 0.15,
+    }
+    local SpiderFeature: any = nil
+    local climbingHumanoid: Humanoid? = nil
+    local function releaseClimbState()
+        local humanoid = climbingHumanoid
+        climbingHumanoid = nil
+        if humanoid and humanoid.Parent and humanoid.Health > 0 and humanoid:GetState() == Enum.HumanoidStateType.Climbing then
+            humanoid:ChangeState(humanoid.FloorMaterial == Enum.Material.Air
+                and Enum.HumanoidStateType.Freefall or Enum.HumanoidStateType.Running)
+        end
+    end
+
+    local function toggleSpider(enabled: boolean): ()
+        disconnectFeatureConnection("Spider")
+        releaseClimbState()
+        if not enabled then
+            if SpiderFeature then
+                SpiderFeature:SetStatus(nil)
+            end
+
+            return
+        end
+
+        SpiderFeature:SetStatus(spiderSettings.mode)
+
+        local impulseElapsed: number = math.huge
+
+        -- v160: the per-frame callback used to build a fresh RaycastParams and
+        -- a fresh ignore list with `Players:GetPlayers()` BEFORE it looked at
+        -- the input, so a Spider that was merely sitting still still paid for
+        -- one table per frame plus one lookup per player. Order is now: read
+        -- the character and the input (cheap), and only then build the ray.
+        -- The ignore list is rebuilt at 2 Hz: characters appear and vanish a
+        -- few times per round, not 60 times per second.
+        local raycastParams: RaycastParams = RaycastParams.new()
+        raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+        raycastParams.RespectCanCollide = true
+        local ignoreRefreshAt: number = -math.huge
+        local ignoredCharacter: Model? = nil
+        local ignoreList: {Instance} = {}
+        local function refreshIgnore(character: Model): ()
+            local now: number = os.clock()
+            if character == ignoredCharacter and now - ignoreRefreshAt < 0.5 then return end
+            ignoredCharacter, ignoreRefreshAt = character, now
+            table.clear(ignoreList)
+            table.insert(ignoreList, character)
+            for _, player: Player in ipairs(Players:GetPlayers()) do
+                if player ~= LocalPlayer and player.Character then
+                    table.insert(ignoreList, player.Character)
+                end
+            end
+            raycastParams.FilterDescendantsInstances = ignoreList
+        end
+
+        featureConnections.Spider = TaskManager:Connect(function(deltaTime: number): ()
+            impulseElapsed += math.max(0, deltaTime)
+            local character: Model?, humanoidOrNil: Humanoid?, rootOrNil: BasePart? =
+                getCharacterParts()
+            if not character or not humanoidOrNil or not rootOrNil or humanoidOrNil.Health <= 0
+                or humanoidOrNil.Sit or rootOrNil.Anchored then
+                releaseClimbState()
+                return
+            end
+            local moveDir: Vector3 = humanoidOrNil.MoveDirection
+            -- Standing still (or climbing nothing) costs two property reads.
+            if moveDir.Magnitude < 0.05 then
+                releaseClimbState()
+                return
+            end
+            if climbingHumanoid and climbingHumanoid ~= humanoidOrNil then releaseClimbState() end
+            local humanoid: Humanoid = humanoidOrNil :: Humanoid
+            local root: BasePart = rootOrNil :: BasePart
+
+            refreshIgnore(character :: Model)
+            raycastParams.CollisionGroup = root.CollisionGroup
+            local hipHeight: number = humanoid.HipHeight > 0 and humanoid.HipHeight or 2.0
+            local rootPos: Vector3 = root.Position
+            local origin: Vector3 = rootPos - Vector3.new(0, math.max(hipHeight - 0.5, 0), 0)
+            local wall: RaycastResult? = workspace:Raycast(
+                origin,
+                moveDir.Unit * 2.5,
+                raycastParams
+            )
+            local velocity: Vector3 = root.AssemblyLinearVelocity
+            if not wall or math.abs((wall :: RaycastResult).Normal.Y) >= 0.35 then
+                releaseClimbState()
+                return
+            end
+
+            if moveDir:Dot(wall.Normal) > -0.1 then releaseClimbState();return end
+
+            if spiderSettings.climbState then
+                climbingHumanoid = humanoid
+                humanoid:ChangeState(Enum.HumanoidStateType.Climbing)
+            end
+
+            if spiderSettings.mode == "CFrame" then
+                root.AssemblyLinearVelocity = Vector3.new(velocity.X, 0, velocity.Z)
+                local rise = Vector3.new(0, spiderSettings.speed * math.clamp(deltaTime, 0, 0.1), 0)
+                local ceiling = workspace:Raycast(rootPos, rise + Vector3.new(0, hipHeight + 1, 0), raycastParams)
+                if ceiling then rise = Vector3.new(0, math.max(0, ceiling.Distance - hipHeight - 1), 0) end
+                root.CFrame = root.CFrame + rise
+            elseif spiderSettings.mode == "Impulse" then
+                -- Pulsed, mass-independent boost, not +speed every frame.
+                -- The old integration accelerated indefinitely and depended on FPS.
+                if impulseElapsed >= spiderSettings.impulseInterval then
+                    impulseElapsed = 0
+                    local deltaVelocity: number = math.max(0, spiderSettings.speed - velocity.Y)
+                    if deltaVelocity > 0 then root:ApplyImpulse(Vector3.new(0, deltaVelocity, 0) * root.AssemblyMass) end
+                end
+            else
+                root.AssemblyLinearVelocity = Vector3.new(velocity.X, spiderSettings.speed, velocity.Z)
+            end
+        end, nil, "Spider")
+    end
+
+    SpiderFeature = createUniversalFeature(
+        "WallClimb",
+        "Climb a wall while moving toward it",
+        20,
+        toggleSpider,
+        -- The visible name changed in v191; the config key must not, or the
+        -- saved toggle and the player's keybind would be orphaned.
+        {categoryName = "Exploits", configKey = "Universal.Spider"}
+    )
+    local modeRows: {[string]: any} = {}
+    local function refreshModeRows(): ()
+        for name: string, row: any in pairs(modeRows) do
+            local visible: boolean = name == "Impulse interval" and spiderSettings.mode == "Impulse"
+            if host.setOptionVisible then host.setOptionVisible(SpiderFeature, row, visible)
+            elseif row then row.Visible = visible end
+        end
+    end
+    addCycleOption(
+        SpiderFeature,
+        "Mode",
+        {"Velocity", "Impulse", "CFrame"},
+        1,
+        function(value: string): ()
+            spiderSettings.mode = value
+            refreshModeRows()
+            if SpiderFeature.enabled then
+                -- Restart the pulse timer on a mode change.
+                toggleSpider(false)
+                toggleSpider(true)
+            end
+        end,
+        "Velocity: continuous climb. Impulse: timed upward boosts. CFrame: bounded vertical steps."
+    )
+    addNumberOption(
+        SpiderFeature,
+        "Climb speed",
+        spiderSettings.speed,
+        1,
+        250,
+        function(value: number): ()
+            spiderSettings.speed = value
+        end
+    )
+    addToggleOption(
+        SpiderFeature,
+        "Climb state",
+        spiderSettings.climbState,
+        function(value: boolean): ()
+            spiderSettings.climbState = value
+            if not value then releaseClimbState() end
+        end,
+        "Uses climbing state in classic modes (Velocity, Impulse, CFrame)."
+    )
+    local impulseRow: any = addNumberOption(SpiderFeature, "Impulse interval", spiderSettings.impulseInterval,
+        0.05, 0.5, function(value: number): () spiderSettings.impulseInterval = value end,
+        "Seconds between bounded upward impulses. Only used by Impulse mode.", 0.05)
+    if impulseRow then modeRows["Impulse interval"] = impulseRow end
+    refreshModeRows()
+
+    activeCleanup = function(): ()
+        toggleSpider(false)
+    end
+    Module.Initialized = true
+    return SpiderFeature
+end
+
+function Module.destroy(): ()
+    if activeCleanup then
+        activeCleanup()
+    end
+    activeCleanup = nil
+    Module.Initialized = false
+end
+
+return Module
+
+]],
+        ["src/games/universal/Combat/Aimbot.lua"] = [[
 export type Runtime = {
     framework: any,
     entity: any,
@@ -30908,7 +22904,7 @@ export type Runtime = {
 }
 
 local Module = {
-    Name = "AimAssist",
+    Name = "Aimbot",
     PlaceId = 0,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -31206,13 +23202,9 @@ function Module.init(context: Runtime): any
     end
 
     local function anotherAimAdapterIsActive(): boolean
-        local activity: any = services and services.activity
         local free = services and services.freeCam
         local spectate = services and services.spectate
-        if free and free.IsActive() or spectate and spectate.IsActive() then return true end
-        return activity ~= nil
-            and type(activity.isActive) == "function"
-            and activity.isActive("mvsdSilentAim") == true
+        return (free and free.IsActive() or spectate and spectate.IsActive()) == true
     end
 
     local function selectTarget(): any
@@ -31747,7 +23739,7 @@ function Module.init(context: Runtime): any
 
     aura = framework.Categories.Exploits:CreateModule({
         Name = "KillAura", -- stable framework identity for game adapters
-        DisplayName = host.GAME_CHECK and host.GAME_CHECK.MM2Active and "Knife Stab" or "KillAura",
+        DisplayName = host.GAME_CHECK and host.GAME_CHECK.MM2Active and "KnifeStab" or "KillAura",
         Category = "Exploits",
         ConfigKey = "Universal.KillAura",
         Order = 1,
@@ -32167,7 +24159,7 @@ export type Runtime = {
 }
 
 local Module = {
-    Name = "Air Walk",
+    Name = "AirWalk",
     PlaceId = 0,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -32260,7 +24252,7 @@ function Module.init(context: Runtime): any
 
     local airWalk: any
     airWalk = framework.Categories.Exploits:CreateModule({
-        Name = "Air Walk",
+        Name = "AirWalk",
         Category = "Exploits",
         ConfigKey = "Universal.AirWalk",
         Order = 11,
@@ -32594,7 +24586,7 @@ function Module.init(context: Runtime): any
         -- v190: the shield is a FLING shield, not a permanent noclip against
         -- every player. Until v189 every visible body got NoCollisionConstraint
         -- against every one of our parts, so simply walking into someone went
-        -- through them (the player's report: "Anti Fling me hace noclipear los
+        -- through them (the player's report: "AntiFling me hace noclipear los
         -- cuerpos de las demás personas"). Now a body is shielded only while it
         -- is actually a hazard -- a part of it moving or spinning at fling
         -- speeds inside RADIUS -- and for HAZARD_HOLD seconds after, so an
@@ -32666,7 +24658,7 @@ function Module.init(context: Runtime): any
             if not ok or type(nearby) ~= "table" then
                 if not warnedOverlap and type(host.notify) == "function" then
                     warnedOverlap = true
-                    host.notify("Anti Fling: moving-object scan unavailable; player protection remains active.")
+                    host.notify("AntiFling: moving-object scan unavailable; player protection remains active.")
                 end
             else
                 local floorAssembly: BasePart? = supportAssembly(root, humanoid, owner)
@@ -32797,7 +24789,7 @@ function Module.init(context: Runtime): any
                 -- A streaming object may disappear during the scan. Retry on
                 -- the next interval, without leaving partial constraints stuck.
                 destroyLinks()
-                if type(host.warn) == "function" then host.warn("Anti Fling: " .. tostring(err)) end
+                if type(host.warn) == "function" then host.warn("AntiFling: " .. tostring(err)) end
             end
         end
         if now > dangerUntil or root.Anchored or humanoid.Sit or humanoid.SeatPart then return end
@@ -32805,7 +24797,7 @@ function Module.init(context: Runtime): any
         -- sprinting, jumps, vehicles and game launch pads are not capped merely
         -- because this feature is on.
         local walkSpeed: number = math.max(16, tonumber(humanoid.WalkSpeed) or 16)
-        local speed: any = framework and (framework:GetModule("Speed Settings") or framework:GetModule("Speed Hack"))
+        local speed: any = framework and framework:GetModule("SpeedControl")
         if speed and speed.Enabled and speed.Options.Speed then
             walkSpeed = math.max(walkSpeed, tonumber(speed.Options.Speed.Value) or 0)
         end
@@ -32836,7 +24828,7 @@ function Module.init(context: Runtime): any
 
     local function toggleAntiFling(value: boolean): ()
         enabled = value == true
-        -- v190: MM2's Fling card and Walk Fling read this flag to warn and
+        -- v190: MM2's Fling card and WalkFling read this flag to warn and
         -- refuse while the shield is on (it cancels the contact a fling needs).
         if host.state then host.state.antiFlingActive = enabled end
         disconnect("AntiFling")
@@ -32845,12 +24837,12 @@ function Module.init(context: Runtime): any
         nextScan = 0
         suspended = false
         if enabled then
-            featureConnections.AntiFling = host.TaskManager:Connect(step, nil, "Anti Fling")
+            featureConnections.AntiFling = host.TaskManager:Connect(step, nil, "AntiFling")
         end
     end
 
     feature = host.createUniversalFeature(
-        "Anti Fling",
+        "AntiFling",
         "Collision Shield: local player and extreme-object protection",
         2,
         toggleAntiFling,
@@ -32884,7 +24876,92 @@ end
 return Module
 
 ]],
-        ["src/games/universal/Movement/ClickTeleport.lua"] = [[
+        ["src/games/universal/Movement/Gravity.lua"] = [[
+export type Runtime = {
+    framework: any,
+    entity: any,
+    host: any,
+}
+
+local Module = {
+    Name = "Gravity",
+    PlaceId = 0,
+    Events = {} :: {[string]: any},
+    Initialized = false,
+}
+
+local activeCleanup: (() -> ())? = nil
+
+function Module.init(context: Runtime): any
+    local host: any = context.host
+    local TaskManager: any = host.TaskManager
+    local featureConnections: any = host.featureConnections
+    local disconnectFeatureConnection: any = host.disconnectFeatureConnection
+    local createUniversalFeature: any = host.createUniversalFeature
+    local addNumberOption: any = host.addNumberOption
+    local workspace: any = host.workspace
+    local gravitySettings = {value = 196.2}
+    local GravityFeature: any = nil
+    local originalGravity: number? = nil
+
+    local function restoreGravity()
+        if originalGravity ~= nil then
+            workspace.Gravity = originalGravity
+            originalGravity = nil
+        end
+    end
+
+    local function toggleGravity(enabled)
+        disconnectFeatureConnection("Gravity")
+        if not enabled then
+            if GravityFeature then GravityFeature:SetStatus(nil) end
+            restoreGravity()
+            return
+        end
+
+        GravityFeature:SetStatus(tostring(math.round(gravitySettings.value)))
+        if originalGravity == nil then originalGravity = workspace.Gravity end
+        featureConnections.Gravity = TaskManager:Connect(function()
+            if workspace.Gravity ~= gravitySettings.value then
+                workspace.Gravity = gravitySettings.value
+            end
+        end, nil, "Gravity")
+    end
+
+    GravityFeature = createUniversalFeature(
+        "Gravity",
+        "Keep workspace gravity at a custom value",
+        5,
+        toggleGravity,
+        {categoryName = "World"}
+    )
+    addNumberOption(GravityFeature, "Gravity value", gravitySettings.value, -500, 500, function(value)
+        gravitySettings.value = value
+        if GravityFeature.enabled then
+            GravityFeature:SetStatus(tostring(math.round(value)))
+        end
+    end)
+
+    activeCleanup = function(): ()
+        disconnectFeatureConnection("Gravity")
+        restoreGravity()
+    end
+    Module.Initialized = true
+    return GravityFeature
+end
+
+function Module.destroy(): ()
+    if activeCleanup then
+        activeCleanup()
+    end
+    activeCleanup = nil
+    Module.Initialized = false
+end
+
+return Module
+
+]],
+        ["src/games/universal/Movement/InfiniteJump.lua"] = [[
 export type Runtime = {
     framework: any,
     entity: any,
@@ -32893,7 +24970,7 @@ export type Runtime = {
 }
 
 local Module = {
-    Name = "ClickTeleport",
+    Name = "InfiniteJump",
     PlaceId = 0,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -32901,440 +24978,540 @@ local Module = {
 
 local activeCleanup: (() -> ())? = nil
 
-local function characterRoot(localPlayer: Player): (BasePart?, Humanoid?)
-    local character: Model? = localPlayer.Character
-    if not character then
-        return nil, nil
+function Module.init(context: Runtime): any
+    local host: any = context.host
+    local framework: any = context.framework
+    local services: any = context.services
+    local LocalPlayer: Player = host.LocalPlayer
+    local UserInputService: UserInputService = host.UserInputService
+    local RunService: RunService = host.RunService
+    local movementInput: any = services and services.movementInput
+
+    local lastBoostAt: number = -math.huge
+    local pressHeld: boolean = false
+    local jumpTouch: any = nil
+    local heldKey: any = nil
+    local infiniteJump: any
+
+    local function mode(): string
+        local option: any = infiniteJump and infiniteJump.Options and infiniteJump.Options.Mode
+        return option and option.Value == "Rise" and "Rise" or "Normal"
     end
-    return character:FindFirstChild("HumanoidRootPart") :: BasePart?,
-        character:FindFirstChildOfClass("Humanoid") :: Humanoid?
+
+    local function characterParts(): (Model?, Humanoid?, BasePart?)
+        local character: Model? = LocalPlayer and LocalPlayer.Character
+        if not character then
+            return nil, nil, nil
+        end
+        local humanoid: Humanoid? = character:FindFirstChildOfClass("Humanoid") :: Humanoid?
+        local root: BasePart? = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+        return character, humanoid, root
+    end
+
+    local function canBoostJump(humanoid: Humanoid?): boolean
+        if not humanoid or not humanoid.Parent or humanoid.Health <= 0 then
+            return false
+        end
+        local currentState: Enum.HumanoidStateType = humanoid:GetState()
+        return currentState ~= Enum.HumanoidStateType.Seated
+            and currentState ~= Enum.HumanoidStateType.Swimming
+            and currentState ~= Enum.HumanoidStateType.Climbing
+            and currentState ~= Enum.HumanoidStateType.Physics
+            and currentState ~= Enum.HumanoidStateType.PlatformStanding
+            and currentState ~= Enum.HumanoidStateType.Ragdoll
+            and currentState ~= Enum.HumanoidStateType.Dead
+    end
+
+    infiniteJump = framework.Categories.Exploits:CreateModule({
+        Name = "InfiniteJump",
+        Category = "Exploits",
+        ConfigKey = "Universal.InfiniteJump",
+        Order = 10,
+        Tooltip = "Normal adds one jump per press; Rise ascends while the jump key or mobile jump button is held.",
+        Function = function(enabled: boolean): ()
+            lastBoostAt = -math.huge
+            pressHeld = false
+            jumpTouch = nil
+            heldKey = nil
+            if not enabled then
+                infiniteJump:SetStatus(nil)
+                return
+            end
+
+            infiniteJump:SetStatus(mode())
+
+            local function executeAirJump(): ()
+                local _, humanoid: Humanoid?, root: BasePart? = characterParts()
+                if not humanoid or not root or root.Anchored or not canBoostJump(humanoid) then
+                    return
+                end
+                local power: number = infiniteJump.Options["Jump Power"]
+                    and infiniteJump.Options["Jump Power"].Value
+                    or 50
+                -- Leave the first positive ground jump to Roblox on both PC
+                -- and mobile. Negative power deliberately inverts takeoff.
+                if humanoid.FloorMaterial ~= Enum.Material.Air and power >= 0 then
+                    return
+                end
+                local now: number = os.clock()
+                local interval: number = infiniteJump.Options["Jump interval"] and infiniteJump.Options["Jump interval"].Value or 0.18
+                if now - lastBoostAt < interval then
+                    return
+                end
+                lastBoostAt = now
+
+                local velocity: Vector3 = root.AssemblyLinearVelocity
+                root.AssemblyLinearVelocity = Vector3.new(velocity.X, power, velocity.Z)
+                humanoid:ChangeState(
+                    if power < 0
+                        then Enum.HumanoidStateType.Freefall
+                        else Enum.HumanoidStateType.Jumping
+                )
+            end
+
+            local function onJumpRequested(): ()
+                if UserInputService and type(UserInputService.GetFocusedTextBox) == "function"
+                    and UserInputService:GetFocusedTextBox() then return end
+                if pressHeld then
+                    return
+                end
+                pressHeld = true
+                if UserInputService and UserInputService.TouchEnabled then
+                    local okTouches: boolean, touches: any = pcall(function(): any
+                        return UserInputService:GetTouches()
+                    end)
+                    if okTouches and type(touches) == "table" then
+                        if #touches == 1 then
+                            jumpTouch = touches[1]
+                        else
+                            local gui: Instance? = LocalPlayer
+                                and LocalPlayer:FindFirstChildOfClass("PlayerGui")
+                            local touchGui: Instance? = gui and gui:FindFirstChild("TouchGui")
+                            local button: any = touchGui and touchGui:FindFirstChild("JumpButton", true)
+                            if button then
+                                local at: Vector2 = button.AbsolutePosition
+                                local size: Vector2 = button.AbsoluteSize
+                                for _, touch: any in ipairs(touches) do
+                                    local p: Vector3 = touch.Position
+                                    if p.X >= at.X and p.Y >= at.Y
+                                        and p.X <= at.X + size.X
+                                        and p.Y <= at.Y + size.Y then
+                                        jumpTouch = touch
+                                        break
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+                executeAirJump()
+            end
+
+            if movementInput and type(movementInput.onJumpRequest) == "function" then
+                infiniteJump:Clean(movementInput.onJumpRequest(onJumpRequested))
+            elseif UserInputService and UserInputService.JumpRequest then
+                infiniteJump:Clean(UserInputService.JumpRequest:Connect(onJumpRequested))
+            end
+
+            -- Direct PC (Spacebar / Gamepad ButtonA) + Mobile TouchGui JumpButton support
+            if UserInputService and UserInputService.InputBegan then
+                infiniteJump:Clean(UserInputService.InputBegan:Connect(function(input: any, gameProcessed: boolean): ()
+                    if input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.ButtonA then
+                        local typing: boolean = type(UserInputService.GetFocusedTextBox) == "function"
+                            and UserInputService:GetFocusedTextBox() ~= nil
+                        if not gameProcessed and not typing then
+                            heldKey = input.KeyCode
+                            onJumpRequested()
+                        end
+                    elseif input.UserInputType == Enum.UserInputType.Touch then
+                        local gui: Instance? = LocalPlayer
+                            and LocalPlayer:FindFirstChildOfClass("PlayerGui")
+                        local touchGui: Instance? = gui and gui:FindFirstChild("TouchGui")
+                        local button: any = touchGui and touchGui:FindFirstChild("JumpButton", true)
+                        if button and button.AbsolutePosition and button.AbsoluteSize and input.Position then
+                            local at: Vector2 = button.AbsolutePosition
+                            local size: Vector2 = button.AbsoluteSize
+                            local p: Vector3 = input.Position
+                            if p.X >= at.X and p.Y >= at.Y
+                                and p.X <= at.X + size.X
+                                and p.Y <= at.Y + size.Y then
+                                jumpTouch = input
+                                pressHeld = true
+                                executeAirJump()
+                            end
+                        end
+                    end
+                end))
+            end
+
+            if UserInputService and UserInputService.InputEnded then
+                infiniteJump:Clean(UserInputService.InputEnded:Connect(function(event: any): ()
+                    if (event.KeyCode == Enum.KeyCode.Space or event.KeyCode == Enum.KeyCode.ButtonA)
+                        and (heldKey == nil or heldKey == event.KeyCode) then
+                        pressHeld = false
+                        heldKey = nil
+                        jumpTouch = nil
+                    elseif event.UserInputType == Enum.UserInputType.Touch
+                        and not heldKey and (not jumpTouch or event == jumpTouch) then
+                        pressHeld = false
+                        jumpTouch = nil
+                    end
+                end))
+            end
+
+            if UserInputService and UserInputService.WindowFocusReleased then
+                infiniteJump:Clean(UserInputService.WindowFocusReleased:Connect(function(): ()
+                    pressHeld = false
+                    jumpTouch = nil
+                    heldKey = nil
+                end))
+            end
+            if UserInputService and UserInputService.TextBoxFocused then
+                infiniteJump:Clean(UserInputService.TextBoxFocused:Connect(function(): ()
+                    pressHeld = false
+                    jumpTouch = nil
+                    heldKey = nil
+                end))
+            end
+
+            if RunService and RunService.PreSimulation then
+                infiniteJump:Clean(RunService.PreSimulation:Connect(function(): ()
+                    local _, humanoid: Humanoid?, root: BasePart? = characterParts()
+                    if not humanoid or not root or humanoid.Health <= 0 then
+                        return
+                    end
+                    local power: number = infiniteJump.Options["Jump Power"]
+                        and infiniteJump.Options["Jump Power"].Value
+                        or 50
+                    local typing: boolean = type(UserInputService.GetFocusedTextBox) == "function"
+                        and UserInputService:GetFocusedTextBox() ~= nil
+                    if typing then
+                        pressHeld = false
+                        jumpTouch = nil
+                        heldKey = nil
+                        return
+                    end
+                    if mode() == "Rise" and pressHeld and not root.Anchored and canBoostJump(humanoid) then
+                        -- A held jump is an ongoing vertical velocity, not a
+                        -- second auto-jump loop. Preserve horizontal motion.
+                        local vel: Vector3 = root.AssemblyLinearVelocity
+                        root.AssemblyLinearVelocity = Vector3.new(vel.X, power, vel.Z)
+                        if power < 0 and humanoid:GetState() == Enum.HumanoidStateType.Jumping then
+                            humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
+                        end
+                    elseif mode() == "Normal" and power < 0
+                        and humanoid:GetState() == Enum.HumanoidStateType.Jumping then
+                        local vel: Vector3 = root.AssemblyLinearVelocity
+                        root.AssemblyLinearVelocity = Vector3.new(vel.X, power, vel.Z)
+                        humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
+                    end
+                end))
+            end
+        end,
+    })
+
+    infiniteJump:CreateDropdown({
+        Name = "Mode",
+        List = {"Normal", "Rise"},
+        Index = 1,
+        Function = function(value: string): ()
+            if infiniteJump.Enabled then infiniteJump:SetStatus(value) end
+        end,
+        Tooltip = "Normal = one jump per press in air, Rise = hold to ascend. Jump Power + Interval control both.",
+    })
+
+    infiniteJump:CreateSlider({
+        Name = "Jump Power",
+        Min = 1,
+        Max = 250,
+        Default = 50,
+        Tooltip = "Vertical jump velocity applied in mid-air (1-250). Negative inverts jump.",
+    })
+
+    infiniteJump:CreateSlider({
+        Name = "Jump interval",
+        Min = 0.05,
+        Max = 0.6,
+        Step = 0.01,
+        Default = 0.18,
+        Tooltip = "Minimum delay between mid-air jumps in seconds. Default 0.18 s (vanilla-like). Lower = faster spam, higher = slower rhythm.",
+    })
+
+    infiniteJump:CreateNote("Jump interval: 0.18 s is default Roblox rhythm. 0.05 s = spam fast, 0.6 s = slow.")
+
+    activeCleanup = function(): ()
+        if infiniteJump.Enabled then
+            infiniteJump:Toggle(false)
+        end
+    end
+
+    Module.Initialized = true
+    return infiniteJump
 end
+
+function Module.destroy(): ()
+    if activeCleanup then
+        activeCleanup()
+    end
+    activeCleanup = nil
+    Module.Initialized = false
+end
+
+return Module
+
+]],
+        ["src/games/universal/Movement/JumpControl.lua"] = [[
+export type Runtime = {
+    framework: any,
+    entity: any,
+    host: any,
+    services: any,
+}
+
+local Module = {
+    Name = "JumpControl",
+    PlaceId = 0,
+    Events = {} :: {[string]: any},
+    Initialized = false,
+}
+
+local activeCleanup: (() -> ())? = nil
 
 function Module.init(context: Runtime): any
     local host: any = context.host
     local framework: any = context.framework
-    local localPlayer: Player = host.LocalPlayer
-    local userInput: UserInputService = host.UserInputService
-    local menu: any = context.services.menu
+    local movementInput: any = context.services and context.services.movementInput
+    local UserInputService: any = host.UserInputService or game:GetService("UserInputService")
+    local LocalPlayer: Player = host.LocalPlayer or game:GetService("Players").LocalPlayer
 
-    local runtime: any = {
-        armedUntil = 0,
-        point = nil :: string?,
-        lastOrigin = nil :: Vector3?,
-    }
+    local originalJumpPower = setmetatable({}, {__mode = "k"}) :: {[Humanoid]: {jumpPower: number, useJumpPower: boolean}}
 
-    local teleport: any
-    teleport = framework.Categories.Utilities:CreateModule({
-        Name = "Teleport",
-        ConfigKey = "Universal.ClickTeleport",
-        Category = "Utilities",
-        Order = 1,
+    local function characterParts(): (Model?, Humanoid?, BasePart?)
+        local character: Model? = LocalPlayer.Character
+        if not character then
+            return nil, nil, nil
+        end
+        local humanoid: Humanoid? = character:FindFirstChildOfClass("Humanoid")
+        local root: BasePart? = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+        return character, humanoid, root
+    end
 
-        Kind = "action",
-        Silent = true,
-        Tooltip = "Press to travel to the destination selected below.",
-        Function = function(): ()
-            Module.run(context, teleport, runtime)
+    local function restoreJumpPower(): ()
+        for humanoid: Humanoid, original in pairs(originalJumpPower) do
+            if humanoid and humanoid.Parent then
+                humanoid.JumpPower = original.jumpPower
+                humanoid.UseJumpPower = original.useJumpPower
+            end
+        end
+        originalJumpPower = setmetatable({}, {__mode = "k"}) :: any
+    end
+
+    local function canControlJump(humanoid: Humanoid): boolean
+        if humanoid.Health <= 0 or humanoid.Sit or humanoid.SeatPart then return false end
+        local state = humanoid:GetState()
+        return state ~= Enum.HumanoidStateType.Seated and state ~= Enum.HumanoidStateType.Swimming
+            and state ~= Enum.HumanoidStateType.Climbing and state ~= Enum.HumanoidStateType.Physics
+            and state ~= Enum.HumanoidStateType.PlatformStanding and state ~= Enum.HumanoidStateType.Ragdoll
+            and state ~= Enum.HumanoidStateType.FallingDown and state ~= Enum.HumanoidStateType.Dead
+    end
+
+    local function performHighJump(velocityOverride: number?): ()
+        local _, humanoid: Humanoid?, root: BasePart? = characterParts()
+        if not humanoid or not root or root.Anchored or not canControlJump(humanoid) then
+            return
+        end
+        local velocityVal: number = velocityOverride or 72
+        local current: Vector3 = root.AssemblyLinearVelocity
+        root.AssemblyLinearVelocity = Vector3.new(
+            current.X,
+            velocityVal,
+            current.Z
+        )
+        if humanoid.FloorMaterial ~= Enum.Material.Air then
+            humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
+        end
+    end
+
+    local longJumpSpeed = 50
+    local longJumpMode = "Velocity"
+
+    local function performLongJump(): ()
+        local _, humanoid: Humanoid?, root: BasePart? = characterParts()
+        if not humanoid or not root or root.Anchored or not canControlJump(humanoid) then
+            return
+        end
+        -- Read live values from options (robust if test sets Value directly)
+        local optsMode: any = jump and jump.Options and jump.Options["Long jump mode"]
+        local optsSpeed: any = jump and jump.Options and jump.Options["Long jump speed"]
+        local mode: string = optsMode and optsMode.Value or longJumpMode
+        local speed: number = optsSpeed and optsSpeed.Value or longJumpSpeed
+        local moveDir: Vector3 = humanoid.MoveDirection
+        local flat: Vector3 = Vector3.new(moveDir.X, 0, moveDir.Z)
+        if flat.Magnitude < 0.05 then
+            local cam: any = host.workspace and host.workspace.CurrentCamera
+            if cam and cam.CFrame then
+                local lv: Vector3 = cam.CFrame.LookVector
+                flat = Vector3.new(lv.X, 0, lv.Z)
+            else
+                flat = Vector3.new(0, 0, -1)
+            end
+        end
+        if flat.Magnitude < 0.001 then return end
+        flat = flat.Magnitude > 1 and flat.Unit or flat
+        local cur: Vector3 = root.AssemblyLinearVelocity
+        if mode == "Velocity" then
+            root.AssemblyLinearVelocity = Vector3.new(flat.X * speed, cur.Y, flat.Z * speed)
+        elseif mode == "Impulse" then
+            local diff: Vector3 = Vector3.new(flat.X * speed - cur.X, 0, flat.Z * speed - cur.Z)
+            if diff.Magnitude > 0.001 then
+                root:ApplyImpulse(diff * root.AssemblyMass)
+            end
+        else -- CFrame: instant teleport forward
+            local step: Vector3 = flat * speed * 0.25
+            local pos: Vector3 = root.CFrame.Position
+            root.CFrame = CFrame.new(Vector3.new(pos.X + step.X, pos.Y + step.Y, pos.Z + step.Z))
+        end
+        if humanoid.FloorMaterial ~= Enum.Material.Air then
+            humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+        end
+    end
+
+    local jump: any
+    jump = framework.Categories.Exploits:CreateModule({
+        Name = "JumpControl",
+        Category = "Exploits",
+        ConfigKey = "Universal.Jump",
+        Order = 6,
+        Tooltip = "Jump controls: adjust Jump Power, High Jump button, Long Jump button and Auto Jump. InfiniteJump moved to its own module.",
+        Function = function(enabled: boolean): ()
+            restoreJumpPower()
+            if not enabled then
+                jump:SetStatus(nil)
+                return
+            end
+            jump:SetStatus("active")
+            jump:Clean(function(): () restoreJumpPower() end)
+            -- No infinite jump handling here; handled by InfiniteJump module
+            jump:Clean(host.RunService.PreSimulation:Connect(function(): ()
+                local opts = jump.Options
+                local _, humanoid: Humanoid?, root: BasePart? = characterParts()
+                if not humanoid or not root or humanoid.Health <= 0 then
+                    return
+                end
+                local canMove = canControlJump(humanoid) and not root.Anchored
+                if not canMove then return end
+
+                if opts["Custom jump power"] and opts["Custom jump power"].Value then
+                    local wantedPower: number = opts["Jump power"] and opts["Jump power"].Value or 80
+                    if originalJumpPower[humanoid] == nil then
+                        originalJumpPower[humanoid] = {
+                            jumpPower = humanoid.JumpPower,
+                            useJumpPower = humanoid.UseJumpPower,
+                        }
+                    end
+                    humanoid.UseJumpPower = true
+                    humanoid.JumpPower = wantedPower
+                    if wantedPower < 0 and humanoid:GetState() == Enum.HumanoidStateType.Jumping then
+                        local curVel: Vector3 = root.AssemblyLinearVelocity
+                        root.AssemblyLinearVelocity = Vector3.new(curVel.X, wantedPower, curVel.Z)
+                    end
+                else
+                    -- Restore if not using custom
+                    if originalJumpPower[humanoid] then
+                        humanoid.JumpPower = originalJumpPower[humanoid].jumpPower
+                        humanoid.UseJumpPower = originalJumpPower[humanoid].useJumpPower
+                        originalJumpPower[humanoid] = nil
+                    end
+                end
+
+                if canMove and opts["Auto jump"] and opts["Auto jump"].Value then
+                    local moveDir: Vector3 = humanoid.MoveDirection
+                    if moveDir.Magnitude > 0.05 and humanoid.FloorMaterial ~= Enum.Material.Air then
+                        humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+                    end
+                end
+            end))
         end,
     })
 
-    local destinations = {"Tap point", "Nearest player", "Named player", "Item", "Waypoint", "Last position"}
-    if host.GAME_CHECK and host.GAME_CHECK.MM2Active then
-        table.insert(destinations, 1, "MM2")
-        local config = host.configData
-        if config then
-            local key = "Universal.ClickTeleport.Destination"
-            if config.values[key] == nil or string.sub(tostring(config.values[key]), 1, 4) == "MM2 " then
-                config.values[key] = "MM2"
-            end
-        end
-    end
-    teleport:CreateDropdown({Name = "Destination", List = destinations, Index = 1,
-        Tooltip = "MM2 shows all game teleport buttons together. Other destinations use the main action.",
-        Function = function(value)
-            runtime.armedUntil = 0
-            if runtime.cancelTravel then runtime.cancelTravel() end
-            local mm2Controls = { ["Teleport to Map"] = true, ["Teleport to Lobby"] = true,
-                ["Teleport to Player"] = true, ["Get Gun"] = true, ["Player name"] = true,
-                ["Get Gun key"] = true, ["Auto Get Gun"] = true }
-            teleport.OptionFilter = function(name)
-                if name == "Destination" then return true end
-                return value == "MM2" and mm2Controls[name] == true or value ~= "MM2" and not mm2Controls[name]
-            end
-            teleport:RefreshVisibility()
-        end})
-    teleport:CreateTextBox({
-        Name = "Player",
-        Show = {Option = "Destination", Values = {"Named player"}},
-        Default = "",
-        Tooltip = "Part of a name or display name, for Named player.",
-    })
-    teleport:CreateTextBox({
-        Name = "Item",
-        Show = {Option = "Destination", Values = {"Item"}},
-        Default = "",
-        Tooltip = "Part or model name to look for, for Item. Partial names "
-            .. "match, so \"chest\" finds \"GoldChest\".",
-    })
-    local pointList=teleport:CreateList({Name="Point",Single=true,
-        Show={Option="Destination",Values={"Waypoint"}},
-        EmptyText="No points. Save one in Markers.",Items=function()
-            local points=context.services.points
-            return points and points.Names() or {}
-        end,Function=function(_,names) runtime.point=names[1] end,
-        Tooltip="The same saved points as Markers. Choose one, then Teleport to point."})
-    teleport:CreateButton({Name="Teleport to point",Show={Option="Destination",Values={"Waypoint"}},
-        Function=function() Module.run(context,teleport,runtime) end})
-    local unsubscribe
-    if context.services.points then
-        unsubscribe=context.services.points.Subscribe(function()
-            if runtime.point and not context.services.points.Get(runtime.point) then
-                if runtime.cancelTravel then runtime.cancelTravel() end
-                pointList:Set(runtime.point,false)
-            end
-            pointList:Refresh()
-        end)
-    end
-    teleport:CreateSlider({
-        Name = "Arm window",
-        Show = {Option = "Destination", Values = {"Tap point"}},
-        Min = 1,
-        Max = 15,
-        Default = 6,
-        Tooltip = "Seconds Tap point stays armed after the button is pressed.",
-    })
-    teleport:CreateSlider({
-        Name = "Search range",
-        Show = {Option = "Destination", Values = {"Nearest player", "Named player", "Item"}},
-        Min = 50,
-        Max = 5000,
-        Default = 1500,
-        Tooltip = "How far to look for items and players.",
-    })
-    teleport:CreateSlider({
-        Name = "Player offset",
-        Show = {Option = "Destination", Values = {"Nearest player", "Named player"}},
-        Min = 0,
-        Max = 20,
-        Default = 4,
-        Tooltip = "Studs to stop short of a player, so you do not land inside "
-            .. "them.",
-    })
-    teleport:CreateToggle({
-        Name = "Skip friends",
-        Show = {Option = "Destination", Values = {"Nearest player"}},
+    jump:CreateToggle({
+        Name = "Custom jump power",
         Default = false,
-        Tooltip = "Nearest player ignores anyone on the Friend List.",
-    })
-    teleport:CreateDropdown({
-        Name = "Movement",
-        List = {"Instant", "Glide"},
-        Index = 1,
-        Tooltip = "Instant jumps to the destination. Glide moves continuously at Glide speed (studs/sec), regardless of frame rate. A new trip cancels the previous one.",
-    })
-    teleport:CreateSlider({
-        Name = "Glide speed",
-        Show = {Option = "Movement", Values = {"Glide"}},
-        Min = 1,
-        Max = 500,
-        Default = 60,
-        Tooltip = "Travel speed in studs per second, not distance per frame. Higher = faster.",
-    })
-    teleport:CreateSlider({
-        Name = "Height offset",
-        Min = 0,
-        Max = 12,
-        Default = 3,
-        Tooltip = "Studs above whatever you land on.",
-    })
-    teleport:CreateToggle({
-        Name = "Keep momentum",
-        Default = false,
-        Tooltip = "Leave your velocity alone on arrival instead of zeroing it.",
+        Tooltip = "Enables custom jump height/power for ground jumps.",
     })
 
-    local tapConnection: RBXScriptConnection = userInput.InputBegan:Connect(
-        function(input: InputObject, processed: boolean): ()
-            if processed or os.clock() >= runtime.armedUntil then
-                return
+    jump:CreateSlider({
+        Name = "Jump power",
+        Show = {Option = "Custom jump power", Values = {true}},
+        Min = 1,
+        Max = 250,
+        Default = 80,
+        Function = function(value: number): ()
+            if jump.Enabled and jump.Options["Custom jump power"].Value then
+                jump:SetStatus(tostring(math.round(value)))
             end
-            if menu.isCapturingInput() then
-                return
-            end
-            local touched: boolean = input.UserInputType == Enum.UserInputType.Touch
-            local clicked: boolean =
-                input.UserInputType == Enum.UserInputType.MouseButton1
-            if not touched and not clicked then
-                return
-            end
-            runtime.armedUntil = 0
-            Module.travel(
-                context,
-                teleport,
-                runtime,
-                Module.pointUnder(context, input.Position),
-                true
-            )
-        end
-    )
+        end,
+        Tooltip = "Character jump power (default 50). Negative launches downward.",
+    })
+
+    jump:CreateButton({
+        Name = "High jump",
+        Function = function(): ()
+            local velocityVal: number = jump.Options["High jump velocity"] and jump.Options["High jump velocity"].Value or 72
+            performHighJump(velocityVal)
+        end,
+        Tooltip = "Launches your character into a single massive vertical jump.",
+    })
+
+    jump:CreateSlider({
+        Name = "High jump velocity",
+        Min = 1,
+        Max = 250,
+        Default = 72,
+        Tooltip = "Vertical velocity for High Jump button. Negative = downward.",
+    })
+
+    jump:CreateToggle({
+        Name = "Auto jump",
+        Default = false,
+        Tooltip = "Continuously jumps while walking on the ground.",
+    })
+
+    jump:CreateButton({
+        Name = "Long jump",
+        Function = function(): ()
+            performLongJump()
+        end,
+        Tooltip = "Horizontal boost in your move/camera direction (button like High Jump). Uses Long jump mode/speed below.",
+    })
+
+    jump:CreateDropdown({
+        Name = "Long jump mode",
+        List = {"Velocity", "Impulse", "CFrame"},
+        Index = 1,
+        Function = function(value: string): ()
+            longJumpMode = value
+        end,
+        Tooltip = "How Long Jump is applied: Velocity (smooth), Impulse (physics), CFrame (teleport).",
+    })
+
+    jump:CreateSlider({
+        Name = "Long jump speed",
+        Min = 1,
+        Max = 250,
+        Default = 50,
+        Function = function(value: number): ()
+            longJumpSpeed = value
+        end,
+        Tooltip = "Horizontal speed for Long Jump button in studs/s. Negative = backwards.",
+    })
 
     activeCleanup = function(): ()
-        pcall(function(): ()
-            tapConnection:Disconnect()
-        end)
-        runtime.armedUntil = 0
-        if runtime.cancelTravel then runtime.cancelTravel() end
-        if unsubscribe then unsubscribe() end
+        if jump.Enabled then jump:Toggle(false) end
+        restoreJumpPower()
     end
     Module.Initialized = true
-    return teleport
-end
-
-function Module.pointUnder(context: Runtime, screenPosition: Vector3): Vector3?
-    local host: any = context.host
-    local currentWorkspace: Workspace = host.workspace or workspace
-    local camera: Camera? = currentWorkspace.CurrentCamera
-    if not camera then
-        return nil
-    end
-    local resolvedCamera: Camera = camera :: Camera
-    local ray: Ray = resolvedCamera:ScreenPointToRay(
-        screenPosition.X,
-        screenPosition.Y
-    )
-    local parameters: RaycastParams = RaycastParams.new()
-    parameters.FilterType = Enum.RaycastFilterType.Exclude
-    parameters.IgnoreWater = true
-    parameters.FilterDescendantsInstances = {
-        host.LocalPlayer.Character :: any,
-        resolvedCamera,
-    }
-    local result: RaycastResult? = currentWorkspace:Raycast(
-        ray.Origin,
-        ray.Direction.Unit * 4096,
-        parameters
-    )
-    return result and result.Position or nil
-end
-
-local function matchesName(candidate: string, query: string): boolean
-    return string.find(string.lower(candidate), string.lower(query), 1, true) ~= nil
-end
-
-function Module.findItem(
-    context: Runtime,
-    query: string,
-    origin: Vector3,
-    range: number
-): Vector3?
-    local host: any = context.host
-    local currentWorkspace: Workspace = host.workspace or workspace
-    local best: Vector3? = nil
-    local bestDistance: number = range
-    local character: Model? = host.LocalPlayer.Character
-
-    for _, descendant: Instance in ipairs(currentWorkspace:GetDescendants()) do
-        if character and descendant:IsDescendantOf(character) then
-            continue
-        end
-        if not matchesName(descendant.Name, query) then
-            continue
-        end
-        local position: Vector3? = nil
-        if descendant:IsA("BasePart") then
-            position = (descendant :: BasePart).Position
-        elseif descendant:IsA("Model") then
-            local pivotOk: boolean, pivot: any = pcall(function(): CFrame
-                return (descendant :: Model):GetPivot()
-            end)
-            if pivotOk then
-                position = (pivot :: CFrame).Position
-            end
-        end
-        if not position then
-            continue
-        end
-        local distance: number = ((position :: Vector3) - origin).Magnitude
-        if distance < bestDistance then
-            best = position
-            bestDistance = distance
-        end
-    end
-    return best
-end
-
-function Module.run(context: Runtime, teleport: any, runtime: any): ()
-    if runtime.cancelTravel then runtime.cancelTravel() end
-    if teleport.Options.Destination.Value == "MM2" then
-        teleport:Notify("Choose a MM2 teleport button below")
-        return
-    end
-    local host: any = context.host
-    local entityLibrary: any = context.entity
-    local localPlayer: Player = host.LocalPlayer
-    local options: any = teleport.Options
-    local destination: string = options["Destination"].Value
-
-    local root: BasePart? = characterRoot(localPlayer)
-    if not root then
-        teleport:Notify("no character")
-        return
-    end
-    local origin: Vector3 = (root :: BasePart).Position
-    local range: number = options["Search range"].Value
-
-    if destination == "Tap point" then
-        runtime.armedUntil = os.clock() + options["Arm window"].Value
-        teleport:Notify("tap where you want to go")
-        return
-    end
-
-    if destination == "Waypoint" then
-        local points=context.services.points
-        local position,surface
-        if points and runtime.point then position,surface=points.Get(runtime.point) end
-        if not position then teleport:Notify("Choose a saved point from Markers first.");return end
-        Module.travel(context,teleport,runtime,position,surface==true)
-        return
-    end
-
-    if destination == "Last position" then
-        if not runtime.lastOrigin then
-            teleport:Notify("nowhere to go back to")
-            return
-        end
-        Module.travel(context, teleport, runtime, runtime.lastOrigin, false)
-        return
-    end
-
-    if destination == "Item" then
-        local query: string = tostring(options["Item"].Value or "")
-        if query == "" then
-            teleport:Notify("type an item name first")
-            return
-        end
-        local found: Vector3? = Module.findItem(context, query, origin, range)
-        if not found then
-            teleport:Notify("no \"" .. query .. "\" within range")
-            return
-        end
-        Module.travel(context, teleport, runtime, found, true)
-        return
-    end
-
-    entityLibrary:Refresh()
-    local target: any = nil
-    if destination == "Nearest player" then
-        local bestDistance: number = range
-        for _, entity: any in ipairs(entityLibrary.List) do
-            if options["Skip friends"].Value
-                and entityLibrary:IsProtected(entity.Player) then
-                continue
-            end
-            if entity.Distance < bestDistance then
-                target = entity
-                bestDistance = entity.Distance
-            end
-        end
-    else
-        local query: string = tostring(options["Player"].Value or "")
-        if query == "" then
-            teleport:Notify("type a player name first")
-            return
-        end
-        for _, entity: any in ipairs(entityLibrary.List) do
-            if matchesName(entity.Player.Name, query)
-                or matchesName(entity.Player.DisplayName, query) then
-                target = entity
-                break
-            end
-        end
-    end
-
-    if not target then
-        teleport:Notify("no matching player")
-        return
-    end
-
-    local targetPosition: Vector3 = target.RootPart.Position
-    local offset: number = options["Player offset"].Value
-    local approach: Vector3 = targetPosition - origin
-    if offset > 0 and approach.Magnitude > offset then
-        targetPosition = targetPosition - approach.Unit * offset
-    end
-    Module.travel(context, teleport, runtime, targetPosition, false)
-end
-
-function Module.travel(
-    context: Runtime,
-    teleport: any,
-    runtime: any,
-    destination: Vector3?,
-    liftToSurface: boolean
-): ()
-    local host: any = context.host
-    local localPlayer: Player = host.LocalPlayer
-    if runtime.cancelTravel then runtime.cancelTravel() end
-    if not destination then
-        teleport:Notify("nothing there")
-        return
-    end
-
-    local root: BasePart?, humanoid: Humanoid? = characterRoot(localPlayer)
-    if not root then
-        return
-    end
-    local resolvedRoot: BasePart = root :: BasePart
-    local options: any = teleport.Options
-
-    runtime.lastOrigin = resolvedRoot.Position
-
-    local target: Vector3 = destination :: Vector3
-    if liftToSurface then
-
-        local hipHeight: number = humanoid and (humanoid :: Humanoid).HipHeight or 2
-        target = target
-            + Vector3.new(0, hipHeight + options["Height offset"].Value, 0)
-    end
-
-    local keepMomentum: boolean = options["Keep momentum"].Value
-    if options["Movement"].Value == "Instant" then
-        resolvedRoot.CFrame = resolvedRoot.CFrame + (target - resolvedRoot.Position)
-        if not keepMomentum then
-            resolvedRoot.AssemblyLinearVelocity = Vector3.zero
-            resolvedRoot.AssemblyAngularVelocity = Vector3.zero
-        end
-        return
-    end
-
-    local speed=math.max(0,options["Glide speed"].Value)
-    if speed==0 then teleport:Notify("Glide speed must be greater than zero.");return end
-    local character=localPlayer.Character
-    local connection
-    local function finish()
-        if connection then connection:Disconnect();connection=nil end
-        runtime.cancelTravel=nil
-        if context.services.activity then context.services.activity.set("teleport",false) end
-        teleport:SetStatus(nil)
-    end
-    if runtime.cancelTravel then runtime.cancelTravel() end
-    runtime.cancelTravel=finish
-    if context.services.activity then context.services.activity.set("teleport",true) end
-    teleport:SetStatus("Gliding")
-    connection=host.RunService.Heartbeat:Connect(function(dt)
-        if localPlayer.Character~=character or not resolvedRoot.Parent
-            or characterRoot(localPlayer)~=resolvedRoot or humanoid and humanoid.Health<=0 then finish();return end
-        local offset=target-resolvedRoot.Position
-        local distance=offset.Magnitude
-        local amount=math.min(distance,speed*math.clamp(dt,0,0.1))
-        if distance<=amount+0.001 then
-            resolvedRoot.CFrame=resolvedRoot.CFrame+(target-resolvedRoot.Position)
-            if not keepMomentum then resolvedRoot.AssemblyLinearVelocity=Vector3.zero;resolvedRoot.AssemblyAngularVelocity=Vector3.zero end
-            finish();return
-        end
-        if distance>0 then resolvedRoot.CFrame+=offset.Unit*amount end
-        if not keepMomentum then resolvedRoot.AssemblyLinearVelocity=Vector3.zero;resolvedRoot.AssemblyAngularVelocity=Vector3.zero end
-    end)
+    return jump
 end
 
 function Module.destroy(): ()
@@ -33348,7 +25525,7 @@ end
 return Module
 
 ]],
-        ["src/games/universal/Movement/FreezeMovements.lua"] = [[
+        ["src/games/universal/Movement/MotionFreeze.lua"] = [[
 export type Runtime = {
     framework: any,
     entity: any,
@@ -33356,7 +25533,7 @@ export type Runtime = {
 }
 
 local Module = {
-    Name = "FreezeMovements",
+    Name = "MotionFreeze",
     PlaceId = 0,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -34005,14 +26182,14 @@ function Module.init(context: Runtime): any
             elseif root then
                 lockPosition(root)
             end
-        end, nil, "Freeze Animations")
+        end, nil, "MotionFreeze")
     end
 
-    -- v190: renamed Motion Lock -> Freeze Animations at the player's request.
+    -- v190: renamed Motion Lock -> MotionFreeze at the player's request.
     -- configKey stays "Movement.FreezeMovements", so profiles, keybinds and the
     -- saved mode survive; only the visible title and its task name changed.
     FreezeFeature = createUniversalFeature(
-        "Freeze Animations",
+        "MotionFreeze",
         "Pin the body where it stands, or keep any animation playing while moving",
         4,
         toggleFreezeMovements,
@@ -34124,659 +26301,10 @@ end
 return Module
 
 ]],
-        ["src/games/universal/Movement/Gravity.lua"] = [[
-export type Runtime = {
-    framework: any,
-    entity: any,
-    host: any,
-}
-
-local Module = {
-    Name = "Gravity",
-    PlaceId = 0,
-    Events = {} :: {[string]: any},
-    Initialized = false,
-}
-
-local activeCleanup: (() -> ())? = nil
-
-function Module.init(context: Runtime): any
-    local host: any = context.host
-    local TaskManager: any = host.TaskManager
-    local featureConnections: any = host.featureConnections
-    local disconnectFeatureConnection: any = host.disconnectFeatureConnection
-    local createUniversalFeature: any = host.createUniversalFeature
-    local addNumberOption: any = host.addNumberOption
-    local workspace: any = host.workspace
-    local gravitySettings = {value = 196.2}
-    local GravityFeature: any = nil
-    local originalGravity: number? = nil
-
-    local function restoreGravity()
-        if originalGravity ~= nil then
-            workspace.Gravity = originalGravity
-            originalGravity = nil
-        end
-    end
-
-    local function toggleGravity(enabled)
-        disconnectFeatureConnection("Gravity")
-        if not enabled then
-            if GravityFeature then GravityFeature:SetStatus(nil) end
-            restoreGravity()
-            return
-        end
-
-        GravityFeature:SetStatus(tostring(math.round(gravitySettings.value)))
-        if originalGravity == nil then originalGravity = workspace.Gravity end
-        featureConnections.Gravity = TaskManager:Connect(function()
-            if workspace.Gravity ~= gravitySettings.value then
-                workspace.Gravity = gravitySettings.value
-            end
-        end, nil, "Gravity")
-    end
-
-    GravityFeature = createUniversalFeature(
-        "Gravity",
-        "Keep workspace gravity at a custom value",
-        5,
-        toggleGravity,
-        {categoryName = "World"}
-    )
-    addNumberOption(GravityFeature, "Gravity value", gravitySettings.value, -500, 500, function(value)
-        gravitySettings.value = value
-        if GravityFeature.enabled then
-            GravityFeature:SetStatus(tostring(math.round(value)))
-        end
-    end)
-
-    activeCleanup = function(): ()
-        disconnectFeatureConnection("Gravity")
-        restoreGravity()
-    end
-    Module.Initialized = true
-    return GravityFeature
-end
-
-function Module.destroy(): ()
-    if activeCleanup then
-        activeCleanup()
-    end
-    activeCleanup = nil
-    Module.Initialized = false
-end
-
-return Module
-
-]],
-        ["src/games/universal/Movement/InfiniteJump.lua"] = [[
-export type Runtime = {
-    framework: any,
-    entity: any,
-    host: any,
-    services: any,
-}
-
-local Module = {
-    Name = "Infinite Jump",
-    PlaceId = 0,
-    Events = {} :: {[string]: any},
-    Initialized = false,
-}
-
-local activeCleanup: (() -> ())? = nil
-
-function Module.init(context: Runtime): any
-    local host: any = context.host
-    local framework: any = context.framework
-    local services: any = context.services
-    local LocalPlayer: Player = host.LocalPlayer
-    local UserInputService: UserInputService = host.UserInputService
-    local RunService: RunService = host.RunService
-    local movementInput: any = services and services.movementInput
-
-    local lastBoostAt: number = -math.huge
-    local pressHeld: boolean = false
-    local jumpTouch: any = nil
-    local heldKey: any = nil
-    local infiniteJump: any
-
-    local function mode(): string
-        local option: any = infiniteJump and infiniteJump.Options and infiniteJump.Options.Mode
-        return option and option.Value == "Rise" and "Rise" or "Normal"
-    end
-
-    local function characterParts(): (Model?, Humanoid?, BasePart?)
-        local character: Model? = LocalPlayer and LocalPlayer.Character
-        if not character then
-            return nil, nil, nil
-        end
-        local humanoid: Humanoid? = character:FindFirstChildOfClass("Humanoid") :: Humanoid?
-        local root: BasePart? = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-        return character, humanoid, root
-    end
-
-    local function canBoostJump(humanoid: Humanoid?): boolean
-        if not humanoid or not humanoid.Parent or humanoid.Health <= 0 then
-            return false
-        end
-        local currentState: Enum.HumanoidStateType = humanoid:GetState()
-        return currentState ~= Enum.HumanoidStateType.Seated
-            and currentState ~= Enum.HumanoidStateType.Swimming
-            and currentState ~= Enum.HumanoidStateType.Climbing
-            and currentState ~= Enum.HumanoidStateType.Physics
-            and currentState ~= Enum.HumanoidStateType.PlatformStanding
-            and currentState ~= Enum.HumanoidStateType.Ragdoll
-            and currentState ~= Enum.HumanoidStateType.Dead
-    end
-
-    infiniteJump = framework.Categories.Exploits:CreateModule({
-        Name = "Infinite Jump",
-        Category = "Exploits",
-        ConfigKey = "Universal.InfiniteJump",
-        Order = 10,
-        Tooltip = "Normal adds one jump per press; Rise ascends while the jump key or mobile jump button is held.",
-        Function = function(enabled: boolean): ()
-            lastBoostAt = -math.huge
-            pressHeld = false
-            jumpTouch = nil
-            heldKey = nil
-            if not enabled then
-                infiniteJump:SetStatus(nil)
-                return
-            end
-
-            infiniteJump:SetStatus(mode())
-
-            local function executeAirJump(): ()
-                local _, humanoid: Humanoid?, root: BasePart? = characterParts()
-                if not humanoid or not root or root.Anchored or not canBoostJump(humanoid) then
-                    return
-                end
-                local power: number = infiniteJump.Options["Jump Power"]
-                    and infiniteJump.Options["Jump Power"].Value
-                    or 50
-                -- Leave the first positive ground jump to Roblox on both PC
-                -- and mobile. Negative power deliberately inverts takeoff.
-                if humanoid.FloorMaterial ~= Enum.Material.Air and power >= 0 then
-                    return
-                end
-                local now: number = os.clock()
-                local interval: number = infiniteJump.Options["Jump interval"] and infiniteJump.Options["Jump interval"].Value or 0.18
-                if now - lastBoostAt < interval then
-                    return
-                end
-                lastBoostAt = now
-
-                local velocity: Vector3 = root.AssemblyLinearVelocity
-                root.AssemblyLinearVelocity = Vector3.new(velocity.X, power, velocity.Z)
-                humanoid:ChangeState(
-                    if power < 0
-                        then Enum.HumanoidStateType.Freefall
-                        else Enum.HumanoidStateType.Jumping
-                )
-            end
-
-            local function onJumpRequested(): ()
-                if UserInputService and type(UserInputService.GetFocusedTextBox) == "function"
-                    and UserInputService:GetFocusedTextBox() then return end
-                if pressHeld then
-                    return
-                end
-                pressHeld = true
-                if UserInputService and UserInputService.TouchEnabled then
-                    local okTouches: boolean, touches: any = pcall(function(): any
-                        return UserInputService:GetTouches()
-                    end)
-                    if okTouches and type(touches) == "table" then
-                        if #touches == 1 then
-                            jumpTouch = touches[1]
-                        else
-                            local gui: Instance? = LocalPlayer
-                                and LocalPlayer:FindFirstChildOfClass("PlayerGui")
-                            local touchGui: Instance? = gui and gui:FindFirstChild("TouchGui")
-                            local button: any = touchGui and touchGui:FindFirstChild("JumpButton", true)
-                            if button then
-                                local at: Vector2 = button.AbsolutePosition
-                                local size: Vector2 = button.AbsoluteSize
-                                for _, touch: any in ipairs(touches) do
-                                    local p: Vector3 = touch.Position
-                                    if p.X >= at.X and p.Y >= at.Y
-                                        and p.X <= at.X + size.X
-                                        and p.Y <= at.Y + size.Y then
-                                        jumpTouch = touch
-                                        break
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end
-                executeAirJump()
-            end
-
-            if movementInput and type(movementInput.onJumpRequest) == "function" then
-                infiniteJump:Clean(movementInput.onJumpRequest(onJumpRequested))
-            elseif UserInputService and UserInputService.JumpRequest then
-                infiniteJump:Clean(UserInputService.JumpRequest:Connect(onJumpRequested))
-            end
-
-            -- Direct PC (Spacebar / Gamepad ButtonA) + Mobile TouchGui JumpButton support
-            if UserInputService and UserInputService.InputBegan then
-                infiniteJump:Clean(UserInputService.InputBegan:Connect(function(input: any, gameProcessed: boolean): ()
-                    if input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.ButtonA then
-                        local typing: boolean = type(UserInputService.GetFocusedTextBox) == "function"
-                            and UserInputService:GetFocusedTextBox() ~= nil
-                        if not gameProcessed and not typing then
-                            heldKey = input.KeyCode
-                            onJumpRequested()
-                        end
-                    elseif input.UserInputType == Enum.UserInputType.Touch then
-                        local gui: Instance? = LocalPlayer
-                            and LocalPlayer:FindFirstChildOfClass("PlayerGui")
-                        local touchGui: Instance? = gui and gui:FindFirstChild("TouchGui")
-                        local button: any = touchGui and touchGui:FindFirstChild("JumpButton", true)
-                        if button and button.AbsolutePosition and button.AbsoluteSize and input.Position then
-                            local at: Vector2 = button.AbsolutePosition
-                            local size: Vector2 = button.AbsoluteSize
-                            local p: Vector3 = input.Position
-                            if p.X >= at.X and p.Y >= at.Y
-                                and p.X <= at.X + size.X
-                                and p.Y <= at.Y + size.Y then
-                                jumpTouch = input
-                                pressHeld = true
-                                executeAirJump()
-                            end
-                        end
-                    end
-                end))
-            end
-
-            if UserInputService and UserInputService.InputEnded then
-                infiniteJump:Clean(UserInputService.InputEnded:Connect(function(event: any): ()
-                    if (event.KeyCode == Enum.KeyCode.Space or event.KeyCode == Enum.KeyCode.ButtonA)
-                        and (heldKey == nil or heldKey == event.KeyCode) then
-                        pressHeld = false
-                        heldKey = nil
-                        jumpTouch = nil
-                    elseif event.UserInputType == Enum.UserInputType.Touch
-                        and not heldKey and (not jumpTouch or event == jumpTouch) then
-                        pressHeld = false
-                        jumpTouch = nil
-                    end
-                end))
-            end
-
-            if UserInputService and UserInputService.WindowFocusReleased then
-                infiniteJump:Clean(UserInputService.WindowFocusReleased:Connect(function(): ()
-                    pressHeld = false
-                    jumpTouch = nil
-                    heldKey = nil
-                end))
-            end
-            if UserInputService and UserInputService.TextBoxFocused then
-                infiniteJump:Clean(UserInputService.TextBoxFocused:Connect(function(): ()
-                    pressHeld = false
-                    jumpTouch = nil
-                    heldKey = nil
-                end))
-            end
-
-            if RunService and RunService.PreSimulation then
-                infiniteJump:Clean(RunService.PreSimulation:Connect(function(): ()
-                    local _, humanoid: Humanoid?, root: BasePart? = characterParts()
-                    if not humanoid or not root or humanoid.Health <= 0 then
-                        return
-                    end
-                    local power: number = infiniteJump.Options["Jump Power"]
-                        and infiniteJump.Options["Jump Power"].Value
-                        or 50
-                    local typing: boolean = type(UserInputService.GetFocusedTextBox) == "function"
-                        and UserInputService:GetFocusedTextBox() ~= nil
-                    if typing then
-                        pressHeld = false
-                        jumpTouch = nil
-                        heldKey = nil
-                        return
-                    end
-                    if mode() == "Rise" and pressHeld and not root.Anchored and canBoostJump(humanoid) then
-                        -- A held jump is an ongoing vertical velocity, not a
-                        -- second auto-jump loop. Preserve horizontal motion.
-                        local vel: Vector3 = root.AssemblyLinearVelocity
-                        root.AssemblyLinearVelocity = Vector3.new(vel.X, power, vel.Z)
-                        if power < 0 and humanoid:GetState() == Enum.HumanoidStateType.Jumping then
-                            humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
-                        end
-                    elseif mode() == "Normal" and power < 0
-                        and humanoid:GetState() == Enum.HumanoidStateType.Jumping then
-                        local vel: Vector3 = root.AssemblyLinearVelocity
-                        root.AssemblyLinearVelocity = Vector3.new(vel.X, power, vel.Z)
-                        humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
-                    end
-                end))
-            end
-        end,
-    })
-
-    infiniteJump:CreateDropdown({
-        Name = "Mode",
-        List = {"Normal", "Rise"},
-        Index = 1,
-        Function = function(value: string): ()
-            if infiniteJump.Enabled then infiniteJump:SetStatus(value) end
-        end,
-        Tooltip = "Normal = one jump per press in air, Rise = hold to ascend. Jump Power + Interval control both.",
-    })
-
-    infiniteJump:CreateSlider({
-        Name = "Jump Power",
-        Min = 1,
-        Max = 250,
-        Default = 50,
-        Tooltip = "Vertical jump velocity applied in mid-air (1-250). Negative inverts jump.",
-    })
-
-    infiniteJump:CreateSlider({
-        Name = "Jump interval",
-        Min = 0.05,
-        Max = 0.6,
-        Step = 0.01,
-        Default = 0.18,
-        Tooltip = "Minimum delay between mid-air jumps in seconds. Default 0.18 s (vanilla-like). Lower = faster spam, higher = slower rhythm.",
-    })
-
-    infiniteJump:CreateNote("Jump interval: 0.18 s is default Roblox rhythm. 0.05 s = spam fast, 0.6 s = slow.")
-
-    activeCleanup = function(): ()
-        if infiniteJump.Enabled then
-            infiniteJump:Toggle(false)
-        end
-    end
-
-    Module.Initialized = true
-    return infiniteJump
-end
-
-function Module.destroy(): ()
-    if activeCleanup then
-        activeCleanup()
-    end
-    activeCleanup = nil
-    Module.Initialized = false
-end
-
-return Module
-
-]],
-        ["src/games/universal/Movement/Jump.lua"] = [[
-export type Runtime = {
-    framework: any,
-    entity: any,
-    host: any,
-    services: any,
-}
-
-local Module = {
-    Name = "Jump Settings",
-    PlaceId = 0,
-    Events = {} :: {[string]: any},
-    Initialized = false,
-}
-
-local activeCleanup: (() -> ())? = nil
-
-function Module.init(context: Runtime): any
-    local host: any = context.host
-    local framework: any = context.framework
-    local movementInput: any = context.services and context.services.movementInput
-    local UserInputService: any = host.UserInputService or game:GetService("UserInputService")
-    local LocalPlayer: Player = host.LocalPlayer or game:GetService("Players").LocalPlayer
-
-    local originalJumpPower = setmetatable({}, {__mode = "k"}) :: {[Humanoid]: {jumpPower: number, useJumpPower: boolean}}
-
-    local function characterParts(): (Model?, Humanoid?, BasePart?)
-        local character: Model? = LocalPlayer.Character
-        if not character then
-            return nil, nil, nil
-        end
-        local humanoid: Humanoid? = character:FindFirstChildOfClass("Humanoid")
-        local root: BasePart? = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-        return character, humanoid, root
-    end
-
-    local function restoreJumpPower(): ()
-        for humanoid: Humanoid, original in pairs(originalJumpPower) do
-            if humanoid and humanoid.Parent then
-                humanoid.JumpPower = original.jumpPower
-                humanoid.UseJumpPower = original.useJumpPower
-            end
-        end
-        originalJumpPower = setmetatable({}, {__mode = "k"}) :: any
-    end
-
-    local function canControlJump(humanoid: Humanoid): boolean
-        if humanoid.Health <= 0 or humanoid.Sit or humanoid.SeatPart then return false end
-        local state = humanoid:GetState()
-        return state ~= Enum.HumanoidStateType.Seated and state ~= Enum.HumanoidStateType.Swimming
-            and state ~= Enum.HumanoidStateType.Climbing and state ~= Enum.HumanoidStateType.Physics
-            and state ~= Enum.HumanoidStateType.PlatformStanding and state ~= Enum.HumanoidStateType.Ragdoll
-            and state ~= Enum.HumanoidStateType.FallingDown and state ~= Enum.HumanoidStateType.Dead
-    end
-
-    local function performHighJump(velocityOverride: number?): ()
-        local _, humanoid: Humanoid?, root: BasePart? = characterParts()
-        if not humanoid or not root or root.Anchored or not canControlJump(humanoid) then
-            return
-        end
-        local velocityVal: number = velocityOverride or 72
-        local current: Vector3 = root.AssemblyLinearVelocity
-        root.AssemblyLinearVelocity = Vector3.new(
-            current.X,
-            velocityVal,
-            current.Z
-        )
-        if humanoid.FloorMaterial ~= Enum.Material.Air then
-            humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
-        end
-    end
-
-    local longJumpSpeed = 50
-    local longJumpMode = "Velocity"
-
-    local function performLongJump(): ()
-        local _, humanoid: Humanoid?, root: BasePart? = characterParts()
-        if not humanoid or not root or root.Anchored or not canControlJump(humanoid) then
-            return
-        end
-        -- Read live values from options (robust if test sets Value directly)
-        local optsMode: any = jump and jump.Options and jump.Options["Long jump mode"]
-        local optsSpeed: any = jump and jump.Options and jump.Options["Long jump speed"]
-        local mode: string = optsMode and optsMode.Value or longJumpMode
-        local speed: number = optsSpeed and optsSpeed.Value or longJumpSpeed
-        local moveDir: Vector3 = humanoid.MoveDirection
-        local flat: Vector3 = Vector3.new(moveDir.X, 0, moveDir.Z)
-        if flat.Magnitude < 0.05 then
-            local cam: any = host.workspace and host.workspace.CurrentCamera
-            if cam and cam.CFrame then
-                local lv: Vector3 = cam.CFrame.LookVector
-                flat = Vector3.new(lv.X, 0, lv.Z)
-            else
-                flat = Vector3.new(0, 0, -1)
-            end
-        end
-        if flat.Magnitude < 0.001 then return end
-        flat = flat.Magnitude > 1 and flat.Unit or flat
-        local cur: Vector3 = root.AssemblyLinearVelocity
-        if mode == "Velocity" then
-            root.AssemblyLinearVelocity = Vector3.new(flat.X * speed, cur.Y, flat.Z * speed)
-        elseif mode == "Impulse" then
-            local diff: Vector3 = Vector3.new(flat.X * speed - cur.X, 0, flat.Z * speed - cur.Z)
-            if diff.Magnitude > 0.001 then
-                root:ApplyImpulse(diff * root.AssemblyMass)
-            end
-        else -- CFrame: instant teleport forward
-            local step: Vector3 = flat * speed * 0.25
-            local pos: Vector3 = root.CFrame.Position
-            root.CFrame = CFrame.new(Vector3.new(pos.X + step.X, pos.Y + step.Y, pos.Z + step.Z))
-        end
-        if humanoid.FloorMaterial ~= Enum.Material.Air then
-            humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
-        end
-    end
-
-    local jump: any
-    jump = framework.Categories.Exploits:CreateModule({
-        Name = "Jump Settings",
-        Category = "Exploits",
-        ConfigKey = "Universal.Jump",
-        Order = 6,
-        Tooltip = "Jump controls: adjust Jump Power, High Jump button, Long Jump button and Auto Jump. Infinite Jump moved to its own module.",
-        Function = function(enabled: boolean): ()
-            restoreJumpPower()
-            if not enabled then
-                jump:SetStatus(nil)
-                return
-            end
-            jump:SetStatus("active")
-            jump:Clean(function(): () restoreJumpPower() end)
-            -- No infinite jump handling here; handled by Infinite Jump module
-            jump:Clean(host.RunService.PreSimulation:Connect(function(): ()
-                local opts = jump.Options
-                local _, humanoid: Humanoid?, root: BasePart? = characterParts()
-                if not humanoid or not root or humanoid.Health <= 0 then
-                    return
-                end
-                local canMove = canControlJump(humanoid) and not root.Anchored
-                if not canMove then return end
-
-                if opts["Custom jump power"] and opts["Custom jump power"].Value then
-                    local wantedPower: number = opts["Jump power"] and opts["Jump power"].Value or 80
-                    if originalJumpPower[humanoid] == nil then
-                        originalJumpPower[humanoid] = {
-                            jumpPower = humanoid.JumpPower,
-                            useJumpPower = humanoid.UseJumpPower,
-                        }
-                    end
-                    humanoid.UseJumpPower = true
-                    humanoid.JumpPower = wantedPower
-                    if wantedPower < 0 and humanoid:GetState() == Enum.HumanoidStateType.Jumping then
-                        local curVel: Vector3 = root.AssemblyLinearVelocity
-                        root.AssemblyLinearVelocity = Vector3.new(curVel.X, wantedPower, curVel.Z)
-                    end
-                else
-                    -- Restore if not using custom
-                    if originalJumpPower[humanoid] then
-                        humanoid.JumpPower = originalJumpPower[humanoid].jumpPower
-                        humanoid.UseJumpPower = originalJumpPower[humanoid].useJumpPower
-                        originalJumpPower[humanoid] = nil
-                    end
-                end
-
-                if canMove and opts["Auto jump"] and opts["Auto jump"].Value then
-                    local moveDir: Vector3 = humanoid.MoveDirection
-                    if moveDir.Magnitude > 0.05 and humanoid.FloorMaterial ~= Enum.Material.Air then
-                        humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
-                    end
-                end
-            end))
-        end,
-    })
-
-    jump:CreateToggle({
-        Name = "Custom jump power",
-        Default = false,
-        Tooltip = "Enables custom jump height/power for ground jumps.",
-    })
-
-    jump:CreateSlider({
-        Name = "Jump power",
-        Show = {Option = "Custom jump power", Values = {true}},
-        Min = 1,
-        Max = 250,
-        Default = 80,
-        Function = function(value: number): ()
-            if jump.Enabled and jump.Options["Custom jump power"].Value then
-                jump:SetStatus(tostring(math.round(value)))
-            end
-        end,
-        Tooltip = "Character jump power (default 50). Negative launches downward.",
-    })
-
-    jump:CreateButton({
-        Name = "High jump",
-        Function = function(): ()
-            local velocityVal: number = jump.Options["High jump velocity"] and jump.Options["High jump velocity"].Value or 72
-            performHighJump(velocityVal)
-        end,
-        Tooltip = "Launches your character into a single massive vertical jump.",
-    })
-
-    jump:CreateSlider({
-        Name = "High jump velocity",
-        Min = 1,
-        Max = 250,
-        Default = 72,
-        Tooltip = "Vertical velocity for High Jump button. Negative = downward.",
-    })
-
-    jump:CreateToggle({
-        Name = "Auto jump",
-        Default = false,
-        Tooltip = "Continuously jumps while walking on the ground.",
-    })
-
-    jump:CreateButton({
-        Name = "Long jump",
-        Function = function(): ()
-            performLongJump()
-        end,
-        Tooltip = "Horizontal boost in your move/camera direction (button like High Jump). Uses Long jump mode/speed below.",
-    })
-
-    jump:CreateDropdown({
-        Name = "Long jump mode",
-        List = {"Velocity", "Impulse", "CFrame"},
-        Index = 1,
-        Function = function(value: string): ()
-            longJumpMode = value
-        end,
-        Tooltip = "How Long Jump is applied: Velocity (smooth), Impulse (physics), CFrame (teleport).",
-    })
-
-    jump:CreateSlider({
-        Name = "Long jump speed",
-        Min = 1,
-        Max = 250,
-        Default = 50,
-        Function = function(value: number): ()
-            longJumpSpeed = value
-        end,
-        Tooltip = "Horizontal speed for Long Jump button in studs/s. Negative = backwards.",
-    })
-
-    activeCleanup = function(): ()
-        if jump.Enabled then jump:Toggle(false) end
-        restoreJumpPower()
-    end
-    Module.Initialized = true
-    return jump
-end
-
-function Module.destroy(): ()
-    if activeCleanup then
-        pcall(activeCleanup)
-    end
-    activeCleanup = nil
-    Module.Initialized = false
-end
-
-return Module
-
-]],
-        ["src/games/universal/Movement/Speed.lua"] = [[
+        ["src/games/universal/Movement/SpeedControl.lua"] = [[
 export type Runtime = {framework: any, entity: any, host: any, services: any}
 
-local Module = {Name = "Speed Settings", PlaceId = 0, Events = {} :: {[string]: any}, Initialized = false}
+local Module = {Name = "SpeedControl", PlaceId = 0, Events = {} :: {[string]: any}, Initialized = false}
 local activeCleanup
 
 function Module.init(context: Runtime): any
@@ -34989,7 +26517,7 @@ function Module.init(context: Runtime): any
         else teleportElapsed = 0 end
     end
     speed = framework.Categories.Exploits:CreateModule({
-        Name="Speed Settings",Category="Exploits",ConfigKey="Universal.Speed",Order=1,
+        Name="SpeedControl",Category="Exploits",ConfigKey="Universal.Speed",Order=1,
         Tooltip="Movement with full vehicle support. WalkSpeed on foot only; Velocity/Impulse/CFrame/Teleport work in any vehicle or object using velocity.",
         Function=function(enabled)
             restoreWalk(); teleportElapsed, lastMode = 0, nil
@@ -35042,14 +26570,478 @@ end
 return Module
 
 ]],
-        ["src/games/universal/Other/Animations.lua"] = [[
+        ["src/games/universal/Movement/Teleport.lua"] = [[
+export type Runtime = {
+    framework: any,
+    entity: any,
+    host: any,
+    services: any,
+}
+
+local Module = {
+    Name = "Teleport",
+    PlaceId = 0,
+    Events = {} :: {[string]: any},
+    Initialized = false,
+}
+
+local activeCleanup: (() -> ())? = nil
+
+local function characterRoot(localPlayer: Player): (BasePart?, Humanoid?)
+    local character: Model? = localPlayer.Character
+    if not character then
+        return nil, nil
+    end
+    return character:FindFirstChild("HumanoidRootPart") :: BasePart?,
+        character:FindFirstChildOfClass("Humanoid") :: Humanoid?
+end
+
+function Module.init(context: Runtime): any
+    local host: any = context.host
+    local framework: any = context.framework
+    local localPlayer: Player = host.LocalPlayer
+    local userInput: UserInputService = host.UserInputService
+    local menu: any = context.services.menu
+
+    local runtime: any = {
+        armedUntil = 0,
+        point = nil :: string?,
+        lastOrigin = nil :: Vector3?,
+    }
+
+    local teleport: any
+    teleport = framework.Categories.Utilities:CreateModule({
+        Name = "Teleport",
+        ConfigKey = "Universal.ClickTeleport",
+        Category = "Utilities",
+        Order = 1,
+
+        Kind = "action",
+        Silent = true,
+        Tooltip = "Press to travel to the destination selected below.",
+        Function = function(): ()
+            Module.run(context, teleport, runtime)
+        end,
+    })
+
+    local destinations = {"Tap point", "Nearest player", "Named player", "Item", "Waypoint", "Last position"}
+    if host.GAME_CHECK and host.GAME_CHECK.MM2Active then
+        table.insert(destinations, 1, "MM2")
+        local config = host.configData
+        if config then
+            local key = "Universal.ClickTeleport.Destination"
+            if config.values[key] == nil or string.sub(tostring(config.values[key]), 1, 4) == "MM2 " then
+                config.values[key] = "MM2"
+            end
+        end
+    end
+    teleport:CreateDropdown({Name = "Destination", List = destinations, Index = 1,
+        Tooltip = "MM2 shows all game teleport buttons together. Other destinations use the main action.",
+        Function = function(value)
+            runtime.armedUntil = 0
+            if runtime.cancelTravel then runtime.cancelTravel() end
+            local mm2Controls = { ["Teleport to Map"] = true, ["Teleport to Lobby"] = true,
+                ["Teleport to Player"] = true, ["Get Gun"] = true, ["Player name"] = true,
+                ["Get Gun key"] = true, ["Auto Get Gun"] = true }
+            teleport.OptionFilter = function(name)
+                if name == "Destination" then return true end
+                return value == "MM2" and mm2Controls[name] == true or value ~= "MM2" and not mm2Controls[name]
+            end
+            teleport:RefreshVisibility()
+        end})
+    teleport:CreateTextBox({
+        Name = "Player",
+        Show = {Option = "Destination", Values = {"Named player"}},
+        Default = "",
+        Tooltip = "Part of a name or display name, for Named player.",
+    })
+    teleport:CreateTextBox({
+        Name = "Item",
+        Show = {Option = "Destination", Values = {"Item"}},
+        Default = "",
+        Tooltip = "Part or model name to look for, for Item. Partial names "
+            .. "match, so \"chest\" finds \"GoldChest\".",
+    })
+    local pointList=teleport:CreateList({Name="Point",Single=true,
+        Show={Option="Destination",Values={"Waypoint"}},
+        EmptyText="No points. Save one in Markers.",Items=function()
+            local points=context.services.points
+            return points and points.Names() or {}
+        end,Function=function(_,names) runtime.point=names[1] end,
+        Tooltip="The same saved points as Markers. Choose one, then Teleport to point."})
+    teleport:CreateButton({Name="Teleport to point",Show={Option="Destination",Values={"Waypoint"}},
+        Function=function() Module.run(context,teleport,runtime) end})
+    local unsubscribe
+    if context.services.points then
+        unsubscribe=context.services.points.Subscribe(function()
+            if runtime.point and not context.services.points.Get(runtime.point) then
+                if runtime.cancelTravel then runtime.cancelTravel() end
+                pointList:Set(runtime.point,false)
+            end
+            pointList:Refresh()
+        end)
+    end
+    teleport:CreateSlider({
+        Name = "Arm window",
+        Show = {Option = "Destination", Values = {"Tap point"}},
+        Min = 1,
+        Max = 15,
+        Default = 6,
+        Tooltip = "Seconds Tap point stays armed after the button is pressed.",
+    })
+    teleport:CreateSlider({
+        Name = "Search range",
+        Show = {Option = "Destination", Values = {"Nearest player", "Named player", "Item"}},
+        Min = 50,
+        Max = 5000,
+        Default = 1500,
+        Tooltip = "How far to look for items and players.",
+    })
+    teleport:CreateSlider({
+        Name = "Player offset",
+        Show = {Option = "Destination", Values = {"Nearest player", "Named player"}},
+        Min = 0,
+        Max = 20,
+        Default = 4,
+        Tooltip = "Studs to stop short of a player, so you do not land inside "
+            .. "them.",
+    })
+    teleport:CreateToggle({
+        Name = "Skip friends",
+        Show = {Option = "Destination", Values = {"Nearest player"}},
+        Default = false,
+        Tooltip = "Nearest player ignores anyone on the Friend List.",
+    })
+    teleport:CreateDropdown({
+        Name = "Movement",
+        List = {"Instant", "Glide"},
+        Index = 1,
+        Tooltip = "Instant jumps to the destination. Glide moves continuously at Glide speed (studs/sec), regardless of frame rate. A new trip cancels the previous one.",
+    })
+    teleport:CreateSlider({
+        Name = "Glide speed",
+        Show = {Option = "Movement", Values = {"Glide"}},
+        Min = 1,
+        Max = 500,
+        Default = 60,
+        Tooltip = "Travel speed in studs per second, not distance per frame. Higher = faster.",
+    })
+    teleport:CreateSlider({
+        Name = "Height offset",
+        Min = 0,
+        Max = 12,
+        Default = 3,
+        Tooltip = "Studs above whatever you land on.",
+    })
+    teleport:CreateToggle({
+        Name = "Keep momentum",
+        Default = false,
+        Tooltip = "Leave your velocity alone on arrival instead of zeroing it.",
+    })
+
+    local tapConnection: RBXScriptConnection = userInput.InputBegan:Connect(
+        function(input: InputObject, processed: boolean): ()
+            if processed or os.clock() >= runtime.armedUntil then
+                return
+            end
+            if menu.isCapturingInput() then
+                return
+            end
+            local touched: boolean = input.UserInputType == Enum.UserInputType.Touch
+            local clicked: boolean =
+                input.UserInputType == Enum.UserInputType.MouseButton1
+            if not touched and not clicked then
+                return
+            end
+            runtime.armedUntil = 0
+            Module.travel(
+                context,
+                teleport,
+                runtime,
+                Module.pointUnder(context, input.Position),
+                true
+            )
+        end
+    )
+
+    activeCleanup = function(): ()
+        pcall(function(): ()
+            tapConnection:Disconnect()
+        end)
+        runtime.armedUntil = 0
+        if runtime.cancelTravel then runtime.cancelTravel() end
+        if unsubscribe then unsubscribe() end
+    end
+    Module.Initialized = true
+    return teleport
+end
+
+function Module.pointUnder(context: Runtime, screenPosition: Vector3): Vector3?
+    local host: any = context.host
+    local currentWorkspace: Workspace = host.workspace or workspace
+    local camera: Camera? = currentWorkspace.CurrentCamera
+    if not camera then
+        return nil
+    end
+    local resolvedCamera: Camera = camera :: Camera
+    local ray: Ray = resolvedCamera:ScreenPointToRay(
+        screenPosition.X,
+        screenPosition.Y
+    )
+    local parameters: RaycastParams = RaycastParams.new()
+    parameters.FilterType = Enum.RaycastFilterType.Exclude
+    parameters.IgnoreWater = true
+    parameters.FilterDescendantsInstances = {
+        host.LocalPlayer.Character :: any,
+        resolvedCamera,
+    }
+    local result: RaycastResult? = currentWorkspace:Raycast(
+        ray.Origin,
+        ray.Direction.Unit * 4096,
+        parameters
+    )
+    return result and result.Position or nil
+end
+
+local function matchesName(candidate: string, query: string): boolean
+    return string.find(string.lower(candidate), string.lower(query), 1, true) ~= nil
+end
+
+function Module.findItem(
+    context: Runtime,
+    query: string,
+    origin: Vector3,
+    range: number
+): Vector3?
+    local host: any = context.host
+    local currentWorkspace: Workspace = host.workspace or workspace
+    local best: Vector3? = nil
+    local bestDistance: number = range
+    local character: Model? = host.LocalPlayer.Character
+
+    for _, descendant: Instance in ipairs(currentWorkspace:GetDescendants()) do
+        if character and descendant:IsDescendantOf(character) then
+            continue
+        end
+        if not matchesName(descendant.Name, query) then
+            continue
+        end
+        local position: Vector3? = nil
+        if descendant:IsA("BasePart") then
+            position = (descendant :: BasePart).Position
+        elseif descendant:IsA("Model") then
+            local pivotOk: boolean, pivot: any = pcall(function(): CFrame
+                return (descendant :: Model):GetPivot()
+            end)
+            if pivotOk then
+                position = (pivot :: CFrame).Position
+            end
+        end
+        if not position then
+            continue
+        end
+        local distance: number = ((position :: Vector3) - origin).Magnitude
+        if distance < bestDistance then
+            best = position
+            bestDistance = distance
+        end
+    end
+    return best
+end
+
+function Module.run(context: Runtime, teleport: any, runtime: any): ()
+    if runtime.cancelTravel then runtime.cancelTravel() end
+    if teleport.Options.Destination.Value == "MM2" then
+        teleport:Notify("Choose a MM2 teleport button below")
+        return
+    end
+    local host: any = context.host
+    local entityLibrary: any = context.entity
+    local localPlayer: Player = host.LocalPlayer
+    local options: any = teleport.Options
+    local destination: string = options["Destination"].Value
+
+    local root: BasePart? = characterRoot(localPlayer)
+    if not root then
+        teleport:Notify("no character")
+        return
+    end
+    local origin: Vector3 = (root :: BasePart).Position
+    local range: number = options["Search range"].Value
+
+    if destination == "Tap point" then
+        runtime.armedUntil = os.clock() + options["Arm window"].Value
+        teleport:Notify("tap where you want to go")
+        return
+    end
+
+    if destination == "Waypoint" then
+        local points=context.services.points
+        local position,surface
+        if points and runtime.point then position,surface=points.Get(runtime.point) end
+        if not position then teleport:Notify("Choose a saved point from Markers first.");return end
+        Module.travel(context,teleport,runtime,position,surface==true)
+        return
+    end
+
+    if destination == "Last position" then
+        if not runtime.lastOrigin then
+            teleport:Notify("nowhere to go back to")
+            return
+        end
+        Module.travel(context, teleport, runtime, runtime.lastOrigin, false)
+        return
+    end
+
+    if destination == "Item" then
+        local query: string = tostring(options["Item"].Value or "")
+        if query == "" then
+            teleport:Notify("type an item name first")
+            return
+        end
+        local found: Vector3? = Module.findItem(context, query, origin, range)
+        if not found then
+            teleport:Notify("no \"" .. query .. "\" within range")
+            return
+        end
+        Module.travel(context, teleport, runtime, found, true)
+        return
+    end
+
+    entityLibrary:Refresh()
+    local target: any = nil
+    if destination == "Nearest player" then
+        local bestDistance: number = range
+        for _, entity: any in ipairs(entityLibrary.List) do
+            if options["Skip friends"].Value
+                and entityLibrary:IsProtected(entity.Player) then
+                continue
+            end
+            if entity.Distance < bestDistance then
+                target = entity
+                bestDistance = entity.Distance
+            end
+        end
+    else
+        local query: string = tostring(options["Player"].Value or "")
+        if query == "" then
+            teleport:Notify("type a player name first")
+            return
+        end
+        for _, entity: any in ipairs(entityLibrary.List) do
+            if matchesName(entity.Player.Name, query)
+                or matchesName(entity.Player.DisplayName, query) then
+                target = entity
+                break
+            end
+        end
+    end
+
+    if not target then
+        teleport:Notify("no matching player")
+        return
+    end
+
+    local targetPosition: Vector3 = target.RootPart.Position
+    local offset: number = options["Player offset"].Value
+    local approach: Vector3 = targetPosition - origin
+    if offset > 0 and approach.Magnitude > offset then
+        targetPosition = targetPosition - approach.Unit * offset
+    end
+    Module.travel(context, teleport, runtime, targetPosition, false)
+end
+
+function Module.travel(
+    context: Runtime,
+    teleport: any,
+    runtime: any,
+    destination: Vector3?,
+    liftToSurface: boolean
+): ()
+    local host: any = context.host
+    local localPlayer: Player = host.LocalPlayer
+    if runtime.cancelTravel then runtime.cancelTravel() end
+    if not destination then
+        teleport:Notify("nothing there")
+        return
+    end
+
+    local root: BasePart?, humanoid: Humanoid? = characterRoot(localPlayer)
+    if not root then
+        return
+    end
+    local resolvedRoot: BasePart = root :: BasePart
+    local options: any = teleport.Options
+
+    runtime.lastOrigin = resolvedRoot.Position
+
+    local target: Vector3 = destination :: Vector3
+    if liftToSurface then
+
+        local hipHeight: number = humanoid and (humanoid :: Humanoid).HipHeight or 2
+        target = target
+            + Vector3.new(0, hipHeight + options["Height offset"].Value, 0)
+    end
+
+    local keepMomentum: boolean = options["Keep momentum"].Value
+    if options["Movement"].Value == "Instant" then
+        resolvedRoot.CFrame = resolvedRoot.CFrame + (target - resolvedRoot.Position)
+        if not keepMomentum then
+            resolvedRoot.AssemblyLinearVelocity = Vector3.zero
+            resolvedRoot.AssemblyAngularVelocity = Vector3.zero
+        end
+        return
+    end
+
+    local speed=math.max(0,options["Glide speed"].Value)
+    if speed==0 then teleport:Notify("Glide speed must be greater than zero.");return end
+    local character=localPlayer.Character
+    local connection
+    local function finish()
+        if connection then connection:Disconnect();connection=nil end
+        runtime.cancelTravel=nil
+        if context.services.activity then context.services.activity.set("teleport",false) end
+        teleport:SetStatus(nil)
+    end
+    if runtime.cancelTravel then runtime.cancelTravel() end
+    runtime.cancelTravel=finish
+    if context.services.activity then context.services.activity.set("teleport",true) end
+    teleport:SetStatus("Gliding")
+    connection=host.RunService.Heartbeat:Connect(function(dt)
+        if localPlayer.Character~=character or not resolvedRoot.Parent
+            or characterRoot(localPlayer)~=resolvedRoot or humanoid and humanoid.Health<=0 then finish();return end
+        local offset=target-resolvedRoot.Position
+        local distance=offset.Magnitude
+        local amount=math.min(distance,speed*math.clamp(dt,0,0.1))
+        if distance<=amount+0.001 then
+            resolvedRoot.CFrame=resolvedRoot.CFrame+(target-resolvedRoot.Position)
+            if not keepMomentum then resolvedRoot.AssemblyLinearVelocity=Vector3.zero;resolvedRoot.AssemblyAngularVelocity=Vector3.zero end
+            finish();return
+        end
+        if distance>0 then resolvedRoot.CFrame+=offset.Unit*amount end
+        if not keepMomentum then resolvedRoot.AssemblyLinearVelocity=Vector3.zero;resolvedRoot.AssemblyAngularVelocity=Vector3.zero end
+    end)
+end
+
+function Module.destroy(): ()
+    if activeCleanup then
+        pcall(activeCleanup)
+    end
+    activeCleanup = nil
+    Module.Initialized = false
+end
+
+return Module
+
+]],
+        ["src/games/universal/Other/AnimationPlayer.lua"] = [[
 export type Runtime = {
     framework: any,
     host: any,
 }
 
 local Module = {
-    Name = "Animations",
+    Name = "AnimationPlayer",
     PlaceId = 0,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -35157,10 +27149,7 @@ function Module.init(context: Runtime): any
         local myTrack: AnimationTrack = track
         local conn: RBXScriptConnection? = nil
         conn = track.Stopped:Connect(function()
-            if conn then
-                pcall(function() conn:Disconnect() end)
-                conn = nil
-            end
+            -- Stays connected: another animation can stop this one many times.
             if isPlaying and myTrack == currentTrack and activeCard and activeCard.Enabled then
                 -- replay
                 pcall(function()
@@ -35185,12 +27174,9 @@ function Module.init(context: Runtime): any
     end
 
     local function saveCurrent(): ()
-        local id: string? = string.match(tostring(currentId or activeCard and activeCard.Options["Animation ID"].Value or ""), "%d+")
-        if not id then
-            -- Try from textbox
-            local raw: any = activeCard and activeCard.Options["Animation ID"] and activeCard.Options["Animation ID"].Value or ""
-            id = string.match(tostring(raw or ""), "%d+")
-        end
+        -- What is typed wins over what is playing.
+        local typed: any = activeCard and activeCard.Options["Animation ID"].Value
+        local id: string? = string.match(tostring(typed or ""), "%d+") or string.match(currentId, "%d+")
         if not id then
             if activeCard then activeCard:Notify("Enter an animation ID first") end
             return
@@ -35221,8 +27207,11 @@ function Module.init(context: Runtime): any
         end
     end
 
-    local card: any = framework.Categories.World:CreateModule({
-        Name = "Animations",
+    -- Declared first: the callback below reads `card`, and inside its own
+    -- `local card = ...` that name is still an empty global.
+    local card: any
+    card = framework.Categories.World:CreateModule({
+        Name = "AnimationPlayer",
         Category = "World",
         ConfigKey = "Universal.Animations",
         Tooltip = "Plays any animation ID on your character with Animator, visible to others. Save IDs and click to replay.",
@@ -35232,6 +27221,14 @@ function Module.init(context: Runtime): any
                 if activeCard then activeCard:SetStatus(nil) end
                 return
             end
+            card:Clean(stopCurrent)
+            card:Event(LocalPlayer.CharacterAdded, function(character: any): ()
+                if currentId == "" then return end
+                character:WaitForChild("Humanoid", 10)
+                if card.Enabled then
+                    playAnimation(currentId, currentSpeed)
+                end
+            end)
             local id: string = tostring(card.Options["Animation ID"].Value or "")
             local speed: number = tonumber(card.Options["Speed"].Value) or 1
             if string.match(id, "%d+") then
@@ -35253,16 +27250,20 @@ function Module.init(context: Runtime): any
 
     card:CreateSlider({
         Name = "Speed",
-        Min = 1,
+        Min = 0.1,
         Max = 5,
         Step = 0.1,
+        Decimal = 1,
         Default = 1,
+        Function = function(value: number): ()
+            currentSpeed = math.clamp(tonumber(value) or 1, 0.1, 999)
+            if currentTrack then
+                pcall(function() currentTrack:AdjustSpeed(currentSpeed) end)
+                card:SetStatus("Playing " .. currentId .. " · " .. tostring(currentSpeed) .. "x")
+            end
+        end,
         Tooltip = "Playback speed: 1 = normal, 0.5 = half, 5 = 5x, up to 999 if typed manually. Roblox allows high values.",
     })
-
-    -- The Speed slider's manual input is checked via valueControls, but we also ensure the option can hold up to 999
-    -- by post-processing the slider's apply. The framework already allows typing beyond Max, so we just need to
-    -- ensure the play function clamps to 999, not to 5.
 
     card:CreateButton({
         Name = "Play Animation",
@@ -35294,8 +27295,10 @@ function Module.init(context: Runtime): any
     })
 
     -- Saved list: clicking an entry replays it (via selection callback)
-    local savedList: any = card:CreateList({
+    local savedList: any
+    savedList = card:CreateList({
         Name = "Saved Animations",
+        Single = true,
         Items = function(): {string}
             local out: {string} = {}
             for _, id: string in ipairs(savedAnims) do
@@ -35305,43 +27308,19 @@ function Module.init(context: Runtime): any
         end,
         Default = {},
         EmptyText = "No saved yet. Enter an ID and press Save Animation.",
-        Function = function(selected: string, all: {string})
-            if type(selected) ~= "string" or selected == "" then return end
-            -- selected is the last clicked item (or first of all)
-            local id: string = selected
-            -- If multiple selected, take the last one the user clicked
-            if #all > 0 then
-                -- Find which one was just added/selected
-                -- For simplicity, use selected, but if selected is a table (when Single=false, it may be the list),
-                -- handle both cases
-                if type(selected) == "table" then
-                    -- When Single false, selected is the whole list, take last
-                    id = all[#all]
-                end
-            end
-            if not string.match(id or "", "%d+") then return end
+        Function = function(_selected: any, names: {string})
+            local id: string? = names[1]
+            if not id then return end
             local speed: number = tonumber(card.Options["Speed"].Value) or 1
             -- Fill textbox for visibility
             if card.Options["Animation ID"] then
                 -- Try to set the TextBox text and the Value
-                pcall(function()
-                    local opt: any = card.Options["Animation ID"]
-                    if opt.Object then
-                        local tb: any = opt.Object:FindFirstChildOfClass("TextBox")
-                            or opt.Object:FindFirstChild("TextBox")
-                            or opt.Object:FindFirstChild("Input", true)
-                        if tb then tb.Text = id end
-                    end
-                    opt.Value = id
-                end)
+                pcall(function() card.Options["Animation ID"]:Set(id) end)
             end
             currentId = id
             if not card.Enabled then
+                -- Turning it on plays the ID just written to the text box.
                 card:Toggle(true)
-                -- defer play until toggle completes
-                task.defer(function()
-                    if card.Enabled then playAnimation(id, speed) end
-                end)
             else
                 playAnimation(id, speed)
             end
@@ -35365,48 +27344,6 @@ function Module.init(context: Runtime): any
         end,
         Tooltip = "Click an ID to play it. Saved IDs persist across sessions.",
     })
-
-    -- Keep speed updates live: if already playing, adjust
-    local origSpeedOption: any = card.Options["Speed"]
-    if origSpeedOption and origSpeedOption.Object then
-        -- Hook via the framework's valueControls if available, otherwise poll
-        -- The CreateSlider's Function is called on change, so we use it:
-        -- We need to override the slider's callback to also adjust track speed.
-        -- Instead, we connect via the option's callback if possible.
-        -- The card:CreateSlider already takes a Function, but we didn't pass one that updates track.
-        -- So we add a listener via the host's valueControls or via a loop.
-        -- Simplest: connect to the slider's change via polling in a Render loop.
-        local lastSpeed: number = tonumber(origSpeedOption.Value) or 1
-        card:Render(function()
-            if not card.Enabled or not currentTrack then return end
-            local now: number = tonumber(card.Options["Speed"].Value) or lastSpeed
-            if now ~= lastSpeed then
-                lastSpeed = now
-                local clean: number = math.clamp(now, 0.1, 999)
-                pcall(function() currentTrack:AdjustSpeed(clean) end)
-                currentSpeed = clean
-                if card then card:SetStatus("Playing " .. currentId .. " · " .. tostring(clean) .. "x") end
-            end
-        end)
-    end
-
-    -- Handle respawn: replay if still enabled
-    if LocalPlayer and LocalPlayer.CharacterAdded then
-        local conn: RBXScriptConnection = LocalPlayer.CharacterAdded:Connect(function()
-            if card.Enabled and currentId ~= "" then
-                task.wait(1)
-                if card.Enabled then
-                    playAnimation(currentId, currentSpeed)
-                end
-            end
-        end)
-        card:Clean(function() pcall(function() conn:Disconnect() end) end)
-    end
-
-    -- Also handle Humanoid died: stop
-    card:Clean(function()
-        stopCurrent()
-    end)
 
     activeCleanup = function()
         stopCurrent()
@@ -35432,7 +27369,7 @@ end
 return Module
 
 ]],
-        ["src/games/universal/Other/AntiAfk.lua"] = [[
+        ["src/games/universal/Other/AntiAFK.lua"] = [[
 export type Runtime = {
     framework: any,
     entity: any,
@@ -35440,7 +27377,7 @@ export type Runtime = {
 }
 
 local Module = {
-    Name = "AntiAfk",
+    Name = "AntiAFK",
     PlaceId = 0,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -35507,6 +27444,8 @@ function Module.init(context: Runtime): any
     local function toggleAntiAfk(enabled: boolean): ()
         disconnectFeatureConnection("AntiAFK")
         disconnectFeatureConnection("AntiAFKTimer")
+        disconnectFeatureConnection("AntiAFKInput")
+        disconnectFeatureConnection("AntiAFKMove")
 
         if not enabled then
             return
@@ -35516,8 +27455,15 @@ function Module.init(context: Runtime): any
         featureConnections.AntiAFK = LocalPlayer.Idled:Connect(function(): ()
             pokeAfk()
         end)
-        -- Also attempt input every 150 seconds if Idled is not raised.
+        -- Also attempt input after 150 seconds without any real input. The
+        -- nudge is a right click, so it must not land while you are playing.
         local elapsed: number = 0
+        local function played(): ()
+            elapsed = 0
+        end
+        local input: any = host.UserInputService
+        featureConnections.AntiAFKInput = input.InputBegan:Connect(played)
+        featureConnections.AntiAFKMove = input.InputChanged:Connect(played)
         featureConnections.AntiAFKTimer = host.TaskManager:Connect(
             function(deltaTime: number): ()
                 elapsed += deltaTime
@@ -35527,12 +27473,12 @@ function Module.init(context: Runtime): any
                 elapsed = 0
                 pokeAfk()
             end
-        , nil, "Anti AFK")
+        , nil, "AntiAFK")
     end
 
     local AntiAfkFeature = createUniversalFeature(
-        "Anti AFK",
-        "Simulate input before Roblox's idle kick (about every 2.5 minutes, and on the idle warning)",
+        "AntiAFK",
+        "Simulate input before Roblox's idle kick (after 2.5 minutes without playing, and on the idle warning)",
         13,
         toggleAntiAfk,
         {
@@ -35545,6 +27491,8 @@ function Module.init(context: Runtime): any
     activeCleanup = function(): ()
         disconnectFeatureConnection("AntiAFK")
         disconnectFeatureConnection("AntiAFKTimer")
+        disconnectFeatureConnection("AntiAFKInput")
+        disconnectFeatureConnection("AntiAFKMove")
     end
     Module.Initialized = true
     return AntiAfkFeature
@@ -38369,7 +30317,7 @@ end
 return Module
 
 ]],
-        ["src/games/universal/Other/ImproveFps.lua"] = [[
+        ["src/games/universal/Other/Optimizer.lua"] = [[
 export type Runtime = {
     framework: any,
     entity: any,
@@ -38377,7 +30325,7 @@ export type Runtime = {
 }
 
 local Module = {
-    Name = "ImproveFps",
+    Name = "Optimizer",
     PlaceId = 0,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -38411,7 +30359,7 @@ function Module.init(context: Runtime): any
     }
     local fpsModeEnabled: boolean = false
     local generation: number = 0
-    local ImproveFpsFeature: any = nil
+    local optimizer: any = nil
     local function selectedEffectCount(): number
         local count: number = 0
         for _name: string, selected: boolean in pairs(fpsSettings) do
@@ -38449,13 +30397,15 @@ function Module.init(context: Runtime): any
     local playerGui: any = host.PlayerGui
     local scenery: {[any]: boolean} = setmetatable({}, {__mode = "k"})
     local coreGuiCache: {[any]: boolean} = {}
+    local function writeProperty(object: any, property: string, value: any): ()
+        cacheFpsProperty(object, property)
+        object[property] = value
+    end
+    -- Individual protected writes: an unsupported property must not prevent the
+    -- remaining optimizations on that object. No closure per write: a big map
+    -- goes through here tens of thousands of times.
     local function setProperty(object: any, property: string, value: any): ()
-        -- Individual protected writes: an unsupported property must not
-        -- prevent the remaining optimizations on that object.
-        pcall(function()
-            cacheFpsProperty(object, property)
-            object[property] = value
-        end)
+        pcall(writeProperty, object, property, value)
     end
     local function protectedGui(object: any): boolean
         local current = object
@@ -38589,20 +30539,31 @@ function Module.init(context: Runtime): any
         coreGuiCache = {}
     end
 
-    local function toggleImproveFps(enabled: boolean): ()
+    local function toggleOptimizer(enabled: boolean): ()
         generation += 1
         local token: number = generation
         fpsModeEnabled = enabled
-        for _, name in ipairs({"ImproveFPS", "ImproveFPSLighting", "ImproveFPSGui", "ImproveFPSDistance"}) do
+        for _, name in ipairs({"ImproveFPS", "ImproveFPSLighting", "ImproveFPSGui", "ImproveFPSDistance", "ImproveFPSStatus"}) do
             disconnectFeatureConnection(name)
         end
         restoreFpsObjects()
 
         if not enabled then
-            if ImproveFpsFeature then ImproveFpsFeature:SetStatus(nil) end
+            if optimizer then optimizer:SetStatus(nil) end
             return
         end
-        ImproveFpsFeature:SetStatus(tostring(selectedEffectCount()) .. " options")
+        local summary: string = tostring(selectedEffectCount()) .. " options"
+        optimizer:SetStatus(summary)
+        local performance: any = host.state and host.state.performance
+        if host.TaskManager and performance then
+            local sinceStatus: number = 0
+            featureConnections.ImproveFPSStatus = host.TaskManager:Connect(function(dt: number): ()
+                sinceStatus += dt
+                if sinceStatus < 1 then return end
+                sinceStatus = 0
+                optimizer:SetStatus(string.format("%d FPS · %s", math.round(performance.fps or 0), summary))
+            end, nil, "Optimizer status")
+        end
         if fpsSettings.quality then
             pcall(function() setProperty(settings().Rendering, "QualityLevel", Enum.QualityLevel.Level01) end)
         end
@@ -38654,7 +30615,7 @@ function Module.init(context: Runtime): any
                     pcall(updateScenery, pending[cursor])
                     cursor += 1
                 end
-            end, nil, "Improve FPS")
+            end, nil, "Optimizer")
         end
         task.spawn(function(): ()
             local scanned = 0
@@ -38671,32 +30632,42 @@ function Module.init(context: Runtime): any
         end)
     end
 
+    -- Every option change restores the map and scans it again. Options that
+    -- change together (loading a profile, a preset) share one scan.
+    local refreshQueued: boolean = false
     local function refreshFps(): ()
-        if fpsModeEnabled then
-            toggleImproveFps(true)
+        if not fpsModeEnabled or refreshQueued then
+            return
         end
+        refreshQueued = true
+        task.defer(function(): ()
+            refreshQueued = false
+            if fpsModeEnabled then
+                toggleOptimizer(true)
+            end
+        end)
     end
 
-    ImproveFpsFeature = createUniversalFeature(
-        "Improve FPS",
+    optimizer = createUniversalFeature(
+        "Optimizer",
         "Apply only the selected reversible optimizations",
         26,
-        toggleImproveFps,
-        {categoryName = "World"}
+        toggleOptimizer,
+        {categoryName = "World", configKey = "Universal.ImproveFPS"}
     )
-    addToggleOption(ImproveFpsFeature, "Remove textures", true, function(value: boolean): ()
+    addToggleOption(optimizer, "Remove textures", true, function(value: boolean): ()
         fpsSettings.textures = value
         refreshFps()
     end)
-    addToggleOption(ImproveFpsFeature, "Disable particles", true, function(value: boolean): ()
+    addToggleOption(optimizer, "Disable particles", true, function(value: boolean): ()
         fpsSettings.particles = value
         refreshFps()
     end)
-    addToggleOption(ImproveFpsFeature, "Disable shadows", true, function(value: boolean): ()
+    addToggleOption(optimizer, "Disable shadows", true, function(value: boolean): ()
         fpsSettings.shadows = value
         refreshFps()
     end)
-    addToggleOption(ImproveFpsFeature, "Simple materials", false, function(value: boolean): ()
+    addToggleOption(optimizer, "Simple materials", false, function(value: boolean): ()
         fpsSettings.materials = value
         refreshFps()
     end)
@@ -38715,17 +30686,58 @@ function Module.init(context: Runtime): any
         {"Hide distant scenery", "scenery", "Aggressive: locally hides static map parts beyond 350 studs, updating periodically. May hide distant objectives; collisions remain."},
     }) do
         local key: string = definition[2]
-        addToggleOption(ImproveFpsFeature, definition[1], false, function(value: boolean)
+        addToggleOption(optimizer, definition[1], false, function(value: boolean)
             fpsSettings[key] = value
             refreshFps()
         end, definition[3])
     end
 
+    local OPTION_LABELS: {[string]: string} = {
+        textures = "Remove textures",
+        particles = "Disable particles",
+        shadows = "Disable shadows",
+        materials = "Simple materials",
+        quality = "Lowest render quality",
+        lighting = "Simple lighting",
+        terrain = "Simplify terrain",
+        post = "Disable post effects",
+        guiEffects = "Simplify game UI",
+        geometry = "Low detail meshes",
+    }
+    -- Presets only touch the options above. The ones that hide things you may
+    -- need (game UI, world UI, distant scenery, lights) stay as you left them.
+    local function usePreset(wanted: {[string]: boolean}): ()
+        for key: string, label: string in pairs(OPTION_LABELS) do
+            local value: boolean = wanted[key] == true
+            local optionKey: string = optimizer.configKey .. "." .. label:gsub("%W", "")
+            if host.state and type(host.state.setToggleChecked) == "function" then
+                host.state.setToggleChecked(optionKey, value)
+            end
+            fpsSettings[key] = value
+        end
+        if fpsModeEnabled then
+            refreshFps()
+        elseif type(optimizer.activate) == "function" then
+            optimizer.activate()
+        end
+    end
+    if type(host.addActionOption) == "function" then
+        host.addActionOption(optimizer, "Preset: light", function(): ()
+            usePreset({particles = true, shadows = true, lighting = true, post = true})
+        end, "Keeps textures and materials. Turns Optimizer on.")
+        host.addActionOption(optimizer, "Preset: maximum FPS", function(): ()
+            usePreset({
+                textures = true, particles = true, shadows = true, materials = true, quality = true,
+                lighting = true, terrain = true, post = true, guiEffects = true, geometry = true,
+            })
+        end, "Everything that does not hide the game's own information. Turns Optimizer on.")
+    end
+
     activeCleanup = function(): ()
-        toggleImproveFps(false)
+        toggleOptimizer(false)
     end
     Module.Initialized = true
-    return ImproveFpsFeature
+    return optimizer
 end
 
 function Module.destroy(): ()
@@ -38920,7 +30932,7 @@ function Module.init(context: Runtime): any
                         refreshInteractionExtender()
                     end
                 end
-            , nil, "Proximity Prompts")
+            , nil, "ProximityPrompts")
             -- First activation (card or row): pick up what already exists.
             startScan()
         else
@@ -38972,7 +30984,7 @@ function Module.init(context: Runtime): any
     end
 
     InteractFeature = createUniversalFeature(
-        "Proximity Prompts",
+        "ProximityPrompts",
         "Extend prompt and click interaction range without auto-firing",
         24,
         toggleInteractionExtender,
@@ -39068,26 +31080,45 @@ function Module.init(context: Runtime): any
     local createUniversalFeature: any = host.createUniversalFeature
     local cloneReference: any = host.cloneReference
     local notify: (string) -> () = host.notify
-    local function rejoinCurrentServer(): ()
-        local teleportService: TeleportService = cloneReference(
-            game:GetService("TeleportService")
-        )
-        local placeId: number = game.PlaceId
-        local jobId: string = tostring(game.JobId or "")
-
-        local rejoined: boolean = false
-        if jobId ~= "" then
-            rejoined = pcall(function(): ()
-                teleportService:TeleportToPlaceInstance(placeId, jobId, LocalPlayer)
-            end)
+    local teleportService: any = cloneReference(game:GetService("TeleportService"))
+    local failedConnection: any = nil
+    local function stopWatching(): ()
+        if failedConnection then
+            failedConnection:Disconnect()
+            failedConnection = nil
         end
-        if not rejoined then
-            local ok: boolean, teleportError: any = pcall(function(): ()
-                teleportService:Teleport(placeId, LocalPlayer)
-            end)
-            if not ok then
-                notify("Rejoin failed: " .. tostring(teleportError))
+    end
+    local function joinAnyServer(): ()
+        local ok: boolean, teleportError: any = pcall(function(): ()
+            teleportService:Teleport(game.PlaceId, LocalPlayer)
+        end)
+        if not ok then
+            notify("Rejoin failed: " .. tostring(teleportError))
+        end
+    end
+    local function rejoinCurrentServer(): ()
+        local jobId: string = tostring(game.JobId or "")
+        stopWatching()
+        if jobId == "" then
+            joinAnyServer()
+            return
+        end
+        -- Roblox reports a full or closed server later, through this event; the
+        -- call itself succeeds, so checking only the call left you in place.
+        failedConnection = teleportService.TeleportInitFailed:Connect(function(player: any): ()
+            if player ~= LocalPlayer then
+                return
             end
+            stopWatching()
+            notify("This server is full or closed; joining another one")
+            joinAnyServer()
+        end)
+        local ok: boolean = pcall(function(): ()
+            teleportService:TeleportToPlaceInstance(game.PlaceId, jobId, LocalPlayer)
+        end)
+        if not ok then
+            stopWatching()
+            joinAnyServer()
         end
     end
     local actionId: string = "RejoinServer"
@@ -39097,7 +31128,7 @@ function Module.init(context: Runtime): any
         local registered: boolean, registration: any = pcall(
             wurstOptions.RegisterAction,
             actionId,
-            "Rejoin Server",
+            "RejoinServer",
             rejoinCurrentServer,
             {
                 description = "Reconnect to the current server instance",
@@ -39105,11 +31136,11 @@ function Module.init(context: Runtime): any
             }
         )
         if not registered then
-            error("Wurst Options refused Rejoin Server: " .. tostring(registration))
+            error("Wurst Options refused RejoinServer: " .. tostring(registration))
         end
         local search: any = registries.moduleSearch()
         local searchFeature: any = {
-            name = "Rejoin Server",
+            name = "RejoinServer",
             configKey = "Universal.RejoinServer",
             kind = "action",
             searchable = false,
@@ -39120,6 +31151,7 @@ function Module.init(context: Runtime): any
             search.Register(searchFeature)
         end
         activeCleanup = function(): ()
+            stopWatching()
             if search and type(search.Unregister) == "function" then
                 search.Unregister(searchFeature)
             end
@@ -39135,7 +31167,7 @@ function Module.init(context: Runtime): any
     end
 
     local feature: any = createUniversalFeature(
-        "Rejoin Server",
+        "RejoinServer",
         "Reconnect to the current server instance",
         22,
         rejoinCurrentServer,
@@ -39147,7 +31179,7 @@ function Module.init(context: Runtime): any
         }
     )
 
-    activeCleanup = function(): () end
+    activeCleanup = stopWatching
     Module.Initialized = true
     return feature
 end
@@ -39163,8 +31195,8 @@ end
 return Module
 
 ]],
-        ["src/games/universal/Other/ServerSettings.lua"] = [[
--- v193: "Server Settings" (Utilities).
+        ["src/games/universal/Other/ServerTools.lua"] = [[
+-- v193: "ServerTools" (Utilities).
 --
 -- What it does, and what it deliberately does NOT do:
 --   * It reads the server the player is actually in (Job ID, player count,
@@ -39177,7 +31209,7 @@ return Module
 --     server's settings; a card that claimed to would be lying.
 --
 -- History, so the next edit does not undo it:
---   v191 shipped the card with "Rejoin Server", a readout that only refreshed
+--   v191 shipped the card with "RejoinServer", a readout that only refreshed
 --   while the card was ON, and hops that could land on a full instance.
 --   v192 removed the rejoin, required a free slot for a hop and drew a floating
 --   overlay Frame -- which landed on top of the menu's own options and stopped
@@ -39196,7 +31228,7 @@ export type Runtime = {
 }
 
 local Module = {
-    Name = "ServerSettings",
+    Name = "ServerTools",
     PlaceId = 0,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -39328,37 +31360,37 @@ function Module.init(context: Runtime): any
         return string.format("%d:%02d:%02d", hours, minutes, secs)
     end
 
-    -- Place should show the real place name (via MarketplaceService) and
-    -- whether it's a subplace (PlaceId != GameId). Falls back to game.Name.
-    local function placeText(): string
-        local placeOk: boolean, placeId: any = pcall(function(): any
-            return game.PlaceId
-        end)
-        local gameOk: boolean, gameId: any = pcall(function(): any
-            return game.GameId
-        end)
-        local label: string = "Unknown place"
-        -- Try MarketplaceService for the actual place name (most accurate)
-        local marketOk: boolean, marketName: any = pcall(function(): any
-            local ms: any = game:GetService("MarketplaceService")
-            local info: any = ms:GetProductInfo(placeId)
-            return info and info.Name
-        end)
-        if marketOk and type(marketName) == "string" and marketName ~= "" then
-            label = marketName
-        else
-            local nameOk: boolean, name: any = pcall(function(): any
-                return game.Name
+    -- The place name and the experience's main place come from the web and never
+    -- change during a session: ask once, in the background. The readout used to
+    -- ask every second from inside the scheduler.
+    local placeName: string? = nil
+    local rootPlaceId: number? = nil
+    local function loadPlaceDetails(): ()
+        task.spawn(function(): ()
+            pcall(function(): ()
+                local info: any = game:GetService("MarketplaceService"):GetProductInfo(game.PlaceId)
+                if type(info) == "table" and type(info.Name) == "string" and info.Name ~= "" then
+                    placeName = info.Name
+                end
             end)
-            if nameOk and type(name) == "string" and name ~= "" then
-                label = name
-            elseif placeOk and type(placeId) == "number" then
-                label = "Place " .. tostring(placeId)
-            end
+            pcall(function(): ()
+                local body: string = (game :: any):HttpGet(
+                    "https://games.roblox.com/v1/games?universeIds=" .. tostring(game.GameId)
+                )
+                local decoded: any = httpService:JSONDecode(body)
+                rootPlaceId = tonumber(decoded.data[1].rootPlaceId)
+            end)
+        end)
+    end
+
+    local function placeText(): string
+        local label: string = placeName or tostring(game.Name or "")
+        if label == "" then
+            label = "Place " .. tostring(game.PlaceId)
         end
-        if placeOk and gameOk
-            and type(placeId) == "number" and type(gameId) == "number"
-            and placeId ~= gameId then
+        -- GameId is the experience, not a place, so it says nothing about
+        -- subplaces; only the experience's own root place does.
+        if rootPlaceId and rootPlaceId ~= game.PlaceId then
             return label .. " · subplace"
         end
         return label
@@ -39505,7 +31537,7 @@ function Module.init(context: Runtime): any
                 refreshStats()
             end,
             nil,
-            "Server Settings"
+            "ServerTools"
         )
     end
 
@@ -39737,7 +31769,7 @@ function Module.init(context: Runtime): any
     end
 
     card = createUniversalFeature(
-        "Server Settings",
+        "ServerTools",
         "Live server readout (Job ID, players, uptime, place) plus hops that only land on a server with a free slot.",
         8,
         function(enabled: boolean): ()
@@ -39748,7 +31780,7 @@ function Module.init(context: Runtime): any
                 refreshStats()
             end
         end,
-        {categoryName = "Utilities"}
+        {categoryName = "Utilities", configKey = "Universal.ServerSettings"}
     )
     activeCard = card
 
@@ -39772,6 +31804,7 @@ function Module.init(context: Runtime): any
             .. "a random one instead of failing."
     )
 
+    loadPlaceDetails()
     ensureStatRows()
     refreshStats()
     startTicker()
@@ -39817,179 +31850,69 @@ end
 return Module
 
 ]],
-        ["src/games/universal/Render/Arrows.lua"] = [[
-export type Runtime = {
-    framework: any,
-    entity: any,
-    render: any,
-    host: any,
-    services: any,
-}
+        ["src/games/universal/Render/CameraZoom.lua"] = [[
+local Module = {Name = "CameraZoom", Initialized = false}
+local cleanup
 
--- v191: renamed from "Arrows" (the player asked for another name). Only the
--- visible label changed: the ConfigKey, the keybind and the saved state stay
--- "Universal.Arrows", so nothing has to be reconfigured. Its palette row in
--- Settings ("Buttons") now paints the window buttons too, the Pin chip
--- included.
-local Module = {
-    Name = "Player Pointers",
-    PlaceId = 0,
-    Events = {} :: {[string]: any},
-    Initialized = false,
-}
-
-local activeCard: any = nil
-
-function Module.init(context: Runtime): any
-    local framework: any = context.framework
-    local entity: any = context.entity
-    local render: any = context.render
-    local protectedTargets: any = context.services.protectedTargets
-    local gameBridge: any = context.services.gameBridge
-    local teamCheck: any = context.host.state and context.host.state.teamCheck
-    local currentWorkspace: Workspace = context.host.workspace or workspace
-    local layer: Frame = render:Layer("ArrowsLayer")
-    local shown: {[Player]: boolean} = {}
-
-    local function roleColour(player: Player): Color3?
-        if gameBridge and type(gameBridge.playerRoleColor) == "function" then
-            local ok: boolean, colour: any =
-                pcall(gameBridge.playerRoleColor, player)
-            if ok and typeof(colour) == "Color3" then
-                return colour
-            end
+function Module.init(context)
+    local host, player = context.host, context.host.LocalPlayer
+    local access = context.services.cameraAccess
+    local settings = {minimum=0.5, maximum=400, firstPerson=true, walls=false}
+    local original, written, feature
+    local status
+    local function bounds(minimum,maximum)
+        if player.CameraMinZoomDistance > maximum then player.CameraMinZoomDistance = minimum end
+        if player.CameraMaxZoomDistance ~= maximum then player.CameraMaxZoomDistance = maximum end
+        if player.CameraMinZoomDistance ~= minimum then player.CameraMinZoomDistance = minimum end
+    end
+    local PROPERTIES = {minimum="CameraMinZoomDistance", maximum="CameraMaxZoomDistance", mode="CameraMode"}
+    local function apply()
+        -- A round or a cutscene can set its own limits while this is on. Those
+        -- are what the player should get back later, not the ones from before.
+        for key, property in pairs(PROPERTIES) do
+            if written[key] ~= nil and player[property] ~= written[key] then original[key] = player[property] end
         end
-        return nil
+        bounds(math.min(settings.minimum,settings.maximum),math.max(settings.minimum,settings.maximum))
+        local mode = settings.firstPerson and Enum.CameraMode.Classic or original.mode
+        if player.CameraMode ~= mode then player.CameraMode = mode end
+        local walls = access:ThroughWalls(settings.walls)
+        for key, property in pairs(PROPERTIES) do written[key] = player[property] end
+        local nextStatus = settings.walls and (walls and tostring(math.round(settings.maximum)) .. " / walls" or "walls unavailable")
+            or tostring(math.round(settings.maximum)) .. " studs"
+        if nextStatus ~= status then status = nextStatus; feature:SetStatus(status) end
     end
-
-    local card: any
-    local function clear(): ()
-        render:ReleaseAll(layer)
-        table.clear(shown)
-        layer.Visible = false
+    cleanup = function()
+        host.disconnectFeatureConnection("ZoomUnlocker")
+        access:ThroughWalls(false)
+        if original then
+            bounds(original.minimum,original.maximum)
+            player.CameraMode = original.mode
+            original = nil
+        end
     end
-
-    card = framework.Categories.Visuals:CreateModule({
-        Name = "Player Pointers",
-        Category = "Render",
-        ConfigKey = "Universal.Arrows",
-        Order = 3,
-        Tooltip = "Points toward players outside the camera view.",
-        Function = function(enabled: boolean): ()
-            layer.Visible = enabled
-            if not enabled then
-                clear()
-                card:SetStatus(nil)
-                return
-            end
-            card:Render(function(): ()
-                local camera: Camera? = currentWorkspace.CurrentCamera
-                if not camera then
-                    render:ReleaseAll(layer)
-                    table.clear(shown)
-                    return
-                end
-                local viewport: Vector2 = camera.ViewportSize
-                local centre: Vector2 = Vector2.new(viewport.X / 2, viewport.Y / 2)
-                local radius: number = math.max(40, math.min(viewport.X, viewport.Y) * 0.4)
-                local seen: {[Player]: boolean} = {}
-                local count: number = 0
-                for _, target: any in ipairs(entity:Refresh()) do
-                    local player: Player = target.Player
-                    local friendly: boolean = target.IsFriendly
-                    if not friendly
-                        and teamCheck
-                        and type(teamCheck.isSameTeam) == "function" then
-                        friendly = teamCheck.isSameTeam(player)
-                    end
-                    if (not card.Options["Teammates"].Value and friendly)
-                        or protectedTargets.isProtected(player)
-                        or not target.Humanoid
-                        or target.Humanoid.Health <= 0
-                        or not target.RootPart
-                        or target.Distance > card.Options["Max distance"].Value then
-                        render:Release(layer, player)
-                        continue
-                    end
-                    local projected: Vector3, onScreen: boolean =
-                        camera:WorldToViewportPoint(target.RootPart.Position)
-                    if onScreen then
-                        render:Release(layer, player)
-                        continue
-                    end
-                    local drawing: any = render:Set(layer, player)
-                    local delta: Vector2 = Vector2.new(projected.X, projected.Y) - centre
-                    if projected.Z < 0 then
-                        delta = Vector2.new(-delta.X, -delta.Y)
-                    end
-                    if delta.Magnitude < 0.001 then
-                        delta = Vector2.new(0, -1)
-                    end
-                    local direction: Vector2 = delta.Unit
-                    local perpendicular: Vector2 = Vector2.new(-direction.Y, direction.X)
-                    local tip: Vector2 = centre + direction * radius
-                    local back: Vector2 = tip - direction * 16
-                    -- Colour priority: the game's role colour when roles are
-                    -- known (green by default otherwise), then teammates in
-                    -- their team colour while the team-colour option is on.
-                    local roleColourForTarget: Color3? = roleColour(player)
-                    local colour: Color3 = roleColourForTarget
-                        or (card.Options["Team colours"].Value
-                            and friendly
-                            and player.Team
-                            and player.Team.TeamColor.Color
-                            or card.Options["Colour"].Value)
-                    drawing:Line("Arrow", 1, tip, back + perpendicular * 8, 2, colour)
-                    drawing:Line("Arrow", 2, tip, back - perpendicular * 8, 2, colour)
-                    drawing:HideLines("Arrow", 3, 8)
-                    if card.Options["Distance"].Value then
-                        drawing:Label(
-                            "Distance",
-                            "[" .. tostring(math.round(target.Distance)) .. "]",
-                            tip - direction * 26,
-                            0.5,
-                            12,
-                            colour,
-                            true
-                        )
-                    else
-                        drawing:HideLabel("Distance")
-                    end
-                    drawing:Show(true)
-                    seen[player] = true
-                    count += 1
-                end
-                for player: Player in pairs(shown) do
-                    if not seen[player] then
-                        render:Release(layer, player)
-                    end
-                end
-                shown = seen
-                card:SetStatus(tostring(count))
-            end)
-            card:Clean(clear)
-        end,
-    })
-
-    card:CreateColor({Name = "Colour", Default = Color3.fromRGB(85, 255, 85), Tooltip = "Base arrow colour. Arrows use role colours instead whenever the game knows roles."})
-    card:CreateToggle({Name = "Distance", Default = true})
-    card:CreateSlider({Name = "Max distance", Min = 25, Max = 2000, Step = 25, Default = 500})
-    card:CreateToggle({Name = "Teammates", Default = false, Tooltip = "Also point at teammates. The advanced team check decides who counts."})
-    card:CreateToggle({Name = "Team colours", Default = false, Tooltip = "Teammates point in their Roblox team colour; everyone else keeps the base colour. Role colours always win."})
-
-    activeCard = card
+    feature = host.createUniversalFeature("CameraZoom", "Extend zoom; optionally let the camera pass through walls.", 23, function(enabled)
+        cleanup()
+        written, status = {}, nil
+        if not enabled then feature:SetStatus(nil); return end
+        original = {minimum=player.CameraMinZoomDistance, maximum=player.CameraMaxZoomDistance, mode=player.CameraMode}
+        apply()
+        host.featureConnections.ZoomUnlocker = host.TaskManager:Connect(apply, nil, "CameraZoom")
+    end, {configKey="Universal.ZoomUnlocker", categoryName="Render"})
+    local function update(key,value)
+        settings[key] = value
+        if feature.enabled then apply() end
+    end
+    host.addNumberOption(feature,"Maximum distance",settings.maximum,25,2000,function(value) update("maximum",value) end)
+    host.addNumberOption(feature,"Minimum distance",settings.minimum,0.5,50,function(value) update("minimum",value) end)
+    host.addToggleOption(feature,"Unlock forced first person",settings.firstPerson,function(value) update("firstPerson",value) end)
+    host.addToggleOption(feature,"Through walls",settings.walls,function(value) update("walls",value) end)
     Module.Initialized = true
-    return card
+    return feature
 end
-
-function Module.destroy(): ()
-    if activeCard and activeCard.Enabled then
-        activeCard:Toggle(false)
-    end
-    activeCard = nil
+function Module.destroy()
+    if cleanup then cleanup(); cleanup = nil end
     Module.Initialized = false
 end
-
 return Module
 
 ]],
@@ -40044,7 +31967,7 @@ function Module.init(context: Runtime): any
         ["Fake Gun"] = "rbxassetid://17899774181",
         ["Ghost"] = "rbxassetid://335206856",
         ["Xray"] = "rbxassetid://340313896",
-        ["X-Ray"] = "rbxassetid://340313896",
+        ["XRay"] = "rbxassetid://340313896",
         ["Trap"] = "rbxassetid://4966828196",
         ["Sprint"] = "rbxassetid://4970219155",
         ["VampireBat"] = "rbxassetid://129078122681639",
@@ -40361,30 +32284,43 @@ function Module.init(context: Runtime): any
     local createUniversalFeature: any = host.createUniversalFeature
     local addNumberOption: any = host.addNumberOption
     local workspace: any = host.workspace
-    local fovSettings = {value = 90}
+    local fovSettings = {value = 90, smooth = true}
+    local shown: number? = nil
     local FovFeature: any = nil
 
     local function toggleFov(enabled)
         disconnectFeatureConnection("FOV")
-        fovOwnership.set("Universal", enabled and fovSettings.value or nil)
+        shown = nil
         if not enabled then
+            fovOwnership.set("Universal", nil)
             if FovFeature then FovFeature:SetStatus(nil) end
             return
         end
 
         FovFeature:SetStatus(tostring(math.round(fovSettings.value)))
-        featureConnections.FOV = TaskManager:Connect(function()
-            fovOwnership.set("Universal", fovSettings.value)
-            fovOwnership.apply(workspace.CurrentCamera)
-        end, nil, "FOV")
+        featureConnections.FOV = TaskManager:Connect(function(deltaTime: number): ()
+            local camera: any = workspace.CurrentCamera
+            local target: number = fovSettings.value
+            local current: number = shown or (camera and camera.FieldOfView) or target
+            if fovSettings.smooth then
+                -- Same speed at any frame rate; the last twentieth of a degree snaps.
+                current += (target - current) * (1 - math.exp(-12 * (deltaTime or 0)))
+            end
+            if not fovSettings.smooth or math.abs(target - current) < 0.05 then
+                current = target
+            end
+            shown = current
+            fovOwnership.set("Universal", current)
+            fovOwnership.apply(camera)
+        end, nil, "FieldOfView")
     end
 
     FovFeature = createUniversalFeature(
-        "FOV",
+        "FieldOfView",
         "Keep the camera field of view fixed",
         10,
         toggleFov,
-        {categoryName = "Render"}
+        {categoryName = "Render", configKey = "Universal.FOV"}
     )
     addNumberOption(FovFeature, "Field of view", fovSettings.value, 20, 120, function(value)
         fovSettings.value = value
@@ -40392,6 +32328,10 @@ function Module.init(context: Runtime): any
             FovFeature:SetStatus(tostring(math.round(value)))
         end
     end)
+
+    host.addToggleOption(FovFeature, "Smooth change", fovSettings.smooth, function(value: boolean): ()
+        fovSettings.smooth = value
+    end, "Glide to a new field of view instead of jumping to it.")
 
     activeCleanup = function(): ()
         disconnectFeatureConnection("FOV")
@@ -40433,7 +32373,7 @@ function Module.init(context)
 
     card = context.framework.Categories.Visuals:CreateModule({
         Name = "FreeCam", Category = "World", ConfigKey = "Universal.FreeCam", Order = 6,
-        Tooltip = "Move the camera without moving your character. WASD, Q/E, right-drag; touch controls on mobile.",
+        Tooltip = "Move the camera without moving your character. WASD, Q/E, right-drag, mouse wheel for speed; touch controls on mobile.",
         Function = function(enabled)
             cameraState.Session = enabled and {} or nil
             if not enabled then card:SetStatus(nil); return end
@@ -40444,6 +32384,8 @@ function Module.init(context)
             local touchGui, touchGuiEnabled
             local moveTouch, lookTouch, dragging
             local stick = Vector2.zero
+            local velocity = Vector3.zero
+            local wheelScale = 1
             local mouseMode, mouseIcon
             local gui, pad, knob
 
@@ -40460,6 +32402,7 @@ function Module.init(context)
                 table.clear(keys); table.clear(held)
                 moveTouch, lookTouch = nil, nil
                 stick = Vector2.zero
+                velocity = Vector3.zero
                 if knob then knob.Position = UDim2.fromScale(0.5,0.5) end
                 releaseMouse()
             end
@@ -40521,8 +32464,12 @@ function Module.init(context)
                     input.MouseIconEnabled = false
                 end
             end)
-            connect(input.InputChanged, function(event)
+            connect(input.InputChanged, function(event, processed)
                 if dragging and event.UserInputType == Enum.UserInputType.MouseMovement and not input:GetFocusedTextBox() then pan(event.Delta) end
+                if event.UserInputType == Enum.UserInputType.MouseWheel and not processed and not spectating() then
+                    wheelScale = math.clamp(wheelScale * 1.15 ^ event.Position.Z, 0.1, 10)
+                    card:SetStatus("Speed " .. tostring(math.round(card.Options.Speed.Value * wheelScale)))
+                end
             end)
             connect(input.InputEnded, function(event)
                 if event.UserInputType == Enum.UserInputType.MouseButton2 then releaseMouse() end
@@ -40631,14 +32578,19 @@ function Module.init(context)
                     if humanoid then humanoid:Move(Vector3.zero, false) end
                 end
                 local rotation = CFrame.fromOrientation(pitch,yaw,0)
+                local goal = Vector3.zero
                 if not input:GetFocusedTextBox() then
                     local move = Vector3.new((keys.Right and 1 or 0)-(keys.Left and 1 or 0)+stick.X,
                         (keys.Up and 1 or 0)-(keys.Down and 1 or 0), (keys.Back and 1 or 0)-(keys.Forward and 1 or 0)+stick.Y)
                     local direction = rotation:VectorToWorldSpace(Vector3.new(move.X,0,move.Z)) + Vector3.yAxis * move.Y
                     if direction.Magnitude > 1 then direction = direction.Unit end
-                    local speed = card.Options.Speed.Value * (input:IsKeyDown(Enum.KeyCode.LeftShift) and 3 or 1)
-                    position += direction * speed * math.clamp(dt,0,0.1)
+                    goal = direction * card.Options.Speed.Value * wheelScale
+                        * (input:IsKeyDown(Enum.KeyCode.LeftShift) and card.Options.Boost.Value or 1)
                 end
+                local step, glide = math.clamp(dt,0,0.1), card.Options.Glide.Value
+                -- Reaches 95% of the wanted speed after `glide` seconds at any frame rate.
+                velocity = glide > 0 and velocity + (goal - velocity) * (1 - math.exp(-3 * step / glide)) or goal
+                position += velocity * step
                 camera.CameraType = Enum.CameraType.Scriptable
                 camera.CFrame = CFrame.new(position) * rotation
                 camera.Focus = camera.CFrame * CFrame.new(0,0,-16)
@@ -40648,6 +32600,8 @@ function Module.init(context)
     })
     card:CreateSlider({Name="Speed", Min=1, Max=250, Default=48})
     card:CreateSlider({Name="Sensitivity", Min=0.05, Max=0.6, Default=0.2})
+    card:CreateSlider({Name="Boost", Min=1, Max=10, Default=3, Tooltip="Speed multiplier while Left Shift is held."})
+    card:CreateSlider({Name="Glide", Min=0, Max=1, Step=0.05, Decimal=2, Default=0.2, Tooltip="Seconds to speed up and slow down. 0 starts and stops at once."})
     Module.Initialized = true
     return card
 end
@@ -40668,6 +32622,7 @@ function Module.init(context)
     local lighting = context.host.Lighting
     local original, applied = {}, {}
     local originalTime, appliedTime, elapsed
+    local atmospheres = {} -- [Atmosphere] = {Density=, Haze=} as the game had them
     local function write(key, value)
         local current = lighting[key]
         if applied[key] ~= nil and current ~= applied[key] then original[key] = current end
@@ -40679,10 +32634,39 @@ function Module.init(context)
         if appliedTime ~= nil and lighting.ClockTime == appliedTime then lighting.ClockTime = originalTime end
         originalTime, appliedTime = nil, nil
     end
+    local function release(key)
+        if applied[key] == nil then return end
+        if lighting[key] == applied[key] then lighting[key] = original[key] end
+        original[key], applied[key] = nil, nil
+    end
+    -- Most current maps fog with an Atmosphere object, which FogEnd ignores.
+    local function clearAtmosphere(object)
+        local saved = atmospheres[object]
+        if not saved then saved = {}; atmospheres[object] = saved end
+        for _, key in ipairs({"Density", "Haze"}) do
+            if object[key] ~= 0 then saved[key] = object[key]; object[key] = 0 end
+        end
+    end
+    local function restoreAtmospheres()
+        for object, saved in pairs(atmospheres) do
+            for key, value in pairs(saved) do
+                if object[key] == 0 then pcall(function() object[key] = value end) end
+            end
+        end
+        table.clear(atmospheres)
+    end
+    local function watchAtmosphere(object)
+        if object:IsA("Atmosphere") then atmospheres[object] = atmospheres[object] or {} end
+    end
     local function restore()
         restoreTime()
+        restoreAtmospheres()
         for key, value in pairs(original) do if lighting[key] == applied[key] then lighting[key] = value end end
         table.clear(original); table.clear(applied)
+    end
+    local lightLevel, lightColour
+    local function findAtmospheres()
+        for _, object in ipairs(lighting:GetChildren()) do watchAtmosphere(object) end
     end
     local function tick(dt)
         -- Roblox does not accept math.huge for Lighting.Brightness; clamp
@@ -40692,14 +32676,22 @@ function Module.init(context)
         if brightness == math.huge then brightness = 1000 end
         write("Brightness",brightness)
         write("GlobalShadows",false)
-        write("FogEnd",100000)
-        write("Ambient",Color3.fromRGB(178,178,178))
-        write("OutdoorAmbient",Color3.fromRGB(178,178,178))
+        if card.Options["Remove fog"].Value then
+            write("FogEnd",100000)
+            for object in pairs(atmospheres) do clearAtmosphere(object) end
+        else
+            release("FogEnd")
+        end
+        local level = math.round(card.Options["Light level"].Value)
+        if level ~= lightLevel then lightLevel, lightColour = level, Color3.fromRGB(level,level,level) end
+        write("Ambient",lightColour)
+        write("OutdoorAmbient",lightColour)
         if card.Options["Time Changer"].Value then
             if appliedTime ~= nil and lighting.ClockTime ~= appliedTime then originalTime = lighting.ClockTime end
             if originalTime == nil then originalTime = lighting.ClockTime end
-            elapsed = (elapsed + math.max(0,dt or 0)) % 4
-            appliedTime = (card.Options["Fast time"].Value and elapsed * 6 or card.Options.Time.Value) % 24
+            local day = math.max(1, card.Options["Day length"].Value)
+            elapsed = (elapsed + math.max(0,dt or 0) / day) % 1
+            appliedTime = (card.Options["Fast time"].Value and elapsed * 24 or card.Options.Time.Value) % 24
             if lighting.ClockTime ~= appliedTime then lighting.ClockTime = appliedTime end
         else restoreTime() end
     end
@@ -40708,12 +32700,20 @@ function Module.init(context)
             if not enabled then restore(); return end
             elapsed = 0
             card:Clean(restore)
+            findAtmospheres()
+            local added = lighting.ChildAdded:Connect(watchAtmosphere)
+            card:Clean(function() added:Disconnect() end)
             tick(0);card:Loop(tick)
         end})
     card:CreateSlider({Name="Brightness",Min=-10,Max=math.huge,Default=3})
+    card:CreateSlider({Name="Light level",Min=0,Max=255,Default=178,Tooltip="How bright shaded places are. Lower it to keep some contrast."})
+    card:CreateToggle({Name="Remove fog",Default=true,Tooltip="Clears classic fog and Atmosphere haze.",
+        Function=function(value) if value then findAtmospheres() else restoreAtmospheres() end end})
     card:CreateToggle({Name="Time Changer",Default=false,Function=function(value) if not value then restoreTime() end end})
     card:CreateSlider({Name="Time",Min=0,Max=24,Default=14,Show={Option="Time Changer",Values={true}}})
-    card:CreateToggle({Name="Fast time",Default=false,Show={Option="Time Changer",Values={true}},Tooltip="Loop a full day every four seconds."})
+    card:CreateToggle({Name="Fast time",Default=false,Show={Option="Time Changer",Values={true}},Tooltip="Loop a full day over and over."})
+    card:CreateSlider({Name="Day length",Min=2,Max=120,Default=4,Tooltip="Seconds per day with Fast time.",
+        Show={{Option="Time Changer",Values={true}},{Option="Fast time",Values={true}}}})
     Module.Initialized=true
     return card
 end
@@ -40724,8 +32724,8 @@ end
 return Module
 
 ]],
-        ["src/games/universal/Render/HP.lua"] = [[
-local Module = {Name = "HP", Initialized = false}
+        ["src/games/universal/Render/HealthBars.lua"] = [[
+local Module = {Name = "HealthBars", Initialized = false}
 local activeCard, cleanup, hud, roleBinding
 local LOW_HEALTH = Color3.fromRGB(255,70,70)
 local MID_HEALTH = Color3.fromRGB(255,220,60)
@@ -40764,7 +32764,7 @@ function Module.init(context: any): any
         render:ReleaseAll(layer); table.clear(tracked); layer.Visible = false
         hud.Visible = false; hud.Text = ""
     end
-    card = context.framework.Categories.Visuals:CreateModule({Name = "HP", Category = "Render", ConfigKey = "Universal.HP", Order = 4,
+    card = context.framework.Categories.Visuals:CreateModule({Name = "HealthBars", Category = "Render", ConfigKey = "Universal.HP", Order = 4,
         Tooltip = "Independent player health bars and optional heart-style Self HP display.", Function = function(enabled)
             if not enabled then clear(); card:SetStatus(nil); return end
             card:Clean(clear)
@@ -40837,7 +32837,7 @@ end
 return Module
 
 ]],
-        ["src/games/universal/Render/ItemRender.lua"] = [[
+        ["src/games/universal/Render/ItemESP.lua"] = [[
 export type Runtime = {
     framework: any,
     entity: any,
@@ -40847,7 +32847,7 @@ export type Runtime = {
 }
 
 local Module = {
-    Name = "ItemRender",
+    Name = "ItemESP",
     PlaceId = 0,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -41559,174 +33559,170 @@ end
 return Module
 
 ]],
-        ["src/games/universal/Render/Markers.lua"] = [[
--- Vape-style world waypoints, with names / Save here instead of encoded coordinates.
-local Module = {Name="Markers",Initialized=false}
-local card, clear, inputConnection, services
-function Module.init(context)
-    local host, render = context.host, context.render
-    services = context.services
-    local menu = services.menu
-    local layer = render:Layer("MarkersLayer")
-    local key = "Universal.Markers.Places." .. tostring(game.PlaceId)
-    local config = host.configData
-    local points = {}
-    local stored = config and config.values[key]
-    if type(stored) ~= "table" then stored = {} end
-    local loaded = 0
-    for name, position in pairs(stored) do
-        if type(name)=="string" and type(position)=="table" and loaded < 128 then
-            local x,y,z=tonumber(position[1]),tonumber(position[2]),tonumber(position[3])
-            if x and y and z and x==x and y==y and z==z and math.max(math.abs(x),math.abs(y),math.abs(z)) < 1e7 then
-                points[name]={x,y,z,position[4]=="surface" and "surface" or nil}; loaded += 1
+        ["src/games/universal/Render/NameTags.lua"] = [[
+local Module = {Name = "NameTags", Initialized = false}
+local activeCard, cleanup, roleBinding
+local BLACK = Color3.new(0, 0, 0)
+
+function Module.init(context: any): any
+    local host, entity, render = context.host, context.entity, context.render
+    local layer = render:Layer("NametagsLayer")
+    local tracked = {}
+    local store = host.configData
+    -- Preserve explicit new choices; migrate only previously enabled overlays.
+    if store and store.states["Universal.Nametags"] == nil then
+        local states, values = store.states, store.values
+        states["Universal.Nametags"] = states["Universal.Chams"] == true and states["Universal.Chams.Nametags"] == true
+            or states["Universal.PlayerESP"] == true and states["Universal.PlayerESP.Nametags"] ~= false
+        if values["Universal.Nametags.Textsize"] == nil then values["Universal.Nametags.Textsize"] = values["Universal.PlayerESP.Textsize"] end
+        for new, old in pairs({Background="Nameplate",Displayname="Displayname",Heldtool="Heldtool",Showrole="Showrole",Rolecolours="Rolecolours"}) do
+            local key = "Universal.Nametags." .. new
+            if states[key] == nil then states[key] = states["Universal.PlayerESP." .. old] end
+        end
+        for key, colour in pairs(table.clone(values)) do
+            if string.sub(key,1,20) == "Universal.PlayerESP." and string.lower(string.sub(key,-6)) == "colour" then
+                local newKey = "Universal.Nametags." .. string.sub(key,21)
+                if values[newKey] == nil then values[newKey] = colour end
             end
         end
     end
-    local listeners = {}
-    local function pointNames()
-        local names={};for name in pairs(points) do table.insert(names,name) end;table.sort(names);return names
+    local textService = game:GetService("TextService")
+    local card
+    local function clear()
+        render:ReleaseAll(layer); table.clear(tracked); layer.Visible = false
     end
-    services.points = {
-        Names=pointNames,
-        Get=function(name)
-            local data=points[name]
-            if data then return Vector3.new(data[1],data[2],data[3]),data[4]=="surface" end
-        end,
-        Subscribe=function(callback)
-            listeners[callback]=true
-            return function() listeners[callback]=nil end
-        end,
-    }
-    local list, tracked = nil, {}
-    local picking, pickName, pickMenuVisible = false, nil, false
-    local function finishPick(status, reopen)
-        local wasPicking = picking
-        picking = false
-        if card then card:SetStatus(status) end
-        if wasPicking and pickMenuVisible and reopen ~= false then menu.setVisible(true) end
-        pickMenuVisible = false
+    local function fit(drawing, slot, text, size, viewport)
+        local label = drawing.labels[slot]
+        if not label then return end
+        local key = text .. ":" .. tostring(size) .. ":" .. tostring(viewport.X)
+        drawing.textMetrics = drawing.textMetrics or {}
+        -- v139.1: GetTextSize + Size + TextTruncate only when the text or the
+        -- size really changed. Writing Size every frame re-laid out every
+        -- nametag in the scene, which is a visible hitch with many players.
+        if not drawing.textMetrics[slot] or drawing.textMetrics[slot].key ~= key then
+            local width = #text * size * 0.65 + 8
+            pcall(function() width = textService:GetTextSize(text, size, Enum.Font.Arial, Vector2.new(10000,100)).X + 8 end)
+            width = math.max(1, math.min(width, viewport.X - 24))
+            drawing.textMetrics[slot] = {key = key, width = width}
+            label.AutomaticSize = Enum.AutomaticSize.None
+            label.Size = UDim2.fromOffset(width, size + 7)
+            label.TextTruncate = Enum.TextTruncate.AtEnd
+        end
+        -- Clamped to screen independently of target position, not a clipped name.
+        local half = drawing.textMetrics[slot].width * 0.5
+        local clampedX = math.clamp(label.Position.X.Offset, half + 8, math.max(half + 8, viewport.X - half - 8))
+        if math.abs(clampedX - label.Position.X.Offset) >= 0.5 then
+            label.Position = UDim2.fromOffset(clampedX, label.Position.Y.Offset)
+        end
     end
-    local function save()
-        if config then config.values[key]=points;if host.queueConfigSave then host.queueConfigSave() end end
-        for callback in pairs(listeners) do callback() end
-    end
-    clear=function(reopen) render:ReleaseAll(layer);table.clear(tracked);layer.Visible=false;finishPick(nil,reopen) end
-    card=context.framework.Categories.Render:CreateModule({Name="Markers",Category="Render",ConfigKey="Universal.Markers",
-        Tooltip="Save your standing coordinates or mark a surface. Points are shared with Teleport and kept per game.",Function=function(enabled)
-            if not enabled then clear();return end
-            layer.Visible=true;card:Clean(clear)
+    card = context.framework.Categories.Visuals:CreateModule({Name = "NameTags", Category = "Render",
+        ConfigKey = "Universal.Nametags", Order = 3,
+        Tooltip = "Readable player nameplates, account names, distance and game roles. Independent of ESP and Chams.",
+        Function = function(enabled)
+            if not enabled then clear(); card:SetStatus(nil); return end
+            layer.Visible = true
+            card:Clean(clear)
             card:Render(function()
-                local camera=(host.workspace or workspace).CurrentCamera
-                if not camera then clear();return end
-                layer.Visible=true
-                local seen={}
-                for name, data in pairs(points) do
-                    if not list:IsSelected(name) then continue end
-                    local position=Vector3.new(data[1],data[2],data[3])
-                    local at=render:Project(camera,position)
-                    if not at or at.X<0 or at.Y<0 or at.X>camera.ViewportSize.X or at.Y>camera.ViewportSize.Y then continue end
-                    local text=name
-                    if card.Options.Distance.Value then text ..= " [" .. math.round((camera.CFrame.Position-position).Magnitude) .. "]" end
-                    local drawing=render:Set(layer,name)
+                local camera = (host.workspace or workspace).CurrentCamera
+                if not camera then clear(); return end
+                layer.Visible = true
+                local seen, count = {}, 0
+                local options = card.Options
+                for _, target in ipairs(entity:Refresh()) do
+                    local player = target.Player
+                    if not player or target.Health <= 0 or target.Distance > options["Max distance"].Value
+                        or not (roleBinding.provider and roleBinding.provider.ReplacesTeams) and not options.Teammates.Value and target.IsFriendly then continue end
+                    local head = target.Head or target.RootPart
+                    local point = head and render:Project(camera, head.Position + Vector3.new(0, head.Size.Y * 0.5 + 0.7, 0))
+                    if not point or point.X < 0 or point.Y < 0 or point.X > camera.ViewportSize.X or point.Y > camera.ViewportSize.Y
+                        or not options["Through walls"].Value and not entity:VisibleFrom(target) then continue end
+                    local colour, role = roleBinding:Resolve(player, options.Colour.Value)
+                    local shown = options["Display name"].Value and player.DisplayName or player.Name
+                    local details = {}
+                    if options["Account name"].Value and shown ~= player.Name then table.insert(details, "@" .. player.Name) end
+                    if options["Show role"].Value and role then table.insert(details, role) end
+
+                    if options["Held tool"].Value then
+                        local tool = target.Character:FindFirstChildOfClass("Tool")
+                        if tool then table.insert(details, tool.Name) end
+                    end
+                    seen[player] = true; tracked[player] = true; count += 1
+                    local drawing = render:Set(layer, player)
                     drawing:Show(true)
-                    drawing:Label("Marker",text,Vector2.new(at.X,at.Y),1,14,card.Options.Colour.Value,true)
-                    seen[name],tracked[name]=true,true
+                    local size = math.round(options["Text size"].Value)
+                    if #details > 0 then shown ..= " [" .. table.concat(details, "] [") .. "]" end
+                    if options.Distance.Value then shown = "[" .. tostring(math.round(target.Distance)) .. "] " .. shown end
+                    local y = math.max(point.Y, size + 16)
+                    drawing:Label("Name", shown, Vector2.new(point.X, y), 1, size, colour, options.Background.Value)
+                    local label = drawing.labels.Name
+                    if label then
+                        if not drawing.flatNametag then
+                            for _, child in ipairs(label:GetChildren()) do
+                                if child:IsA("UICorner") or child:IsA("UIStroke") then child:Destroy()
+                                elseif child:IsA("UIPadding") then
+                                    child.PaddingLeft, child.PaddingRight = UDim.new(0,4), UDim.new(0,4)
+                                end
+                            end
+                            drawing.flatNametag = true
+                        end
+                        -- v139.1: these are constant. Re-assigning Font in
+                        -- particular re-shapes the glyphs of every label every
+                        -- single frame.
+                        if label.Font ~= Enum.Font.Arial then
+                            label.Font = Enum.Font.Arial
+                        end
+                        if label.BackgroundColor3 ~= BLACK then
+                            label.BackgroundColor3 = BLACK
+                        end
+                        local plate: number = options.Background.Value and 0.5 or 1
+                        if label.BackgroundTransparency ~= plate then
+                            label.BackgroundTransparency = plate
+                        end
+                        if label.TextStrokeTransparency ~= 1 then
+                            label.TextStrokeTransparency = 1
+                        end
+                    end
+                    fit(drawing, "Name", shown, size, camera.ViewportSize)
+                    drawing:HideLabel("Details")
                 end
-                for name in pairs(tracked) do if not seen[name] then render:Release(layer,name);tracked[name]=nil end end
+                for player in pairs(tracked) do
+                    if not seen[player] then render:Release(layer,player); tracked[player] = nil end
+                end
+                card:SetStatus(tostring(count))
             end)
         end})
-    local function pointName()
-        return string.sub(string.match(card.Options.Name.Value or "","^%s*(.-)%s*$") or "",1,48)
+    card:CreateToggle({Name = "Display name", Default = true})
+    card:CreateToggle({Name = "Account name", Default = false, Show = {Option = "Display name"}})
+    card:CreateToggle({Name = "Distance", Default = false})
+    card:CreateToggle({Name = "Show role", Default = false})
+    card:CreateToggle({Name = "Held tool", Default = false})
+    card:CreateToggle({Name = "Background", Default = true})
+    card:CreateSlider({Name = "Text size", Min = 10, Max = 24, Default = 14})
+    card:CreateColor({Name = "Colour", Default = Color3.fromRGB(85, 255, 85)})
+    card:CreateSlider({Name = "Max distance", Min = 50, Max = 5000, Default = 1000})
+    card:CreateToggle({Name = "Through walls", Default = true})
+    card:CreateToggle({Name = "Teammates", Default = true})
+    roleBinding = context.services.gameRoles:Bind(card)
+    card.OptionFilter = function(name)
+        if name == "Show role" then return roleBinding.provider ~= nil end
+        return not (name == "Teammates" and roleBinding.provider and roleBinding.provider.ReplacesTeams)
     end
-    local function nextPointName()
-        local base=pointName()
-        local index=1
-        while true do
-            local suffix=base=="" and tostring(index) or " #"..index
-            local name=(base=="" and "Point " or string.sub(base,1,48-#suffix))..suffix
-            if not points[name] then return name end
-            index+=1
-        end
-    end
-    local function savedName()
-        local name=pointName()
-        return name~="" and name or nextPointName()
-    end
-    local function storePoint(position,name,surface)
-        if name=="" then card:Notify("Enter a point name.");return false end
-        if not position or position.X~=position.X or position.Y~=position.Y or position.Z~=position.Z
-            or math.max(math.abs(position.X),math.abs(position.Y),math.abs(position.Z))>=1e7 then
-            card:Notify("Position unavailable. Use coordinates in the form x, y, z.");return false
-        end
-        local count=0;for _ in pairs(points) do count+=1 end
-        if count>=128 and not points[name] then card:Notify("Marker limit reached (128). Delete a point first.");return false end
-        points[name]={position.X,position.Y,position.Z,surface and "surface" or nil};save();list:Refresh();list:Set(name,true)
-        card:SetStatus(name);return true
-    end
-    card:CreateTextBox({Name="Name",Default="",Placeholder="Home, exit, meeting spot..."})
-    card:CreateButton({Name="Save here",Tooltip="Save your character standing x, y, z here, not the camera position.",Function=function()
-        local character=host.LocalPlayer.Character
-        local root=character and character:FindFirstChild("HumanoidRootPart")
-        storePoint(root and root.Position,savedName())
-    end})
-    card:CreateButton({Name="Touch",Tooltip="Hides the menu to pick a surface. Escape cancels; new points are numbered, never overwritten. Works while OFF too.",Function=function()
-        if picking then finishPick();return end
-        pickName=nextPointName()
-        picking=true
-        pickMenuVisible=menu.isVisible()
-        card:SetStatus("Click/tap a surface · Esc cancels")
-        menu.setVisible(false)
-    end})
-    if config and config.values["Universal.Markers.Point"]==nil then
-        config.values["Universal.Markers.Point"]=config.values["Universal.Markers.Places"]
-    end
-    list=card:CreateList({Name="Point",Items=pointNames,Default=pointNames(),
-        EmptyText="No points. Use Save here or Touch.",OnRemove=function(name)
-            if not points[name] then return end
-            list:Set(name,false);points[name]=nil;save();list:Refresh()
-            render:Release(layer,name);tracked[name]=nil
-        end})
-    card:CreateToggle({Name="Manual coordinates",Default=false})
-    card:CreateTextBox({Name="Coordinates",Default="",Placeholder="x, y, z",Show={Option="Manual coordinates",Values={true}}})
-    card:CreateButton({Name="Save coordinates",Show={Option="Manual coordinates",Values={true}},Function=function()
-        local x,y,z=string.match(card.Options.Coordinates.Value or "","^%s*([%+%-%.%deE]+)%s*,%s*([%+%-%.%deE]+)%s*,%s*([%+%-%.%deE]+)%s*$")
-        x,y,z=tonumber(x),tonumber(y),tonumber(z)
-        storePoint(x and y and z and Vector3.new(x,y,z) or nil,savedName())
-    end})
-    card:CreateToggle({Name="Distance",Default=true})
-    card:CreateColor({Name="Colour",Default=Color3.fromRGB(85,255,85)})
-    inputConnection=host.UserInputService.InputBegan:Connect(function(event,processed)
-        if not picking then return end
-        if event.KeyCode==Enum.KeyCode.Escape then
-            finishPick();return
-        end
-        if processed or host.UserInputService:GetFocusedTextBox() then return end
-        if event.UserInputType~=Enum.UserInputType.MouseButton1 and event.UserInputType~=Enum.UserInputType.Touch then return end
-        local camera=(host.workspace or workspace).CurrentCamera
-        if not camera then return end
-        local params=RaycastParams.new()
-        params.FilterType=Enum.RaycastFilterType.Exclude
-        params.FilterDescendantsInstances=host.LocalPlayer.Character and {host.LocalPlayer.Character} or {}
-        params.RespectCanCollide=true;params.IgnoreWater=true
-        local ray=camera:ScreenPointToRay(event.Position.X,event.Position.Y)
-        local hit=(host.workspace or workspace):Raycast(ray.Origin,ray.Direction*5000,params)
-        if hit and storePoint(hit.Position,pickName,true) then finishPick(pickName)
-        else card:SetStatus("No surface · tap again") end
-    end)
-    Module.Initialized=true
+    card:RefreshVisibility()
+    activeCard, cleanup = card, clear
+    Module.Initialized = true
     return card
 end
 function Module.destroy()
-    if clear then clear(false) end
-    if card and card.Enabled then card:Toggle(false) end
-    if inputConnection then inputConnection:Disconnect();inputConnection=nil end
-    if services then services.points=nil end
-    card,clear,services=nil,nil,nil;Module.Initialized=false
+    if activeCard and activeCard.Enabled then activeCard:Toggle(false) end
+    if cleanup then cleanup() end
+    if roleBinding then roleBinding:Destroy() end
+    activeCard, cleanup, roleBinding = nil, nil, nil
+    Module.Initialized = false
 end
 return Module
 
 ]],
-        ["src/games/universal/Render/NPCESP.lua"] = [[
+        ["src/games/universal/Render/NpcESP.lua"] = [[
 export type Runtime = {
     framework: any,
     entity: any,
@@ -41736,7 +33732,7 @@ export type Runtime = {
 }
 
 local Module = {
-    Name = "NPCESP",
+    Name = "NpcESP",
     PlaceId = 0,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -41982,7 +33978,7 @@ function Module.init(context: Runtime): any
 
     local card: any
     card = framework.Categories.Visuals:CreateModule({
-        Name = "NPCESP",
+        Name = "NpcESP",
         Category = "Render",
         ConfigKey = "Universal.NPCESP",
         Order = 4,
@@ -42213,166 +34209,179 @@ end
 return Module
 
 ]],
-        ["src/games/universal/Render/Nametags.lua"] = [[
-local Module = {Name = "Nametags", Initialized = false}
-local activeCard, cleanup, roleBinding
-local BLACK = Color3.new(0, 0, 0)
+        ["src/games/universal/Render/PlayerArrows.lua"] = [[
+export type Runtime = {
+    framework: any,
+    entity: any,
+    render: any,
+    host: any,
+    services: any,
+}
 
-function Module.init(context: any): any
-    local host, entity, render = context.host, context.entity, context.render
-    local layer = render:Layer("NametagsLayer")
-    local tracked = {}
-    local store = host.configData
-    -- Preserve explicit new choices; migrate only previously enabled overlays.
-    if store and store.states["Universal.Nametags"] == nil then
-        local states, values = store.states, store.values
-        states["Universal.Nametags"] = states["Universal.Chams"] == true and states["Universal.Chams.Nametags"] == true
-            or states["Universal.PlayerESP"] == true and states["Universal.PlayerESP.Nametags"] ~= false
-        if values["Universal.Nametags.Textsize"] == nil then values["Universal.Nametags.Textsize"] = values["Universal.PlayerESP.Textsize"] end
-        for new, old in pairs({Background="Nameplate",Displayname="Displayname",Heldtool="Heldtool",Showrole="Showrole",Rolecolours="Rolecolours"}) do
-            local key = "Universal.Nametags." .. new
-            if states[key] == nil then states[key] = states["Universal.PlayerESP." .. old] end
-        end
-        for key, colour in pairs(table.clone(values)) do
-            if string.sub(key,1,20) == "Universal.PlayerESP." and string.lower(string.sub(key,-6)) == "colour" then
-                local newKey = "Universal.Nametags." .. string.sub(key,21)
-                if values[newKey] == nil then values[newKey] = colour end
+-- v191: renamed from "Arrows" (the player asked for another name). Only the
+-- visible label changed: the ConfigKey, the keybind and the saved state stay
+-- "Universal.Arrows", so nothing has to be reconfigured. Its palette row in
+-- Settings ("Buttons") now paints the window buttons too, the Pin chip
+-- included.
+local Module = {
+    Name = "PlayerArrows",
+    PlaceId = 0,
+    Events = {} :: {[string]: any},
+    Initialized = false,
+}
+
+local activeCard: any = nil
+
+function Module.init(context: Runtime): any
+    local framework: any = context.framework
+    local entity: any = context.entity
+    local render: any = context.render
+    local protectedTargets: any = context.services.protectedTargets
+    local gameBridge: any = context.services.gameBridge
+    local teamCheck: any = context.host.state and context.host.state.teamCheck
+    local currentWorkspace: Workspace = context.host.workspace or workspace
+    local layer: Frame = render:Layer("ArrowsLayer")
+    local shown: {[Player]: boolean} = {}
+
+    local function roleColour(player: Player): Color3?
+        if gameBridge and type(gameBridge.playerRoleColor) == "function" then
+            local ok: boolean, colour: any =
+                pcall(gameBridge.playerRoleColor, player)
+            if ok and typeof(colour) == "Color3" then
+                return colour
             end
         end
+        return nil
     end
-    local textService = game:GetService("TextService")
-    local card
-    local function clear()
-        render:ReleaseAll(layer); table.clear(tracked); layer.Visible = false
-    end
-    local function fit(drawing, slot, text, size, viewport)
-        local label = drawing.labels[slot]
-        if not label then return end
-        local key = text .. ":" .. tostring(size) .. ":" .. tostring(viewport.X)
-        drawing.textMetrics = drawing.textMetrics or {}
-        -- v139.1: GetTextSize + Size + TextTruncate only when the text or the
-        -- size really changed. Writing Size every frame re-laid out every
-        -- nametag in the scene, which is a visible hitch with many players.
-        if not drawing.textMetrics[slot] or drawing.textMetrics[slot].key ~= key then
-            local width = #text * size * 0.65 + 8
-            pcall(function() width = textService:GetTextSize(text, size, Enum.Font.Arial, Vector2.new(10000,100)).X + 8 end)
-            width = math.max(1, math.min(width, viewport.X - 24))
-            drawing.textMetrics[slot] = {key = key, width = width}
-            label.AutomaticSize = Enum.AutomaticSize.None
-            label.Size = UDim2.fromOffset(width, size + 7)
-            label.TextTruncate = Enum.TextTruncate.AtEnd
-        end
-        -- Clamped to screen independently of target position, not a clipped name.
-        local half = drawing.textMetrics[slot].width * 0.5
-        local clampedX = math.clamp(label.Position.X.Offset, half + 8, math.max(half + 8, viewport.X - half - 8))
-        if math.abs(clampedX - label.Position.X.Offset) >= 0.5 then
-            label.Position = UDim2.fromOffset(clampedX, label.Position.Y.Offset)
-        end
-    end
-    card = context.framework.Categories.Visuals:CreateModule({Name = "Nametags", Category = "Render",
-        ConfigKey = "Universal.Nametags", Order = 3,
-        Tooltip = "Readable player nameplates, account names, distance and game roles. Independent of ESP and Chams.",
-        Function = function(enabled)
-            if not enabled then clear(); card:SetStatus(nil); return end
-            layer.Visible = true
-            card:Clean(clear)
-            card:Render(function()
-                local camera = (host.workspace or workspace).CurrentCamera
-                if not camera then clear(); return end
-                layer.Visible = true
-                local seen, count = {}, 0
-                local options = card.Options
-                for _, target in ipairs(entity:Refresh()) do
-                    local player = target.Player
-                    if not player or target.Health <= 0 or target.Distance > options["Max distance"].Value
-                        or not (roleBinding.provider and roleBinding.provider.ReplacesTeams) and not options.Teammates.Value and target.IsFriendly then continue end
-                    local head = target.Head or target.RootPart
-                    local point = head and render:Project(camera, head.Position + Vector3.new(0, head.Size.Y * 0.5 + 0.7, 0))
-                    if not point or point.X < 0 or point.Y < 0 or point.X > camera.ViewportSize.X or point.Y > camera.ViewportSize.Y
-                        or not options["Through walls"].Value and not entity:VisibleFrom(target) then continue end
-                    local colour, role = roleBinding:Resolve(player, options.Colour.Value)
-                    local shown = options["Display name"].Value and player.DisplayName or player.Name
-                    local details = {}
-                    if options["Account name"].Value and shown ~= player.Name then table.insert(details, "@" .. player.Name) end
-                    if options["Show role"].Value and role then table.insert(details, role) end
 
-                    if options["Held tool"].Value then
-                        local tool = target.Character:FindFirstChildOfClass("Tool")
-                        if tool then table.insert(details, tool.Name) end
+    local card: any
+    local function clear(): ()
+        render:ReleaseAll(layer)
+        table.clear(shown)
+        layer.Visible = false
+    end
+
+    card = framework.Categories.Visuals:CreateModule({
+        Name = "PlayerArrows",
+        Category = "Render",
+        ConfigKey = "Universal.Arrows",
+        Order = 3,
+        Tooltip = "Points toward players outside the camera view.",
+        Function = function(enabled: boolean): ()
+            layer.Visible = enabled
+            if not enabled then
+                clear()
+                card:SetStatus(nil)
+                return
+            end
+            card:Render(function(): ()
+                local camera: Camera? = currentWorkspace.CurrentCamera
+                if not camera then
+                    render:ReleaseAll(layer)
+                    table.clear(shown)
+                    return
+                end
+                local viewport: Vector2 = camera.ViewportSize
+                local centre: Vector2 = Vector2.new(viewport.X / 2, viewport.Y / 2)
+                local radius: number = math.max(40, math.min(viewport.X, viewport.Y) * 0.4)
+                local seen: {[Player]: boolean} = {}
+                local count: number = 0
+                for _, target: any in ipairs(entity:Refresh()) do
+                    local player: Player = target.Player
+                    local friendly: boolean = target.IsFriendly
+                    if not friendly
+                        and teamCheck
+                        and type(teamCheck.isSameTeam) == "function" then
+                        friendly = teamCheck.isSameTeam(player)
                     end
-                    seen[player] = true; tracked[player] = true; count += 1
-                    local drawing = render:Set(layer, player)
+                    if (not card.Options["Teammates"].Value and friendly)
+                        or protectedTargets.isProtected(player)
+                        or not target.Humanoid
+                        or target.Humanoid.Health <= 0
+                        or not target.RootPart
+                        or target.Distance > card.Options["Max distance"].Value then
+                        render:Release(layer, player)
+                        continue
+                    end
+                    local projected: Vector3, onScreen: boolean =
+                        camera:WorldToViewportPoint(target.RootPart.Position)
+                    if onScreen then
+                        render:Release(layer, player)
+                        continue
+                    end
+                    local drawing: any = render:Set(layer, player)
+                    local delta: Vector2 = Vector2.new(projected.X, projected.Y) - centre
+                    if projected.Z < 0 then
+                        delta = Vector2.new(-delta.X, -delta.Y)
+                    end
+                    if delta.Magnitude < 0.001 then
+                        delta = Vector2.new(0, -1)
+                    end
+                    local direction: Vector2 = delta.Unit
+                    local perpendicular: Vector2 = Vector2.new(-direction.Y, direction.X)
+                    local tip: Vector2 = centre + direction * radius
+                    local back: Vector2 = tip - direction * 16
+                    -- Colour priority: the game's role colour when roles are
+                    -- known (green by default otherwise), then teammates in
+                    -- their team colour while the team-colour option is on.
+                    local roleColourForTarget: Color3? = roleColour(player)
+                    local colour: Color3 = roleColourForTarget
+                        or (card.Options["Team colours"].Value
+                            and friendly
+                            and player.Team
+                            and player.Team.TeamColor.Color
+                            or card.Options["Colour"].Value)
+                    drawing:Line("Arrow", 1, tip, back + perpendicular * 8, 2, colour)
+                    drawing:Line("Arrow", 2, tip, back - perpendicular * 8, 2, colour)
+                    drawing:HideLines("Arrow", 3, 8)
+                    if card.Options["Distance"].Value then
+                        drawing:Label(
+                            "Distance",
+                            "[" .. tostring(math.round(target.Distance)) .. "]",
+                            tip - direction * 26,
+                            0.5,
+                            12,
+                            colour,
+                            true
+                        )
+                    else
+                        drawing:HideLabel("Distance")
+                    end
                     drawing:Show(true)
-                    local size = math.round(options["Text size"].Value)
-                    if #details > 0 then shown ..= " [" .. table.concat(details, "] [") .. "]" end
-                    if options.Distance.Value then shown = "[" .. tostring(math.round(target.Distance)) .. "] " .. shown end
-                    local y = math.max(point.Y, size + 16)
-                    drawing:Label("Name", shown, Vector2.new(point.X, y), 1, size, colour, options.Background.Value)
-                    local label = drawing.labels.Name
-                    if label then
-                        if not drawing.flatNametag then
-                            for _, child in ipairs(label:GetChildren()) do
-                                if child:IsA("UICorner") or child:IsA("UIStroke") then child:Destroy()
-                                elseif child:IsA("UIPadding") then
-                                    child.PaddingLeft, child.PaddingRight = UDim.new(0,4), UDim.new(0,4)
-                                end
-                            end
-                            drawing.flatNametag = true
-                        end
-                        -- v139.1: these are constant. Re-assigning Font in
-                        -- particular re-shapes the glyphs of every label every
-                        -- single frame.
-                        if label.Font ~= Enum.Font.Arial then
-                            label.Font = Enum.Font.Arial
-                        end
-                        if label.BackgroundColor3 ~= BLACK then
-                            label.BackgroundColor3 = BLACK
-                        end
-                        local plate: number = options.Background.Value and 0.5 or 1
-                        if label.BackgroundTransparency ~= plate then
-                            label.BackgroundTransparency = plate
-                        end
-                        if label.TextStrokeTransparency ~= 1 then
-                            label.TextStrokeTransparency = 1
-                        end
+                    seen[player] = true
+                    count += 1
+                end
+                for player: Player in pairs(shown) do
+                    if not seen[player] then
+                        render:Release(layer, player)
                     end
-                    fit(drawing, "Name", shown, size, camera.ViewportSize)
-                    drawing:HideLabel("Details")
                 end
-                for player in pairs(tracked) do
-                    if not seen[player] then render:Release(layer,player); tracked[player] = nil end
-                end
+                shown = seen
                 card:SetStatus(tostring(count))
             end)
-        end})
-    card:CreateToggle({Name = "Display name", Default = true})
-    card:CreateToggle({Name = "Account name", Default = false, Show = {Option = "Display name"}})
-    card:CreateToggle({Name = "Distance", Default = false})
-    card:CreateToggle({Name = "Show role", Default = false})
-    card:CreateToggle({Name = "Held tool", Default = false})
-    card:CreateToggle({Name = "Background", Default = true})
-    card:CreateSlider({Name = "Text size", Min = 10, Max = 24, Default = 14})
-    card:CreateColor({Name = "Colour", Default = Color3.fromRGB(85, 255, 85)})
-    card:CreateSlider({Name = "Max distance", Min = 50, Max = 5000, Default = 1000})
-    card:CreateToggle({Name = "Through walls", Default = true})
-    card:CreateToggle({Name = "Teammates", Default = true})
-    roleBinding = context.services.gameRoles:Bind(card)
-    card.OptionFilter = function(name)
-        if name == "Show role" then return roleBinding.provider ~= nil end
-        return not (name == "Teammates" and roleBinding.provider and roleBinding.provider.ReplacesTeams)
-    end
-    card:RefreshVisibility()
-    activeCard, cleanup = card, clear
+            card:Clean(clear)
+        end,
+    })
+
+    card:CreateColor({Name = "Colour", Default = Color3.fromRGB(85, 255, 85), Tooltip = "Base arrow colour. Arrows use role colours instead whenever the game knows roles."})
+    card:CreateToggle({Name = "Distance", Default = true})
+    card:CreateSlider({Name = "Max distance", Min = 25, Max = 2000, Step = 25, Default = 500})
+    card:CreateToggle({Name = "Teammates", Default = false, Tooltip = "Also point at teammates. The advanced team check decides who counts."})
+    card:CreateToggle({Name = "Team colours", Default = false, Tooltip = "Teammates point in their Roblox team colour; everyone else keeps the base colour. Role colours always win."})
+
+    activeCard = card
     Module.Initialized = true
     return card
 end
-function Module.destroy()
-    if activeCard and activeCard.Enabled then activeCard:Toggle(false) end
-    if cleanup then cleanup() end
-    if roleBinding then roleBinding:Destroy() end
-    activeCard, cleanup, roleBinding = nil, nil, nil
+
+function Module.destroy(): ()
+    if activeCard and activeCard.Enabled then
+        activeCard:Toggle(false)
+    end
+    activeCard = nil
     Module.Initialized = false
 end
+
 return Module
 
 ]],
@@ -42879,6 +34888,173 @@ end
 return Module
 
 ]],
+        ["src/games/universal/Render/Waypoints.lua"] = [[
+-- Vape-style world waypoints, with names / Save here instead of encoded coordinates.
+local Module = {Name="Waypoints",Initialized=false}
+local card, clear, inputConnection, services
+function Module.init(context)
+    local host, render = context.host, context.render
+    services = context.services
+    local menu = services.menu
+    local layer = render:Layer("MarkersLayer")
+    local key = "Universal.Markers.Places." .. tostring(game.PlaceId)
+    local config = host.configData
+    local points = {}
+    local stored = config and config.values[key]
+    if type(stored) ~= "table" then stored = {} end
+    local loaded = 0
+    for name, position in pairs(stored) do
+        if type(name)=="string" and type(position)=="table" and loaded < 128 then
+            local x,y,z=tonumber(position[1]),tonumber(position[2]),tonumber(position[3])
+            if x and y and z and x==x and y==y and z==z and math.max(math.abs(x),math.abs(y),math.abs(z)) < 1e7 then
+                points[name]={x,y,z,position[4]=="surface" and "surface" or nil}; loaded += 1
+            end
+        end
+    end
+    local listeners = {}
+    local function pointNames()
+        local names={};for name in pairs(points) do table.insert(names,name) end;table.sort(names);return names
+    end
+    services.points = {
+        Names=pointNames,
+        Get=function(name)
+            local data=points[name]
+            if data then return Vector3.new(data[1],data[2],data[3]),data[4]=="surface" end
+        end,
+        Subscribe=function(callback)
+            listeners[callback]=true
+            return function() listeners[callback]=nil end
+        end,
+    }
+    local list, tracked = nil, {}
+    local picking, pickName, pickMenuVisible = false, nil, false
+    local function finishPick(status, reopen)
+        local wasPicking = picking
+        picking = false
+        if card then card:SetStatus(status) end
+        if wasPicking and pickMenuVisible and reopen ~= false then menu.setVisible(true) end
+        pickMenuVisible = false
+    end
+    local function save()
+        if config then config.values[key]=points;if host.queueConfigSave then host.queueConfigSave() end end
+        for callback in pairs(listeners) do callback() end
+    end
+    clear=function(reopen) render:ReleaseAll(layer);table.clear(tracked);layer.Visible=false;finishPick(nil,reopen) end
+    card=context.framework.Categories.Render:CreateModule({Name="Waypoints",Category="Render",ConfigKey="Universal.Markers",
+        Tooltip="Save your standing coordinates or mark a surface. Points are shared with Teleport and kept per game.",Function=function(enabled)
+            if not enabled then clear();return end
+            layer.Visible=true;card:Clean(clear)
+            card:Render(function()
+                local camera=(host.workspace or workspace).CurrentCamera
+                if not camera then clear();return end
+                layer.Visible=true
+                local seen={}
+                for name, data in pairs(points) do
+                    if not list:IsSelected(name) then continue end
+                    local position=Vector3.new(data[1],data[2],data[3])
+                    local at=render:Project(camera,position)
+                    if not at or at.X<0 or at.Y<0 or at.X>camera.ViewportSize.X or at.Y>camera.ViewportSize.Y then continue end
+                    local text=name
+                    if card.Options.Distance.Value then text ..= " [" .. math.round((camera.CFrame.Position-position).Magnitude) .. "]" end
+                    local drawing=render:Set(layer,name)
+                    drawing:Show(true)
+                    drawing:Label("Marker",text,Vector2.new(at.X,at.Y),1,14,card.Options.Colour.Value,true)
+                    seen[name],tracked[name]=true,true
+                end
+                for name in pairs(tracked) do if not seen[name] then render:Release(layer,name);tracked[name]=nil end end
+            end)
+        end})
+    local function pointName()
+        return string.sub(string.match(card.Options.Name.Value or "","^%s*(.-)%s*$") or "",1,48)
+    end
+    local function nextPointName()
+        local base=pointName()
+        local index=1
+        while true do
+            local suffix=base=="" and tostring(index) or " #"..index
+            local name=(base=="" and "Point " or string.sub(base,1,48-#suffix))..suffix
+            if not points[name] then return name end
+            index+=1
+        end
+    end
+    local function savedName()
+        local name=pointName()
+        return name~="" and name or nextPointName()
+    end
+    local function storePoint(position,name,surface)
+        if name=="" then card:Notify("Enter a point name.");return false end
+        if not position or position.X~=position.X or position.Y~=position.Y or position.Z~=position.Z
+            or math.max(math.abs(position.X),math.abs(position.Y),math.abs(position.Z))>=1e7 then
+            card:Notify("Position unavailable. Use coordinates in the form x, y, z.");return false
+        end
+        local count=0;for _ in pairs(points) do count+=1 end
+        if count>=128 and not points[name] then card:Notify("Marker limit reached (128). Delete a point first.");return false end
+        points[name]={position.X,position.Y,position.Z,surface and "surface" or nil};save();list:Refresh();list:Set(name,true)
+        card:SetStatus(name);return true
+    end
+    card:CreateTextBox({Name="Name",Default="",Placeholder="Home, exit, meeting spot..."})
+    card:CreateButton({Name="Save here",Tooltip="Save your character standing x, y, z here, not the camera position.",Function=function()
+        local character=host.LocalPlayer.Character
+        local root=character and character:FindFirstChild("HumanoidRootPart")
+        storePoint(root and root.Position,savedName())
+    end})
+    card:CreateButton({Name="Touch",Tooltip="Hides the menu to pick a surface. Escape cancels; new points are numbered, never overwritten. Works while OFF too.",Function=function()
+        if picking then finishPick();return end
+        pickName=nextPointName()
+        picking=true
+        pickMenuVisible=menu.isVisible()
+        card:SetStatus("Click/tap a surface · Esc cancels")
+        menu.setVisible(false)
+    end})
+    if config and config.values["Universal.Markers.Point"]==nil then
+        config.values["Universal.Markers.Point"]=config.values["Universal.Markers.Places"]
+    end
+    list=card:CreateList({Name="Point",Items=pointNames,Default=pointNames(),
+        EmptyText="No points. Use Save here or Touch.",OnRemove=function(name)
+            if not points[name] then return end
+            list:Set(name,false);points[name]=nil;save();list:Refresh()
+            render:Release(layer,name);tracked[name]=nil
+        end})
+    card:CreateToggle({Name="Manual coordinates",Default=false})
+    card:CreateTextBox({Name="Coordinates",Default="",Placeholder="x, y, z",Show={Option="Manual coordinates",Values={true}}})
+    card:CreateButton({Name="Save coordinates",Show={Option="Manual coordinates",Values={true}},Function=function()
+        local x,y,z=string.match(card.Options.Coordinates.Value or "","^%s*([%+%-%.%deE]+)%s*,%s*([%+%-%.%deE]+)%s*,%s*([%+%-%.%deE]+)%s*$")
+        x,y,z=tonumber(x),tonumber(y),tonumber(z)
+        storePoint(x and y and z and Vector3.new(x,y,z) or nil,savedName())
+    end})
+    card:CreateToggle({Name="Distance",Default=true})
+    card:CreateColor({Name="Colour",Default=Color3.fromRGB(85,255,85)})
+    inputConnection=host.UserInputService.InputBegan:Connect(function(event,processed)
+        if not picking then return end
+        if event.KeyCode==Enum.KeyCode.Escape then
+            finishPick();return
+        end
+        if processed or host.UserInputService:GetFocusedTextBox() then return end
+        if event.UserInputType~=Enum.UserInputType.MouseButton1 and event.UserInputType~=Enum.UserInputType.Touch then return end
+        local camera=(host.workspace or workspace).CurrentCamera
+        if not camera then return end
+        local params=RaycastParams.new()
+        params.FilterType=Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances=host.LocalPlayer.Character and {host.LocalPlayer.Character} or {}
+        params.RespectCanCollide=true;params.IgnoreWater=true
+        local ray=camera:ScreenPointToRay(event.Position.X,event.Position.Y)
+        local hit=(host.workspace or workspace):Raycast(ray.Origin,ray.Direction*5000,params)
+        if hit and storePoint(hit.Position,pickName,true) then finishPick(pickName)
+        else card:SetStatus("No surface · tap again") end
+    end)
+    Module.Initialized=true
+    return card
+end
+function Module.destroy()
+    if clear then clear(false) end
+    if card and card.Enabled then card:Toggle(false) end
+    if inputConnection then inputConnection:Disconnect();inputConnection=nil end
+    if services then services.points=nil end
+    card,clear,services=nil,nil,nil;Module.Initialized=false
+end
+return Module
+
+]],
         ["src/games/universal/Render/XRay.lua"] = [[
 -- Vape Xray's kept-part list, with bounded updates and owned-only restoration.
 local Module = {Name="XRay",PlaceId=0,Initialized=false}
@@ -42965,7 +35141,7 @@ function Module.init(context)
             end
         end
     end
-    card=context.framework.Categories.Render:CreateModule({Name="X-Ray",Category="Render",ConfigKey="Universal.XRay",
+    card=context.framework.Categories.Render:CreateModule({Name="XRay",Category="Render",ConfigKey="Universal.XRay",
         Tooltip="Fade map parts locally. Keep named objects visible; never fade characters or held tools.",Function=function(enabled)
             restoreAll();table.clear(candidates);table.clear(indexed);cursor=1;pause=0
             if not enabled then card:SetStatus(nil);return end
@@ -42992,62 +35168,6 @@ end
 function Module.destroy()
     if card and card.Enabled then card:Toggle(false) end
     card=nil;Module.Initialized=false
-end
-return Module
-
-]],
-        ["src/games/universal/Render/ZoomUnlocker.lua"] = [[
-local Module = {Name = "ZoomUnlocker", Initialized = false}
-local cleanup
-
-function Module.init(context)
-    local host, player = context.host, context.host.LocalPlayer
-    local access = context.services.cameraAccess
-    local settings = {minimum=0.5, maximum=400, firstPerson=true, walls=false}
-    local original, feature
-    local function bounds(minimum,maximum)
-        if player.CameraMinZoomDistance > maximum then player.CameraMinZoomDistance = minimum end
-        if player.CameraMaxZoomDistance ~= maximum then player.CameraMaxZoomDistance = maximum end
-        if player.CameraMinZoomDistance ~= minimum then player.CameraMinZoomDistance = minimum end
-    end
-    local function apply()
-        bounds(math.min(settings.minimum,settings.maximum),math.max(settings.minimum,settings.maximum))
-        local mode = settings.firstPerson and Enum.CameraMode.Classic or original.mode
-        if player.CameraMode ~= mode then player.CameraMode = mode end
-        local walls = access:ThroughWalls(settings.walls)
-        feature:SetStatus(settings.walls and (walls and tostring(math.round(settings.maximum)) .. " / walls" or "walls unavailable")
-            or tostring(math.round(settings.maximum)) .. " studs")
-    end
-    cleanup = function()
-        host.disconnectFeatureConnection("ZoomUnlocker")
-        access:ThroughWalls(false)
-        if original then
-            bounds(original.minimum,original.maximum)
-            player.CameraMode = original.mode
-            original = nil
-        end
-    end
-    feature = host.createUniversalFeature("Zoom", "Extend zoom; optionally let the camera pass through walls.", 23, function(enabled)
-        cleanup()
-        if not enabled then feature:SetStatus(nil); return end
-        original = {minimum=player.CameraMinZoomDistance, maximum=player.CameraMaxZoomDistance, mode=player.CameraMode}
-        apply()
-        host.featureConnections.ZoomUnlocker = host.TaskManager:Connect(apply, nil, "Zoom Unlocker")
-    end, {configKey="Universal.ZoomUnlocker", categoryName="Render"})
-    local function update(key,value)
-        settings[key] = value
-        if feature.enabled then apply() end
-    end
-    host.addNumberOption(feature,"Maximum distance",settings.maximum,25,2000,function(value) update("maximum",value) end)
-    host.addNumberOption(feature,"Minimum distance",settings.minimum,0.5,50,function(value) update("minimum",value) end)
-    host.addToggleOption(feature,"Unlock forced first person",settings.firstPerson,function(value) update("firstPerson",value) end)
-    host.addToggleOption(feature,"Through walls",settings.walls,function(value) update("walls",value) end)
-    Module.Initialized = true
-    return feature
-end
-function Module.destroy()
-    if cleanup then cleanup(); cleanup = nil end
-    Module.Initialized = false
 end
 return Module
 
@@ -43122,11 +35242,6 @@ function Module.init(context: any): any
         local registry: any = configuration.registry or universalFeatures
         local sectionName: string = configuration.section
             or (registry == mm2Features and "MM2")
-            or (registry == state.trsFeatures and "TRS")
-            or (registry == state.vdFeatures and "VD")
-            or (registry == state.bedFightFeatures and "BedFight")
-            or (registry == state.bedWarsFeatures and "BedWars")
-            or (registry == state.mvsdFeatures and "MVSD")
             or (registry == movementFeatures and "Movement")
             or "Universal"
         local configKey: string = configuration.configKey
@@ -50594,9 +42709,6 @@ function Module.init(context: any): any
     end
 
     local recognised: string = GAME_CHECK.MM2Active and "MM2"
-        or GAME_CHECK.TRSActive and "TRS"
-        or GAME_CHECK.VDActive and "VD"
-        or GAME_CHECK.BedFightActive and "BedFight"
         or "Universal only"
 
     reinjectHandle = state.wurstOptions.RegisterAction(
@@ -51462,7 +43574,7 @@ function Module.init(context: any): WidgetLibrary
                 button,
                 "RUN",
                 callback,
-                labelText .. " completado",
+                labelText .. " done",
                 "[Random Testing Menu] " .. labelText
             )
         end
@@ -56163,22 +48275,39 @@ function Module.init(context: any): Framework
     }
 
     local function normalizeSearchName(value: any): string
-        return string.lower(tostring(value or "")):gsub("[%s%-%_]", "")
+        return (string.lower(tostring(value or "")):gsub("[%s%-%_]", ""))
     end
+    -- Names a card used to have, and short forms: search still finds them.
+    -- Saved settings do not depend on this; they live under configKey.
+    local FORMER_NAMES: {[string]: string} = {
+        ["Aim Assist"] = "Aimbot",
+        ["Animations"] = "AnimationPlayer",
+        ["Arrows"] = "PlayerArrows",
+        ["ESP"] = "PlayerESP",
+        ["FOV"] = "FieldOfView",
+        ["Freeze Animations"] = "MotionFreeze",
+        ["HP"] = "HealthBars",
+        ["Improve FPS"] = "Optimizer",
+        ["Jump"] = "JumpControl",
+        ["Jump Settings"] = "JumpControl",
+        ["Markers"] = "Waypoints",
+        ["Player Pointers"] = "PlayerArrows",
+        ["Server Settings"] = "ServerTools",
+        ["Speed"] = "SpeedControl",
+        ["Speed Hack"] = "SpeedControl",
+        ["Speed Settings"] = "SpeedControl",
+        ["Spider"] = "WallClimb",
+        ["Wall Crawling"] = "WallClimb",
+        ["Zoom"] = "CameraZoom",
+        ["Zoom Unlocker"] = "CameraZoom",
+    }
     local moduleSearch: any = {
         entries = {},
-        aliases = {
-            esp = "playeresp",
-            playeresp = "playeresp",
-            itemesp = "itemesp",
-            autoclicker = "autoclicker",
-            aimassist = "aimbot",
-            killaura = "killaura",
-            fly = "flight",
-            speed = "speedhack",
-            nofall = "nofall",
-        },
+        aliases = {},
     }
+    for former: string, current: string in pairs(FORMER_NAMES) do
+        moduleSearch.aliases[normalizeSearchName(former)] = normalizeSearchName(current)
+    end
     function moduleSearch.Register(feature: any): ()
         if type(feature) ~= "table" then
             return
@@ -56228,6 +48357,13 @@ function Module.init(context: any): Framework
             end
         end
         table.sort(entry.aliases)
+        if type(feature.searchText) == "string" then
+            for former: string, current: string in pairs(FORMER_NAMES) do
+                if current == feature.name then
+                    feature.searchText ..= " " .. string.lower(former)
+                end
+            end
+        end
         function entry.enabled(): boolean
             return feature.enabled == true
         end
@@ -57034,72 +49170,36 @@ local Manifest: Manifest = {
     cards = {
         -- <arandommenu:cards> managed by tools/card.py
         ["Aimbot"] = "Exploits",
-        ["Anti AFK"] = "World",
-        ["Anti Fling"] = "Utilities",
-        ["Anti Void"] = "Utilities",
-        ["AntiAFK"] = "Other",
-        ["Auto Buy"] = "Other",
-        ["Auto Dribble"] = "Exploits",
-        ["Auto Generator"] = "Other",
-        ["Auto Header"] = "Exploits",
-        ["Auto Parry / Auto Block"] = "Movement",
-        ["Auto Pickup"] = "Other",
+        ["AntiAFK"] = "World",
+        ["AntiFling"] = "Utilities",
         ["Auto Shoot"] = "Utilities",
-        ["Auto Swing"] = "Exploits",
-        ["Auto Tackle"] = "Exploits",
-        ["Ball Trajectory"] = "Render",
-        ["Bed Nuker"] = "Exploits",
-        ["Best Goal Visual"] = "Render",
         ["Blurt Roles"] = "World",
-        ["Cooldown Modifier"] = "Exploits",
-        ["Damage Boost"] = "Exploits",
-        ["Animations"] = "World",
+        ["AnimationPlayer"] = "World",
         ["Disguise"] = "World",
-        ["FOV"] = "Render",
-        ["Fast Vault Optimizer"] = "Movement",
+        ["FieldOfView"] = "Render",
         ["Fling"] = "Exploits",
         ["Fly"] = "Exploits",
-        ["Freeze Animations"] = "Utilities",
+        ["MotionFreeze"] = "Utilities",
         ["Fullbright"] = "Render",
-        ["Goalkeeper Assist"] = "Exploits",
         ["Gravity"] = "World",
         ["Gun Aimbot"] = "Exploits",
-        ["Improve FPS"] = "World",
+        ["Optimizer"] = "World",
         ["Invisibility"] = "Utilities",
-        ["Jump Settings"] = "Exploits",
+        ["JumpControl"] = "Exploits",
         ["KillAura"] = "Exploits",
-        ["Killer Hit Aura"] = "Exploits",
-        ["Killer Power Cooldowns"] = "Render",
-        ["Killer Proximity Visualizer"] = "Render",
-        ["Knife Stab"] = "Exploits",
+        ["KnifeStab"] = "Exploits",
         ["Knife Throw"] = "Exploits",
-        ["Large Shoot"] = "Exploits",
-        ["Line of Sight ESP"] = "Render",
-        ["Locker & Hideout Detector"] = "Render",
         ["Noclip"] = "Exploits",
-        ["Noclip (Vaults & Pallets)"] = "Exploits",
         ["Notifications"] = "Utilities",
-        ["Optimize Blind / Flash Protection"] = "Movement",
-        ["Pass Assist"] = "Exploits",
-        ["Power Shot"] = "Exploits",
-        ["Proximity Prompts"] = "Exploits",
-        ["Quick Actions"] = "Other",
-        ["Rejoin Server"] = "Other",
-        ["Round Info"] = "Render",
-        ["Scaffold"] = "Movement",
-        ["Server Aura"] = "Exploits",
-        ["Server Miner"] = "Other",
-        ["Server Scaffold"] = "Movement",
-        ["Server Settings"] = "Utilities",
-        ["Shoot Assist"] = "Exploits",
-        ["Silent Steps / Anti-Sound"] = "Movement",
-        ["Speed Settings"] = "Exploits",
+        ["ProximityPrompts"] = "Exploits",
+        ["RejoinServer"] = "Other",
+        ["ServerTools"] = "Utilities",
+        ["SpeedControl"] = "Exploits",
         ["Spider"] = "Exploits",
         ["Teleport"] = "Utilities",
         ["Time Changer"] = "Render",
-        ["WalkSpeed Hack"] = "Exploits",
-        ["X-Ray"] = "Render",
-        ["Zoom Unlocker"] = "Render",
+        ["XRay"] = "Render",
+        ["CameraZoom"] = "Render",
         -- </arandommenu:cards>
     },
 
@@ -57131,53 +49231,48 @@ local Manifest: Manifest = {
     },
     modules = {
         -- <arandommenu:modules> managed by tools/card.py
-        {path = "src/games/universal/Combat/AimAssist.lua", name = "Aimbot", category = "Exploits"},
-        {path = "src/games/universal/Blatant/Swim.lua", name = "Air Swim", category = "Exploits"},
-        {path = "src/games/universal/Movement/AirWalk.lua", name = "Air Walk", category = "Exploits"},
-        {path = "src/games/universal/Other/AntiAfk.lua", name = "Anti AFK", category = "World"},
-        {path = "src/games/universal/Movement/AntiFling.lua", name = "Anti Fling", category = "Utilities"},
+        {path = "src/games/universal/Combat/Aimbot.lua", name = "Aimbot", category = "Exploits"},
+        {path = "src/games/universal/Blatant/AirSwim.lua", name = "AirSwim", category = "Exploits"},
+        {path = "src/games/universal/Movement/AirWalk.lua", name = "AirWalk", category = "Exploits"},
+        {path = "src/games/universal/Other/AntiAFK.lua", name = "AntiAFK", category = "World"},
+        {path = "src/games/universal/Movement/AntiFling.lua", name = "AntiFling", category = "Utilities"},
         {path = "src/games/universal/Render/Chams.lua", name = "Chams", category = "Render"},
-        {path = "src/games/universal/Other/Animations.lua", name = "Animations", category = "World"},
+        {path = "src/games/universal/Other/AnimationPlayer.lua", name = "AnimationPlayer", category = "World"},
         {path = "src/games/universal/Other/Disguise.lua", name = "Disguise", category = "World"},
         {path = "src/games/universal/Blatant/Fly.lua", name = "Fly", category = "Exploits"},
-        {path = "src/games/universal/Render/FieldOfView.lua", name = "FOV", category = "Render"},
+        {path = "src/games/universal/Render/FieldOfView.lua", name = "FieldOfView", category = "Render"},
         {path = "src/games/universal/Render/FreeCam.lua", name = "FreeCam", category = "World"},
-        {path = "src/games/universal/Movement/FreezeMovements.lua", name = "Freeze Animations", category = "Utilities"},
+        {path = "src/games/universal/Movement/MotionFreeze.lua", name = "MotionFreeze", category = "Utilities"},
         {path = "src/games/universal/Render/Fullbright.lua", name = "Fullbright", category = "Render"},
         {path = "src/games/universal/Movement/Gravity.lua", name = "Gravity", category = "World"},
-        {path = "src/games/universal/Render/HP.lua", name = "HP", category = "Render"},
-        {path = "src/games/universal/Other/ImproveFps.lua", name = "Improve FPS", category = "World"},
-        {path = "src/games/universal/Movement/InfiniteJump.lua", name = "Infinite Jump", category = "Exploits"},
-        {path = "src/games/universal/Blatant/Invisible.lua", name = "Invisibility", category = "Utilities"},
-        {path = "src/games/universal/Render/ItemRender.lua", name = "ItemESP", category = "Render"},
-        {path = "src/games/universal/Movement/Jump.lua", name = "Jump Settings", category = "Exploits"},
+        {path = "src/games/universal/Render/HealthBars.lua", name = "HealthBars", category = "Render"},
+        {path = "src/games/universal/Other/Optimizer.lua", name = "Optimizer", category = "World"},
+        {path = "src/games/universal/Movement/InfiniteJump.lua", name = "InfiniteJump", category = "Exploits"},
+        {path = "src/games/universal/Blatant/Invisibility.lua", name = "Invisibility", category = "Utilities"},
+        {path = "src/games/universal/Render/ItemESP.lua", name = "ItemESP", category = "Render"},
+        {path = "src/games/universal/Movement/JumpControl.lua", name = "JumpControl", category = "Exploits"},
         {path = "src/games/universal/Combat/KillAura.lua", name = "KillAura", category = "Exploits"},
-        {path = "src/games/universal/Render/Markers.lua", name = "Markers", category = "Render"},
-        {path = "src/games/universal/Render/Nametags.lua", name = "Nametags", category = "Render"},
+        {path = "src/games/universal/Render/Waypoints.lua", name = "Waypoints", category = "Render"},
+        {path = "src/games/universal/Render/NameTags.lua", name = "NameTags", category = "Render"},
         {path = "src/games/universal/Blatant/Noclip.lua", name = "Noclip", category = "Exploits"},
-        {path = "src/games/universal/Render/NPCESP.lua", name = "NPCESP", category = "Render"},
-        {path = "src/games/universal/Render/Arrows.lua", name = "Player Pointers", category = "Render"},
+        {path = "src/games/universal/Render/NpcESP.lua", name = "NpcESP", category = "Render"},
+        {path = "src/games/universal/Render/PlayerArrows.lua", name = "PlayerArrows", category = "Render"},
         {path = "src/games/universal/Render/PlayerESP.lua", name = "PlayerESP", category = "Render"},
-        {path = "src/games/universal/Other/ProximityPrompts.lua", name = "Proximity Prompts", category = "Exploits"},
-        {path = "src/games/universal/Other/RejoinServer.lua", name = "Rejoin Server", category = "Utilities"},
-        {path = "src/games/universal/Other/ServerSettings.lua", name = "Server Settings", category = "Utilities"},
+        {path = "src/games/universal/Other/ProximityPrompts.lua", name = "ProximityPrompts", category = "Exploits"},
+        {path = "src/games/universal/Other/RejoinServer.lua", name = "RejoinServer", category = "Utilities"},
+        {path = "src/games/universal/Other/ServerTools.lua", name = "ServerTools", category = "Utilities"},
         {path = "src/games/universal/Render/Spectate.lua", name = "Spectate", category = "World"},
-        {path = "src/games/universal/Movement/Speed.lua", name = "Speed Settings", category = "Exploits"},
-        {path = "src/games/universal/Movement/ClickTeleport.lua", name = "Teleport", category = "Utilities"},
-        {path = "src/games/universal/Blatant/WalkFling.lua", name = "Walk Fling", category = "Exploits"},
-        {path = "src/games/universal/Blatant/Spider.lua", name = "Wall Crawling", category = "Exploits"},
-        {path = "src/games/universal/Render/XRay.lua", name = "X-Ray", category = "Render"},
-        {path = "src/games/universal/Render/ZoomUnlocker.lua", name = "Zoom", category = "Render"},
+        {path = "src/games/universal/Movement/SpeedControl.lua", name = "SpeedControl", category = "Exploits"},
+        {path = "src/games/universal/Movement/Teleport.lua", name = "Teleport", category = "Utilities"},
+        {path = "src/games/universal/Blatant/WalkFling.lua", name = "WalkFling", category = "Exploits"},
+        {path = "src/games/universal/Blatant/WallClimb.lua", name = "WallClimb", category = "Exploits"},
+        {path = "src/games/universal/Render/XRay.lua", name = "XRay", category = "Render"},
+        {path = "src/games/universal/Render/CameraZoom.lua", name = "CameraZoom", category = "Render"},
         -- </arandommenu:modules>
     },
 
     gamePlaces = {
-        {placeId = 71480482338212, module = "BedFight", displayName = "Bed Fight"},
         {placeId = 142823291, module = "MM2", displayName = "Murder Mystery 2"},
-        {placeId = 14315258385, module = "TRS", displayName = "The Regular Show"},
-        {placeId = 93978595733734, module = "VD", displayName = "Virtual Dealer"},
-        {placeId = 92876937625630, module = "X2Duels", displayName = "X2 Duels (Legacy)"},
-        {placeId = 135856908115931, module = "X2Duels", displayName = "X2 Duels"},
     },
 
     gameModules = {
@@ -57203,22 +49298,6 @@ local Manifest: Manifest = {
             "src/games/MM2/Other/GunAura.lua",
             "src/games/MM2/Other/AutoWin.lua",
             "src/games/MM2/Other/GetAllEmotes.lua",
-        },
-        VD = {
-            "src/games/VD/base.lua",
-        },
-        BedFight = {
-            "src/games/BedFight/base.lua",
-            "src/games/BedFight/Combat/AutoSwing.lua",
-            "src/games/BedFight/Render/RoundInfo.lua",
-        },
-        X2Duels = {
-            "src/games/X2Duels/Rules.lua",
-            "src/games/X2Duels/base.lua",
-            "src/games/X2Duels/Other/AutoFarm.lua",
-        },
-        TRS = {
-            "src/games/TRS/base.lua",
         },
     },
 }

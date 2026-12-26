@@ -7,7 +7,7 @@ export type Runtime = {
 }
 
 local Module = {
-    Name = "NPCESP",
+    Name = "NpcESP",
     PlaceId = 0,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -253,7 +253,7 @@ function Module.init(context: Runtime): any
 
     local card: any
     card = framework.Categories.Visuals:CreateModule({
-        Name = "NPCESP",
+        Name = "NpcESP",
         Category = "Render",
         ConfigKey = "Universal.NPCESP",
         Order = 4,

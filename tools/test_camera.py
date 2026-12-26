@@ -130,6 +130,7 @@ local spectateRoot={Position=Vector3.new(100,20,30)}
 local spectateHumanoid={Health=100}
 local spectator={Name='Target',Character={FindFirstChild=function() return spectateRoot end,FindFirstChildOfClass=function() return spectateHumanoid end}}
 host.Players.GetPlayers=function() return {player,spectator} end
+free.Options.Glide.Value=0 -- exact distances below; gliding has its own check in test_comfort_modules
 local initialFrame,initialFocus=camera.CFrame,camera.Focus
 free:Toggle(true);step(.02);assert(humanoid.move.Magnitude==0 and not nativeTouch.Enabled)
 flush();step(.02);assert(not controls.controlsEnabled and camera.CameraType=='Scriptable')
@@ -208,7 +209,7 @@ end
 host.addNumberOption=function(_,name,_,_,_,callback) options[name]=callback end
 host.addToggleOption=function(_,name,_,callback) options[name]=callback end
 player.CameraMinZoomDistance,player.CameraMaxZoomDistance,player.CameraMode=60,128,'LockFirstPerson'
-local Zoom='''+module('src/games/universal/Render/ZoomUnlocker.lua')+r''' 
+local Zoom='''+module('src/games/universal/Render/CameraZoom.lua')+r''' 
 Zoom.init({host=host,services=host.services})
 zoom:Toggle(true);assert(player.CameraMinZoomDistance==.5 and player.CameraMaxZoomDistance==400 and player.CameraMode=='Classic')
 options['Through walls'](true);assert(occlusion.Update~=originalUpdate)

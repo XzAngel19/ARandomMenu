@@ -6,7 +6,7 @@ export type Runtime = {
 }
 
 local Module = {
-    Name = "ClickTeleport",
+    Name = "Teleport",
     PlaceId = 0,
     Events = {} :: {[string]: any},
     Initialized = false,

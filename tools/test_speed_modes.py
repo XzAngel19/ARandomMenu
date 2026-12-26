@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 from test_mm2_precision import PRELUDE
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = (ROOT/'src/games/universal/Movement/Speed.lua').read_text()
+SOURCE = (ROOT/'src/games/universal/Movement/SpeedControl.lua').read_text()
 script = PRELUDE + r'''
 Enum.HumanoidStateType={Running='Running',Jumping='Jumping',Climbing='Climbing',Swimming='Swimming',Physics='Physics',PlatformStanding='PlatformStanding'}
 local paramCount=0

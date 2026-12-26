@@ -110,7 +110,7 @@ function framework.Categories.Visuals:CreateModule(def)
 end
 local function near(a,b) assert(math.abs(a-b)<1e-6,tostring(a)..' != '..tostring(b)) end
 '''
-for name,path in [('Roles','src/libraries/GameRoles.lua'),('Render','src/libraries/Render.lua'),('ESP','src/games/universal/Render/PlayerESP.lua'),('Chams','src/games/universal/Render/Chams.lua'),('Names','src/games/universal/Render/Nametags.lua'),('HP','src/games/universal/Render/HP.lua')]:
+for name,path in [('Roles','src/libraries/GameRoles.lua'),('Render','src/libraries/Render.lua'),('ESP','src/games/universal/Render/PlayerESP.lua'),('Chams','src/games/universal/Render/Chams.lua'),('Names','src/games/universal/Render/NameTags.lua'),('HP','src/games/universal/Render/HealthBars.lua')]:
  script+='\nlocal '+name+'=(function()\n'+(ROOT/path).read_text()+'\nend)()\n'
 script+=r'''
 local roles=Roles.init(host)

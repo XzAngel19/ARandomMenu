@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Execute the real v193 "Server Settings" card against mocked services.
+"""Execute the real v193 "ServerTools" card against mocked services.
 
 What this proves:
 
-  * the card registers in Utilities and "Rejoin Server" is GONE;
+  * the card registers in Utilities and "RejoinServer" is GONE;
   * the readout is a LIVE section of stat rows (AutoFarm's "Overlay Info" style)
     with server data only: Server, Players, In server, Uptime, Server time,
     Place -- no Build, no Round, no You, and no floating window;
@@ -28,14 +28,14 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = (ROOT / "src/games/universal/Other/ServerSettings.lua").read_text(encoding="utf-8")
+SOURCE = (ROOT / "src/games/universal/Other/ServerTools.lua").read_text(encoding="utf-8")
 MANIFEST = (ROOT / "src/libraries/Manifest.lua").read_text(encoding="utf-8")
 
-assert '"src/games/universal/Other/ServerSettings.lua"' in MANIFEST, (
-    "Server Settings must be in the universal load list"
+assert '"src/games/universal/Other/ServerTools.lua"' in MANIFEST, (
+    "ServerTools must be in the universal load list"
 )
-assert '["Server Settings"] = "Utilities"' in MANIFEST, "Server Settings lives in Utilities"
-assert 'addActionOption(card, "Rejoin Server"' not in SOURCE, "v192: Rejoin is removed"
+assert '["ServerTools"] = "Utilities"' in MANIFEST, "ServerTools lives in Utilities"
+assert 'addActionOption(card, "RejoinServer"' not in SOURCE, "v192: Rejoin is removed"
 assert "excludeFullServers" not in SOURCE.split("-- v193")[0], "v193: no unneeded endpoint flag is sent"
 assert "&excludeFullServers" not in SOURCE, "v193: the endpoint URL sends no extra flag"
 
@@ -104,7 +104,13 @@ local serverPages = {
 local lastEndpoint = nil
 local currentAnswer = { data = {} }
 local httpBlocked = false
+local rootPlace, detailRequests = nil, 0
 local function HttpGet(_self, url)
+    if string.find(url, "universeIds=", 1, true) then
+        detailRequests += 1
+        currentAnswer = { data = { { rootPlaceId = rootPlace } } }
+        return "{}"
+    end
     lastEndpoint = url
     if httpBlocked then
         error("http blocked")
@@ -221,7 +227,7 @@ end
 Module.init({ host = host, services = {} })
 local card = state.serverSettingsCard
 assert(card, "the card publishes itself as state.serverSettingsCard")
-eq(card.name, "Server Settings", "card name")
+eq(card.name, "ServerTools", "card name")
 eq(card.configuration.categoryName, "Utilities", "card window")
 eq(#information, 1, "one information row explains what a client cannot do")
 
@@ -229,7 +235,7 @@ for _, label in ipairs({ "Copy Job ID", "Hop: smallest server",
     "Hop: largest server", "Hop: random server" }) do
     assert(actions[label], "missing action: " .. label)
 end
-assert(actions["Rejoin Server"] == nil, "v192: Rejoin Server is gone")
+assert(actions["RejoinServer"] == nil, "v192: RejoinServer is gone")
 
 -- The readout is a live "Overlay Info" section, with server data only.
 eq(#sections, 1, "one section holds the readout")
@@ -250,12 +256,12 @@ eq(statValues["Server time"], "01:02:03", "the Server time row shows the server 
 eq(statValues["Place"], "Murder Mystery 2", "the Place row names the place")
 assert(string.find(statValues["In server"], "P1", 1, true), "the In server row lists names")
 
--- A subplace is marked as one.
-game.GameId = 999999
-now += 1
-featureConnections.ServerSettingsTick.fn(1)
-eq(statValues["Place"], "Murder Mystery 2 · subplace", "a subplace says so")
-game.GameId = placeId
+-- The web is asked once per session, however long the readout runs.
+for _ = 1, 30 do
+    now += 1
+    featureConnections.ServerSettingsTick.fn(1)
+end
+eq(detailRequests, 1, "place details are requested once, not every second")
 
 -- The ticker is created at init and never dropped, not even with the card off.
 assert(featureConnections.ServerSettingsTick, "the readout ticks from init")
@@ -339,7 +345,16 @@ eq(statValues["Players"], "1 / 12", "the Players row follows the roster")
 Module.destroy()
 eq(state.serverSettingsCard, nil, "destroy clears the exported card")
 eq(featureConnections.ServerSettingsTick, nil, "destroy drops the readout")
-print("PASS Server Settings: live Overlay Info rows (never stopping), place + subplace, hops with a real slot over several pages, full-list fallback, cooldown, no rejoin")
+-- A subplace is any place but the experience's root place. GameId is the
+-- experience, so comparing it with PlaceId marked every place as a subplace.
+rootPlace = placeId + 1
+statLabels, statValues = {}, statValues
+Module.init({ host = host, services = {} })
+now += 1
+featureConnections.ServerSettingsTick.fn(1)
+eq(statValues["Place"], "Murder Mystery 2 · subplace", "a subplace says so")
+Module.destroy()
+print("PASS ServerTools: live Overlay Info rows (never stopping), place + subplace, hops with a real slot over several pages, full-list fallback, cooldown, no rejoin")
 '''
 
 with tempfile.TemporaryDirectory(prefix="server-settings-") as temp:
@@ -351,5 +366,5 @@ with tempfile.TemporaryDirectory(prefix="server-settings-") as temp:
         text=True,
     )
     if result.returncode:
-        raise SystemExit(f"Server Settings failed:\n{result.stdout[-6000:]}\n{result.stderr}")
-    print(next(line for line in result.stdout.splitlines() if line.startswith("PASS Server Settings")))
+        raise SystemExit(f"ServerTools failed:\n{result.stdout[-6000:]}\n{result.stderr}")
+    print(next(line for line in result.stdout.splitlines() if line.startswith("PASS ServerTools")))

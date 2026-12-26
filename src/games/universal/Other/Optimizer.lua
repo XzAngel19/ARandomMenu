@@ -5,7 +5,7 @@ export type Runtime = {
 }
 
 local Module = {
-    Name = "ImproveFps",
+    Name = "Optimizer",
     PlaceId = 0,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -39,7 +39,7 @@ function Module.init(context: Runtime): any
     }
     local fpsModeEnabled: boolean = false
     local generation: number = 0
-    local ImproveFpsFeature: any = nil
+    local optimizer: any = nil
     local function selectedEffectCount(): number
         local count: number = 0
         for _name: string, selected: boolean in pairs(fpsSettings) do
@@ -77,13 +77,15 @@ function Module.init(context: Runtime): any
     local playerGui: any = host.PlayerGui
     local scenery: {[any]: boolean} = setmetatable({}, {__mode = "k"})
     local coreGuiCache: {[any]: boolean} = {}
+    local function writeProperty(object: any, property: string, value: any): ()
+        cacheFpsProperty(object, property)
+        object[property] = value
+    end
+    -- Individual protected writes: an unsupported property must not prevent the
+    -- remaining optimizations on that object. No closure per write: a big map
+    -- goes through here tens of thousands of times.
     local function setProperty(object: any, property: string, value: any): ()
-        -- Individual protected writes: an unsupported property must not
-        -- prevent the remaining optimizations on that object.
-        pcall(function()
-            cacheFpsProperty(object, property)
-            object[property] = value
-        end)
+        pcall(writeProperty, object, property, value)
     end
     local function protectedGui(object: any): boolean
         local current = object
@@ -217,20 +219,31 @@ function Module.init(context: Runtime): any
         coreGuiCache = {}
     end
 
-    local function toggleImproveFps(enabled: boolean): ()
+    local function toggleOptimizer(enabled: boolean): ()
         generation += 1
         local token: number = generation
         fpsModeEnabled = enabled
-        for _, name in ipairs({"ImproveFPS", "ImproveFPSLighting", "ImproveFPSGui", "ImproveFPSDistance"}) do
+        for _, name in ipairs({"ImproveFPS", "ImproveFPSLighting", "ImproveFPSGui", "ImproveFPSDistance", "ImproveFPSStatus"}) do
             disconnectFeatureConnection(name)
         end
         restoreFpsObjects()
 
         if not enabled then
-            if ImproveFpsFeature then ImproveFpsFeature:SetStatus(nil) end
+            if optimizer then optimizer:SetStatus(nil) end
             return
         end
-        ImproveFpsFeature:SetStatus(tostring(selectedEffectCount()) .. " options")
+        local summary: string = tostring(selectedEffectCount()) .. " options"
+        optimizer:SetStatus(summary)
+        local performance: any = host.state and host.state.performance
+        if host.TaskManager and performance then
+            local sinceStatus: number = 0
+            featureConnections.ImproveFPSStatus = host.TaskManager:Connect(function(dt: number): ()
+                sinceStatus += dt
+                if sinceStatus < 1 then return end
+                sinceStatus = 0
+                optimizer:SetStatus(string.format("%d FPS · %s", math.round(performance.fps or 0), summary))
+            end, nil, "Optimizer status")
+        end
         if fpsSettings.quality then
             pcall(function() setProperty(settings().Rendering, "QualityLevel", Enum.QualityLevel.Level01) end)
         end
@@ -282,7 +295,7 @@ function Module.init(context: Runtime): any
                     pcall(updateScenery, pending[cursor])
                     cursor += 1
                 end
-            end, nil, "Improve FPS")
+            end, nil, "Optimizer")
         end
         task.spawn(function(): ()
             local scanned = 0
@@ -299,32 +312,42 @@ function Module.init(context: Runtime): any
         end)
     end
 
+    -- Every option change restores the map and scans it again. Options that
+    -- change together (loading a profile, a preset) share one scan.
+    local refreshQueued: boolean = false
     local function refreshFps(): ()
-        if fpsModeEnabled then
-            toggleImproveFps(true)
+        if not fpsModeEnabled or refreshQueued then
+            return
         end
+        refreshQueued = true
+        task.defer(function(): ()
+            refreshQueued = false
+            if fpsModeEnabled then
+                toggleOptimizer(true)
+            end
+        end)
     end
 
-    ImproveFpsFeature = createUniversalFeature(
-        "Improve FPS",
+    optimizer = createUniversalFeature(
+        "Optimizer",
         "Apply only the selected reversible optimizations",
         26,
-        toggleImproveFps,
-        {categoryName = "World"}
+        toggleOptimizer,
+        {categoryName = "World", configKey = "Universal.ImproveFPS"}
     )
-    addToggleOption(ImproveFpsFeature, "Remove textures", true, function(value: boolean): ()
+    addToggleOption(optimizer, "Remove textures", true, function(value: boolean): ()
         fpsSettings.textures = value
         refreshFps()
     end)
-    addToggleOption(ImproveFpsFeature, "Disable particles", true, function(value: boolean): ()
+    addToggleOption(optimizer, "Disable particles", true, function(value: boolean): ()
         fpsSettings.particles = value
         refreshFps()
     end)
-    addToggleOption(ImproveFpsFeature, "Disable shadows", true, function(value: boolean): ()
+    addToggleOption(optimizer, "Disable shadows", true, function(value: boolean): ()
         fpsSettings.shadows = value
         refreshFps()
     end)
-    addToggleOption(ImproveFpsFeature, "Simple materials", false, function(value: boolean): ()
+    addToggleOption(optimizer, "Simple materials", false, function(value: boolean): ()
         fpsSettings.materials = value
         refreshFps()
     end)
@@ -343,17 +366,58 @@ function Module.init(context: Runtime): any
         {"Hide distant scenery", "scenery", "Aggressive: locally hides static map parts beyond 350 studs, updating periodically. May hide distant objectives; collisions remain."},
     }) do
         local key: string = definition[2]
-        addToggleOption(ImproveFpsFeature, definition[1], false, function(value: boolean)
+        addToggleOption(optimizer, definition[1], false, function(value: boolean)
             fpsSettings[key] = value
             refreshFps()
         end, definition[3])
     end
 
+    local OPTION_LABELS: {[string]: string} = {
+        textures = "Remove textures",
+        particles = "Disable particles",
+        shadows = "Disable shadows",
+        materials = "Simple materials",
+        quality = "Lowest render quality",
+        lighting = "Simple lighting",
+        terrain = "Simplify terrain",
+        post = "Disable post effects",
+        guiEffects = "Simplify game UI",
+        geometry = "Low detail meshes",
+    }
+    -- Presets only touch the options above. The ones that hide things you may
+    -- need (game UI, world UI, distant scenery, lights) stay as you left them.
+    local function usePreset(wanted: {[string]: boolean}): ()
+        for key: string, label: string in pairs(OPTION_LABELS) do
+            local value: boolean = wanted[key] == true
+            local optionKey: string = optimizer.configKey .. "." .. label:gsub("%W", "")
+            if host.state and type(host.state.setToggleChecked) == "function" then
+                host.state.setToggleChecked(optionKey, value)
+            end
+            fpsSettings[key] = value
+        end
+        if fpsModeEnabled then
+            refreshFps()
+        elseif type(optimizer.activate) == "function" then
+            optimizer.activate()
+        end
+    end
+    if type(host.addActionOption) == "function" then
+        host.addActionOption(optimizer, "Preset: light", function(): ()
+            usePreset({particles = true, shadows = true, lighting = true, post = true})
+        end, "Keeps textures and materials. Turns Optimizer on.")
+        host.addActionOption(optimizer, "Preset: maximum FPS", function(): ()
+            usePreset({
+                textures = true, particles = true, shadows = true, materials = true, quality = true,
+                lighting = true, terrain = true, post = true, guiEffects = true, geometry = true,
+            })
+        end, "Everything that does not hide the game's own information. Turns Optimizer on.")
+    end
+
     activeCleanup = function(): ()
-        toggleImproveFps(false)
+        toggleOptimizer(false)
     end
     Module.Initialized = true
-    return ImproveFpsFeature
+    return optimizer
 end
 
 function Module.destroy(): ()

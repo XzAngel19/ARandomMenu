@@ -26,25 +26,37 @@ assert(not ex.state.clickGui.categories.Combat, 'Combat is no longer a window')
 assert(ex.state.framework.Categories.Combat == ex.state.framework.Categories.Exploits,
     'legacy Combat modules must resolve into Exploits')
 local aura, aim = byName('KillAura'), byName('Aimbot')
-assert(aura and aim and not byName('Knife Stab') and not byName('Aim Assist'))
+assert(aura and aim and not byName('KnifeStab') and not byName('Aim Assist'))
 assert(aura.categoryName=='Exploits' and aim.categoryName=='Exploits')
 assert(aura.configKey=='Universal.KillAura' and aim.configKey=='Universal.AimAssist')
 assert(ex.state.moduleSearch.Resolve('Aim Assist').entry.displayName=='Aimbot')
 assert(ex.state.moduleSearch.Resolve('KillAura').entry.feature==aura)
+-- The renamed cards keep their saved settings and are found by the old name.
+for old, wanted in pairs({['Improve FPS']={'Optimizer','Universal.ImproveFPS'}, FOV={'FieldOfView','Universal.FOV'},
+    ['Speed Settings']={'SpeedControl','Universal.Speed'}, ['Server Settings']={'ServerTools','Universal.ServerSettings'},
+    Markers={'Waypoints','Universal.Markers'}, Fly={'Fly','Universal.Fly'}}) do
+    local found = ex.state.moduleSearch.Resolve(old)
+    assert(found.status=='success' and found.entry.displayName==wanted[1], 'old name must resolve: '..old)
+    assert(found.entry.configKey==wanted[2], 'a rename must not reset saved settings: '..old)
+    assert(string.find(found.entry.feature.searchText, string.lower(old), 1, true), 'search box must match: '..old)
+end
+for _, feature in ipairs(ex.allFeatures) do
+    assert(string.match(feature.name, '^%u%w+$'), 'universal names are one word, ModuleName style: '..feature.name)
+end
 
 -- A late game fingerprint adapts the existing card without duplicating it.
 local cardCount = #ex.allFeatures
 local oldKey = aura.configKey
 aura.description = 'MM2 knife controller'
-aura:SetName('Knife Stab')
-assert(#ex.allFeatures==cardCount and aura.configKey==oldKey and aura.name=='Knife Stab')
-assert(not byName('KillAura') and byName('Knife Stab')==aura)
-assert(aura.registry['Knife Stab']==aura and aura.registry.KillAura==nil)
-assert(ex.state.moduleSearch.Resolve('Knife Stab').entry.feature==aura)
-assert(aura.row:GetAttribute('FeatureSortName')=='knife stab')
+aura:SetName('KnifeStab')
+assert(#ex.allFeatures==cardCount and aura.configKey==oldKey and aura.name=='KnifeStab')
+assert(not byName('KillAura') and byName('KnifeStab')==aura)
+assert(aura.registry['KnifeStab']==aura and aura.registry.KillAura==nil)
+assert(ex.state.moduleSearch.Resolve('KnifeStab').entry.feature==aura)
+assert(aura.row:GetAttribute('FeatureSortName')=='knifestab')
 local title = aura.row:FindFirstChild('Title')
 local record = title and ex.state.bitmapText._live[title]
-assert(record and record.request.segments[1].text=='Knife Stab', 'bitmap title must actually repaint')
+assert(record and record.request.segments[1].text=='KnifeStab', 'bitmap title must actually repaint')
 local rows = {}
 for _, row in ipairs(ex.state.clickGui.categories.Exploits.window.body:GetChildren()) do
     local key=row:GetAttribute('FeatureSortName')

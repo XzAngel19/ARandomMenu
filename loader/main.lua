@@ -129,7 +129,7 @@ local RUNTIME_SAFETY_SOURCE_URL: string = RUNTIME_RAW_BASE .. "src/Wurst.lua"
 -- product name, so bumping the stamp moves every label at once -- the player
 -- asked for "0.191" (no "Version" word) tied to the product line that used to
 -- carry a different number, and for the two to never drift apart again.
-local SOURCE_STAMP: string = "v199-20261226-tidy"
+local SOURCE_STAMP: string = "v200-20261226-optimizer"
 
 local BUILD_NUMBER: string? = string.match(SOURCE_STAMP, "^v(%d+)")
 local BUILD_LABEL: string = if BUILD_NUMBER then "0." .. BUILD_NUMBER else "0.0"
@@ -938,10 +938,6 @@ local CardBin: Frame = (create("Frame", {
     Visible = false,
 }) :: any) :: Frame
 
-state.trsScroll = CardBin
-state.vdScroll = CardBin
-state.mvsdScroll = CardBin
-state.bedFightScroll = CardBin
 
 print("[" .. PRODUCT.logPrefix .. ":Bootstrap] Base GUI visible; building universal features")
 
@@ -950,12 +946,7 @@ local movementFeatures = {}
 
 state.movementFeatures = movementFeatures
 local mm2Features = {}
-state.trsFeatures = {}
 
-state.vdFeatures = {}
-state.bedFightFeatures = {}
-state.bedWarsFeatures = {}
-state.mvsdFeatures = {}
 local allFeatures: {any} = {}
 local featureConnections = {}
 
@@ -1407,10 +1398,6 @@ local function createGameModuleEnvironment(
         performFling = performFling,
         MM2Scroll = MM2Scroll,
         mm2Features = mm2Features,
-        vdFeatures = state.vdFeatures,
-        bedFightFeatures = state.bedFightFeatures,
-        bedWarsFeatures = state.bedWarsFeatures,
-        mvsdFeatures = state.mvsdFeatures,
         allFeatures = allFeatures,
     }
 

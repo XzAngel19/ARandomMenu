@@ -48,7 +48,7 @@ function Module.init(context: Runtime): any
         ["Fake Gun"] = "rbxassetid://17899774181",
         ["Ghost"] = "rbxassetid://335206856",
         ["Xray"] = "rbxassetid://340313896",
-        ["X-Ray"] = "rbxassetid://340313896",
+        ["XRay"] = "rbxassetid://340313896",
         ["Trap"] = "rbxassetid://4966828196",
         ["Sprint"] = "rbxassetid://4970219155",
         ["VampireBat"] = "rbxassetid://129078122681639",

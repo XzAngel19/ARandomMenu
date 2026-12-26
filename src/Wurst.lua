@@ -129,7 +129,7 @@ local RUNTIME_SAFETY_SOURCE_URL: string = RUNTIME_RAW_BASE .. "src/Wurst.lua"
 -- product name, so bumping the stamp moves every label at once -- the player
 -- asked for "0.191" (no "Version" word) tied to the product line that used to
 -- carry a different number, and for the two to never drift apart again.
-local SOURCE_STAMP: string = "v199-20261226-tidy"
+local SOURCE_STAMP: string = "v200-20261226-optimizer"
 
 local BUILD_NUMBER: string? = string.match(SOURCE_STAMP, "^v(%d+)")
 local BUILD_LABEL: string = if BUILD_NUMBER then "0." .. BUILD_NUMBER else "0.0"
@@ -2247,10 +2247,6 @@ local function createRuntimeDestructor(deps: any): any
         -- destructor is built, so passing its cleanup by value captured a no-op.
         "cleanupMM2Runtime",
         "cleanupFrameworkRuntime",
-        "cleanupTRSRuntime",
-        "cleanupVDRuntime",
-        "cleanupBedFightRuntime",
-        "cleanupX2DuelsRuntime",
     }) do
         local cleanup: any = state[key]
         if type(cleanup) == "function" then
@@ -2677,12 +2673,7 @@ LOADER_PARTS["games"] = (function()
 return function(deps: any): any
 
 local GAME_MODULES: {[number]: string} = {
-    [71480482338212] = "BedFight",
     [142823291] = "MM2",
-    [14315258385] = "TRS",
-    [93978595733734] = "VD",
-    [92876937625630] = "X2Duels",
-    [135856908115931] = "X2Duels",
 }
 
 type GameFingerprint = {
@@ -2764,88 +2755,6 @@ local GAME_FINGERPRINTS: {GameFingerprint} = {
             end,
         },
     },
-    {
-        module = "X2Duels",
-        required = 3,
-        markers = {
-            function(replicated: ReplicatedStorage): boolean
-                local packages: Instance? = replicated:FindFirstChild("Packages")
-                local networking: Instance? = packages
-                    and packages:FindFirstChild("Networking")
-                local re: Instance? = networking and networking:FindFirstChild("RE")
-                local match: Instance? = re and re:FindFirstChild("Match")
-                if not match then
-                    return false
-                end
-                local found: number = 0
-                for _, name: string in ipairs({
-                    "MatchResults", "WinNotification", "PlayerRespawned", "SetDead",
-                }) do
-                    if match:FindFirstChild(name) then
-                        found += 1
-                    end
-                end
-                return found >= 2
-            end,
-            function(replicated: ReplicatedStorage): boolean
-                local packages: Instance? = replicated:FindFirstChild("Packages")
-                local networking: Instance? = packages
-                    and packages:FindFirstChild("Networking")
-                local re: Instance? = networking and networking:FindFirstChild("RE")
-                local rematch: Instance? = re and re:FindFirstChild("Rematch")
-                return rematch ~= nil
-                    and rematch:FindFirstChild("RematchVote") ~= nil
-                    and rematch:FindFirstChild("RematchTeleport") ~= nil
-            end,
-            function(replicated: ReplicatedStorage): boolean
-                local packages: Instance? = replicated:FindFirstChild("Packages")
-                local net: Instance? = packages and packages:FindFirstChild("Net")
-                local re: Instance? = net and net:FindFirstChild("RE")
-                if not re then
-                    return false
-                end
-                local found: number = 0
-                for _, name: string in ipairs({
-                    "ThrowEvent", "SlashEvent", "GunKill", "KnifeKill",
-                }) do
-                    if re:FindFirstChild(name) then
-                        found += 1
-                    end
-                end
-                return found >= 3
-            end,
-            function(replicated: ReplicatedStorage): boolean
-                local client: Instance? = replicated:FindFirstChild("Client")
-                local controllers: Instance? = client
-                    and client:FindFirstChild("Controllers")
-                return controllers ~= nil
-                    and controllers:FindFirstChild("MatchController") ~= nil
-                    and controllers:FindFirstChild("GunCrosshairController") ~= nil
-            end,
-            -- Current MVS capture: Packages.Networking RE/Combat plus the
-            -- legacy client controllers. These markers do not depend on the
-            -- hashed knife remote names or on the older X2 rematch schema.
-            function(replicated: ReplicatedStorage): boolean
-                local packages: Instance? = replicated:FindFirstChild("Packages")
-                local networking: Instance? = packages
-                    and packages:FindFirstChild("Networking")
-                local re: Instance? = networking and networking:FindFirstChild("RE")
-                local combat: Instance? = re and re:FindFirstChild("Combat")
-                return combat ~= nil
-                    and combat:FindFirstChild("Beam") ~= nil
-                    and combat:FindFirstChild("PlaySound") ~= nil
-            end,
-            function(replicated: ReplicatedStorage): boolean
-                local client: Instance? = replicated:FindFirstChild("Client")
-                local legacy: Instance? = client
-                    and client:FindFirstChild("LegacyClientScripts")
-                return legacy ~= nil
-                    and legacy:FindFirstChild("BeamHandle") ~= nil
-                    and client:FindFirstChild("ClientRuntime") ~= nil
-            end,
-        },
-    },
-
 }
 
 local function detectGameModuleByStructure(): (string?, number)
@@ -2867,13 +2776,9 @@ end
 
 -- The place each module is registered under. The manifest adds the rest of the
 -- place ids to GAME_MODULES once it is loaded.
-local GAME_NAMES: {string} = {"MM2", "TRS", "VD", "BedFight", "X2Duels"}
+local GAME_NAMES: {string} = {"MM2"}
 local GAME_CHECK: any = {
     MM2 = 142823291,
-    BedFight = 71480482338212,
-    TRS = 14315258385,
-    VD = 93978595733734,
-    X2Duels = 92876937625630,
 }
 
 local Games: any = {
@@ -6606,10 +6511,6 @@ local CardBin: Frame = (create("Frame", {
     Visible = false,
 }) :: any) :: Frame
 
-state.trsScroll = CardBin
-state.vdScroll = CardBin
-state.mvsdScroll = CardBin
-state.bedFightScroll = CardBin
 
 print("[" .. PRODUCT.logPrefix .. ":Bootstrap] Base GUI visible; building universal features")
 
@@ -6618,12 +6519,7 @@ local movementFeatures = {}
 
 state.movementFeatures = movementFeatures
 local mm2Features = {}
-state.trsFeatures = {}
 
-state.vdFeatures = {}
-state.bedFightFeatures = {}
-state.bedWarsFeatures = {}
-state.mvsdFeatures = {}
 local allFeatures: {any} = {}
 local featureConnections = {}
 
@@ -7075,10 +6971,6 @@ local function createGameModuleEnvironment(
         performFling = performFling,
         MM2Scroll = MM2Scroll,
         mm2Features = mm2Features,
-        vdFeatures = state.vdFeatures,
-        bedFightFeatures = state.bedFightFeatures,
-        bedWarsFeatures = state.bedWarsFeatures,
-        mvsdFeatures = state.mvsdFeatures,
         allFeatures = allFeatures,
     }
 

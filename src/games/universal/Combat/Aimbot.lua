@@ -7,7 +7,7 @@ export type Runtime = {
 }
 
 local Module = {
-    Name = "AimAssist",
+    Name = "Aimbot",
     PlaceId = 0,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -305,13 +305,9 @@ function Module.init(context: Runtime): any
     end
 
     local function anotherAimAdapterIsActive(): boolean
-        local activity: any = services and services.activity
         local free = services and services.freeCam
         local spectate = services and services.spectate
-        if free and free.IsActive() or spectate and spectate.IsActive() then return true end
-        return activity ~= nil
-            and type(activity.isActive) == "function"
-            and activity.isActive("mvsdSilentAim") == true
+        return (free and free.IsActive() or spectate and spectate.IsActive()) == true
     end
 
     local function selectTarget(): any

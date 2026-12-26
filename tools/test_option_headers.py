@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WIDGETS = (ROOT / 'src/guis/Wurst/Code/Widgets.lua').read_text()
 SHOOT = (ROOT / 'src/games/MM2/Blatant/Shoot.lua').read_text()
 KNIFE = (ROOT / 'src/games/MM2/Combat/KnifeThrow.lua').read_text()
-FREEZE = (ROOT / 'src/games/universal/Movement/FreezeMovementS.lua'.replace('MovementS', 'Movements')).read_text()
+FREEZE = (ROOT / 'src/games/universal/Movement/MotionFreeze.lua').read_text()
 
 header = section(
     WIDGETS,

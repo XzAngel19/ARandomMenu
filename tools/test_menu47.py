@@ -64,7 +64,7 @@ local host={UserInputService=input,LocalPlayer=player,workspace=world,configData
 local menuVisible=true
 local menu={isVisible=function() return menuVisible end,setVisible=function(v) menuVisible=v end}
 local context={host=host,framework=framework,render=render,services={menu=menu}}
-'''+ '\nlocal Markers='+source('src/games/universal/Render/Markers.lua')+r'''
+'''+ '\nlocal Markers='+source('src/games/universal/Render/Waypoints.lua')+r'''
 local markers=Markers.init(context)
 local function press(card,name) card.Options[name].definition.Function() end
 press(markers,'Save here');assert(#markers.notifications==0)
@@ -94,7 +94,8 @@ markers.Options.Point.definition.OnRemove('Home');data=config.values['Universal.
 Markers.destroy();game.PlaceId=456;markers=Markers.init(context);assert(#markers.Options.Point.names==0,'no cross-game coordinate leakage');Markers.destroy()
 config.values['Universal.Markers.Places.456']='bad data';markers=Markers.init(context);assert(#markers.Options.Point.names==0);Markers.destroy()
 pass('Markers: save by name/current position, optional parsed coordinates, invalid inputs, persistence, remove, per-place separation and malformed config')
-local lighting={Brightness=2,ClockTime=7,GlobalShadows=true,FogEnd=900,Ambient='original',OutdoorAmbient='outside'}
+local lighting={Brightness=2,ClockTime=7,GlobalShadows=true,FogEnd=900,Ambient='original',OutdoorAmbient='outside',
+    GetChildren=function() return {} end,ChildAdded={Connect=function() return {Disconnect=function() end} end}}
 host.Lighting=lighting
 '''+ '\nlocal Fullbright='+source('src/games/universal/Render/Fullbright.lua')+r'''
 local bright=Fullbright.init(context);bright:Toggle(true)
@@ -121,11 +122,11 @@ assert 'universal/Blatant/Fling.lua' not in manifest, 'universal Fling card is r
 assert 'MM2/Other/FlingEngine.lua' in manifest, 'MM2 retains its internal fling engine'
 assert 'MM2/Blatant/Fling.lua' not in manifest, 'the MM2 Fling card is gone'
 assert 'TimeChanger.lua' not in manifest
-assert 'universal/Movement/AntiFling.lua' in manifest, 'Anti Fling is its own card since v138.2'
-assert 'universal/Blatant/WalkFling.lua' in manifest, 'Walk Fling is its own card since v138.2'
+assert 'universal/Movement/AntiFling.lua' in manifest, 'AntiFling is its own card since v138.2'
+assert 'universal/Blatant/WalkFling.lua' in manifest, 'WalkFling is its own card since v138.2'
 cards_source=(ROOT/'src/guis/Wurst/Code/Cards.lua').read_text()
 assert 'notify(name .. " ran")' not in cards_source and 'notify(name .. (requestedState' not in cards_source
 assert 'notify("Could not toggle "' in cards_source and 'notify("Could not run "' in cards_source
-assert 'Spiderman' not in (ROOT/'src/games/universal/Blatant/Spider.lua').read_text()
+assert 'Spiderman' not in (ROOT/'src/games/universal/Blatant/WallClimb.lua').read_text()
 with tempfile.TemporaryDirectory() as t:
  p=Path(t)/'menu.luau';p.write_text(script);subprocess.run([os.environ.get('LUAU','luau'),str(p)],check=True)

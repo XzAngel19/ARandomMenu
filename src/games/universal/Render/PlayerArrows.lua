@@ -12,7 +12,7 @@ export type Runtime = {
 -- Settings ("Buttons") now paints the window buttons too, the Pin chip
 -- included.
 local Module = {
-    Name = "Player Pointers",
+    Name = "PlayerArrows",
     PlaceId = 0,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -50,7 +50,7 @@ function Module.init(context: Runtime): any
     end
 
     card = framework.Categories.Visuals:CreateModule({
-        Name = "Player Pointers",
+        Name = "PlayerArrows",
         Category = "Render",
         ConfigKey = "Universal.Arrows",
         Order = 3,

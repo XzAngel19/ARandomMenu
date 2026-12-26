@@ -120,7 +120,7 @@ local framework={Categories={Utilities={CreateModule=function(_,d)
  function card:Notify(s) self.lastNotice=s end
  return card
 end}}}
-'''+ '\nlocal savedMarker=nil\nconfigData={values={}}\nqueueConfigSave=function() savedMarker=true end\nlocal Ghost=(function()\n'+(ROOT/'src/games/universal/Blatant/Invisible.lua').read_text()+'\nend)()\n'+r'''
+'''+ '\nlocal savedMarker=nil\nconfigData={values={}}\nqueueConfigSave=function() savedMarker=true end\nlocal Ghost=(function()\n'+(ROOT/'src/games/universal/Blatant/Invisibility.lua').read_text()+'\nend)()\n'+r'''
 local function reinit()
  Ghost.init({host={LocalPlayer=player,UserInputService=input,RunService={PreSimulation=pre},workspace=world},framework=framework,services=services})
 end

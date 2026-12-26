@@ -57,7 +57,7 @@ assert '= "Utilities",\n    ["KillAura"]' not in wurst, 'the old card map is bac
 # 4) The MM2 load list covers every MM2 file, and points at real files.
 game_block = manifest_text[manifest_text.index('gameModules = {'):]
 mm2_paths = re.findall(
-    r'"(src/games/MM2/[^"]+)"', game_block[game_block.index('MM2 = {'):game_block.index('VD = {')]
+    r'"(src/games/MM2/[^"]+)"', game_block[game_block.index('MM2 = {'):]
 )
 mm2_disk = {
     p.relative_to(ROOT).as_posix() for p in (ROOT / 'src/games/MM2').rglob('*.lua')
@@ -82,7 +82,7 @@ cards = dict(re.findall(r'\["([^"]+)"\] = "([^"]+)",', manifest_text[
 ]))
 for window in cards.values():
     assert window in order or window in aliases, f'card window {window} is unknown'
-assert len(cards) >= 60, f'the card map lost entries: {len(cards)}'
+assert len(cards) >= 25, f'the card map lost entries: {len(cards)}'
 
 missing_cards = []
 for source in (ROOT / 'src/games').rglob('*.lua'):
@@ -95,7 +95,7 @@ for source in (ROOT / 'src/games').rglob('*.lua'):
 assert not missing_cards, 'cards without a catalog window: ' + ', '.join(sorted(set(missing_cards)))
 
 # 5) The gameplay modules the loader maps are not legacy monoliths.
-for name in ('MM2', 'TRS', 'VD', 'BedFight'):
+for name in ('MM2',):
     assert (ROOT / 'src/games' / name / 'base.lua').is_file(), name
     assert not (ROOT / 'src/games' / f'{name}.luau').exists(), (
         f'src/games/{name}.luau is a dead monolith; the loader uses {name}/base.lua'

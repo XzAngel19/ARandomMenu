@@ -18,7 +18,7 @@ function Module.init(context)
 
     card = context.framework.Categories.Visuals:CreateModule({
         Name = "FreeCam", Category = "World", ConfigKey = "Universal.FreeCam", Order = 6,
-        Tooltip = "Move the camera without moving your character. WASD, Q/E, right-drag; touch controls on mobile.",
+        Tooltip = "Move the camera without moving your character. WASD, Q/E, right-drag, mouse wheel for speed; touch controls on mobile.",
         Function = function(enabled)
             cameraState.Session = enabled and {} or nil
             if not enabled then card:SetStatus(nil); return end
@@ -29,6 +29,8 @@ function Module.init(context)
             local touchGui, touchGuiEnabled
             local moveTouch, lookTouch, dragging
             local stick = Vector2.zero
+            local velocity = Vector3.zero
+            local wheelScale = 1
             local mouseMode, mouseIcon
             local gui, pad, knob
 
@@ -45,6 +47,7 @@ function Module.init(context)
                 table.clear(keys); table.clear(held)
                 moveTouch, lookTouch = nil, nil
                 stick = Vector2.zero
+                velocity = Vector3.zero
                 if knob then knob.Position = UDim2.fromScale(0.5,0.5) end
                 releaseMouse()
             end
@@ -106,8 +109,12 @@ function Module.init(context)
                     input.MouseIconEnabled = false
                 end
             end)
-            connect(input.InputChanged, function(event)
+            connect(input.InputChanged, function(event, processed)
                 if dragging and event.UserInputType == Enum.UserInputType.MouseMovement and not input:GetFocusedTextBox() then pan(event.Delta) end
+                if event.UserInputType == Enum.UserInputType.MouseWheel and not processed and not spectating() then
+                    wheelScale = math.clamp(wheelScale * 1.15 ^ event.Position.Z, 0.1, 10)
+                    card:SetStatus("Speed " .. tostring(math.round(card.Options.Speed.Value * wheelScale)))
+                end
             end)
             connect(input.InputEnded, function(event)
                 if event.UserInputType == Enum.UserInputType.MouseButton2 then releaseMouse() end
@@ -216,14 +223,19 @@ function Module.init(context)
                     if humanoid then humanoid:Move(Vector3.zero, false) end
                 end
                 local rotation = CFrame.fromOrientation(pitch,yaw,0)
+                local goal = Vector3.zero
                 if not input:GetFocusedTextBox() then
                     local move = Vector3.new((keys.Right and 1 or 0)-(keys.Left and 1 or 0)+stick.X,
                         (keys.Up and 1 or 0)-(keys.Down and 1 or 0), (keys.Back and 1 or 0)-(keys.Forward and 1 or 0)+stick.Y)
                     local direction = rotation:VectorToWorldSpace(Vector3.new(move.X,0,move.Z)) + Vector3.yAxis * move.Y
                     if direction.Magnitude > 1 then direction = direction.Unit end
-                    local speed = card.Options.Speed.Value * (input:IsKeyDown(Enum.KeyCode.LeftShift) and 3 or 1)
-                    position += direction * speed * math.clamp(dt,0,0.1)
+                    goal = direction * card.Options.Speed.Value * wheelScale
+                        * (input:IsKeyDown(Enum.KeyCode.LeftShift) and card.Options.Boost.Value or 1)
                 end
+                local step, glide = math.clamp(dt,0,0.1), card.Options.Glide.Value
+                -- Reaches 95% of the wanted speed after `glide` seconds at any frame rate.
+                velocity = glide > 0 and velocity + (goal - velocity) * (1 - math.exp(-3 * step / glide)) or goal
+                position += velocity * step
                 camera.CameraType = Enum.CameraType.Scriptable
                 camera.CFrame = CFrame.new(position) * rotation
                 camera.Focus = camera.CFrame * CFrame.new(0,0,-16)
@@ -233,6 +245,8 @@ function Module.init(context)
     })
     card:CreateSlider({Name="Speed", Min=1, Max=250, Default=48})
     card:CreateSlider({Name="Sensitivity", Min=0.05, Max=0.6, Default=0.2})
+    card:CreateSlider({Name="Boost", Min=1, Max=10, Default=3, Tooltip="Speed multiplier while Left Shift is held."})
+    card:CreateSlider({Name="Glide", Min=0, Max=1, Step=0.05, Decimal=2, Default=0.2, Tooltip="Seconds to speed up and slow down. 0 starts and stops at once."})
     Module.Initialized = true
     return card
 end

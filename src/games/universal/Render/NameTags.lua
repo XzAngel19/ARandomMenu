@@ -1,4 +1,4 @@
-local Module = {Name = "Nametags", Initialized = false}
+local Module = {Name = "NameTags", Initialized = false}
 local activeCard, cleanup, roleBinding
 local BLACK = Color3.new(0, 0, 0)
 
@@ -53,7 +53,7 @@ function Module.init(context: any): any
             label.Position = UDim2.fromOffset(clampedX, label.Position.Y.Offset)
         end
     end
-    card = context.framework.Categories.Visuals:CreateModule({Name = "Nametags", Category = "Render",
+    card = context.framework.Categories.Visuals:CreateModule({Name = "NameTags", Category = "Render",
         ConfigKey = "Universal.Nametags", Order = 3,
         Tooltip = "Readable player nameplates, account names, distance and game roles. Independent of ESP and Chams.",
         Function = function(enabled)

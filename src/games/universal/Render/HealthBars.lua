@@ -1,4 +1,4 @@
-local Module = {Name = "HP", Initialized = false}
+local Module = {Name = "HealthBars", Initialized = false}
 local activeCard, cleanup, hud, roleBinding
 local LOW_HEALTH = Color3.fromRGB(255,70,70)
 local MID_HEALTH = Color3.fromRGB(255,220,60)
@@ -37,7 +37,7 @@ function Module.init(context: any): any
         render:ReleaseAll(layer); table.clear(tracked); layer.Visible = false
         hud.Visible = false; hud.Text = ""
     end
-    card = context.framework.Categories.Visuals:CreateModule({Name = "HP", Category = "Render", ConfigKey = "Universal.HP", Order = 4,
+    card = context.framework.Categories.Visuals:CreateModule({Name = "HealthBars", Category = "Render", ConfigKey = "Universal.HP", Order = 4,
         Tooltip = "Independent player health bars and optional heart-style Self HP display.", Function = function(enabled)
             if not enabled then clear(); card:SetStatus(nil); return end
             card:Clean(clear)

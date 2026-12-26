@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the standalone Infinite Jump lifecycle against PC/mobile input mocks."""
+"""Run the standalone InfiniteJump lifecycle against PC/mobile input mocks."""
 import os
 import subprocess
 import tempfile
@@ -116,7 +116,7 @@ assert(root.AssemblyLinearVelocity.Y==4,'Normal does not turn into a held-flight
 Module.destroy()
 assert(not card.Enabled and input.InputBegan:Count()==0 and input.InputEnded:Count()==0
  and input.JumpRequest:Count()==0 and input.TextBoxFocused:Count()==0 and run.PreSimulation:Count()==0,'unload must detach all listeners')
-print('PASS Infinite Jump: Normal tap, PC/mobile Rise hold and release, focus/seat safety, negative physics and cleanup')
+print('PASS InfiniteJump: Normal tap, PC/mobile Rise hold and release, focus/seat safety, negative physics and cleanup')
 '''
 with tempfile.TemporaryDirectory(prefix='infinite-jump-') as tmp:
     path = Path(tmp) / 'test.luau'

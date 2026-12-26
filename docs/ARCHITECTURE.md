@@ -32,3 +32,8 @@ límite de 200 variables locales, y se ve de un vistazo de qué depende.
 El menú descarga sus módulos de `RUNTIME_BRANCH` (`loader/main.lua`). Si copias
 esto a otra rama, cambia ese nombre, regenera y actualiza `docs/LOADER.md`,
 `docs/wurst-loader.lua` y `tools/test_v195_loader.py`.
+
+## Nombres de los módulos
+
+Todos en una palabra, `ModuleName`. La lista, con los nombres antiguos, está en
+`docs/MODULE-NAMES.md`.

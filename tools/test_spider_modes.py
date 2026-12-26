@@ -4,7 +4,7 @@ import os, subprocess, tempfile
 from pathlib import Path
 from test_mm2_precision import PRELUDE
 ROOT=Path(__file__).resolve().parents[1]
-SOURCE=(ROOT/'src/games/universal/Blatant/Spider.lua').read_text()
+SOURCE=(ROOT/'src/games/universal/Blatant/WallClimb.lua').read_text()
 script=PRELUDE+r'''
 Enum.Material={Air='Air'}
 Enum.HumanoidStateType={Running='Running',Climbing='Climbing',Freefall='Freefall'}

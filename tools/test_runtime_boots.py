@@ -11,17 +11,11 @@ import audit_menu
 import build_bundle
 import gen_full_boot_harness as harness
 
-# v185 removes three universal cards; BedFight keeps its own Anti Void.
 CASES = [
     # v198 adds the universal "Animations" card (World).
     ('Universal', 1, 35, None, None),
     # v190 restores the MM2 Fling card (one more card in MM2 only).
     ('MM2', 142823291, 49, 'MM2', 'MM2.AutoFarm'),
-    ('BedFight', 71480482338212, 45, 'BedFight', 'BedFight.AutoSwing'),
-    ('TRS', 14315258385, 46, 'TRS', 'TRS.AutoHeader'),
-    ('VD', 93978595733734, 49, 'VD', 'VD.AutoGenerator'),
-    ('X2 Legacy', 92876937625630, 40, 'X2Duels', 'MVSD.AutoFarm'),
-    ('X2', 135856908115931, 40, 'X2Duels', 'MVSD.AutoFarm'),
 ]
 
 source = audit_menu.build(debug=True).read_text(encoding='utf-8')
@@ -108,22 +102,18 @@ with tempfile.TemporaryDirectory(prefix='wurst-boot-') as tmp:
                 f'{name} {mode}: a removed universal card returned'
             )
             prompts = [card for card in cards if card['configKey'] == 'Universal.InteractExtender']
-            assert len(prompts) == 1 and prompts[0]['name'] == 'Proximity Prompts', (
+            assert len(prompts) == 1 and prompts[0]['name'] == 'ProximityPrompts', (
                 f'{name} {mode}: prompts rename/config compatibility missing'
             )
-            if active == 'BedFight':
-                assert any(card['name'] == 'Anti Void' and card['section'] == 'BedFight' for card in cards), (
-                    'BedFight-specific Anti Void must not be removed with the universal card'
-                )
             renamed = {card['name'] for card in cards}
             if active == 'MM2':
                 # v190: the two renames and the restored MM2-only Fling card.
-                for wanted in ('Invisibility', 'Freeze Animations', 'Fling'):
+                for wanted in ('Invisibility', 'MotionFreeze', 'Fling'):
                     assert wanted in renamed, f'MM2 {mode}: v190 card missing: {wanted}'
                 assert 'Ghost' not in renamed and 'Motion Lock' not in renamed, (
                     f'MM2 {mode}: the old card names must be gone'
                 )
-            for wanted in ('Speed Settings', 'Jump Settings', 'Proximity Prompts', 'Speed Hack', 'Jump Hack'):
+            for wanted in ('SpeedControl', 'JumpControl', 'ProximityPrompts', 'Speed Hack', 'Jump Hack'):
                 if wanted in renamed:
                     break
             else:
@@ -133,7 +123,7 @@ with tempfile.TemporaryDirectory(prefix='wurst-boot-') as tmp:
             elif fallback:
                 assert cards == desktop_cards, f'{name}: fallback changed cards or option rows'
             if required_key:
-                section = 'MVSD' if active == 'X2Duels' else active
+                section = active
                 assert any(card['configKey'] == required_key and card['section'] == section for card in cards), (
                     f'{name} {mode}: missing {required_key} in {section}'
                 )

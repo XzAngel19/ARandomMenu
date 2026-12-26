@@ -20,26 +20,45 @@ function Module.init(context: Runtime): any
     local createUniversalFeature: any = host.createUniversalFeature
     local cloneReference: any = host.cloneReference
     local notify: (string) -> () = host.notify
-    local function rejoinCurrentServer(): ()
-        local teleportService: TeleportService = cloneReference(
-            game:GetService("TeleportService")
-        )
-        local placeId: number = game.PlaceId
-        local jobId: string = tostring(game.JobId or "")
-
-        local rejoined: boolean = false
-        if jobId ~= "" then
-            rejoined = pcall(function(): ()
-                teleportService:TeleportToPlaceInstance(placeId, jobId, LocalPlayer)
-            end)
+    local teleportService: any = cloneReference(game:GetService("TeleportService"))
+    local failedConnection: any = nil
+    local function stopWatching(): ()
+        if failedConnection then
+            failedConnection:Disconnect()
+            failedConnection = nil
         end
-        if not rejoined then
-            local ok: boolean, teleportError: any = pcall(function(): ()
-                teleportService:Teleport(placeId, LocalPlayer)
-            end)
-            if not ok then
-                notify("Rejoin failed: " .. tostring(teleportError))
+    end
+    local function joinAnyServer(): ()
+        local ok: boolean, teleportError: any = pcall(function(): ()
+            teleportService:Teleport(game.PlaceId, LocalPlayer)
+        end)
+        if not ok then
+            notify("Rejoin failed: " .. tostring(teleportError))
+        end
+    end
+    local function rejoinCurrentServer(): ()
+        local jobId: string = tostring(game.JobId or "")
+        stopWatching()
+        if jobId == "" then
+            joinAnyServer()
+            return
+        end
+        -- Roblox reports a full or closed server later, through this event; the
+        -- call itself succeeds, so checking only the call left you in place.
+        failedConnection = teleportService.TeleportInitFailed:Connect(function(player: any): ()
+            if player ~= LocalPlayer then
+                return
             end
+            stopWatching()
+            notify("This server is full or closed; joining another one")
+            joinAnyServer()
+        end)
+        local ok: boolean = pcall(function(): ()
+            teleportService:TeleportToPlaceInstance(game.PlaceId, jobId, LocalPlayer)
+        end)
+        if not ok then
+            stopWatching()
+            joinAnyServer()
         end
     end
     local actionId: string = "RejoinServer"
@@ -49,7 +68,7 @@ function Module.init(context: Runtime): any
         local registered: boolean, registration: any = pcall(
             wurstOptions.RegisterAction,
             actionId,
-            "Rejoin Server",
+            "RejoinServer",
             rejoinCurrentServer,
             {
                 description = "Reconnect to the current server instance",
@@ -57,11 +76,11 @@ function Module.init(context: Runtime): any
             }
         )
         if not registered then
-            error("Wurst Options refused Rejoin Server: " .. tostring(registration))
+            error("Wurst Options refused RejoinServer: " .. tostring(registration))
         end
         local search: any = registries.moduleSearch()
         local searchFeature: any = {
-            name = "Rejoin Server",
+            name = "RejoinServer",
             configKey = "Universal.RejoinServer",
             kind = "action",
             searchable = false,
@@ -72,6 +91,7 @@ function Module.init(context: Runtime): any
             search.Register(searchFeature)
         end
         activeCleanup = function(): ()
+            stopWatching()
             if search and type(search.Unregister) == "function" then
                 search.Unregister(searchFeature)
             end
@@ -87,7 +107,7 @@ function Module.init(context: Runtime): any
     end
 
     local feature: any = createUniversalFeature(
-        "Rejoin Server",
+        "RejoinServer",
         "Reconnect to the current server instance",
         22,
         rejoinCurrentServer,
@@ -99,7 +119,7 @@ function Module.init(context: Runtime): any
         }
     )
 
-    activeCleanup = function(): () end
+    activeCleanup = stopWatching
     Module.Initialized = true
     return feature
 end

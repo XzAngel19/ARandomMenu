@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real MM2 Knife Stab loop: retries, delayed OFF races, distance and touch fallback."""
+"""Real MM2 KnifeStab loop: retries, delayed OFF races, distance and touch fallback."""
 import os
 import subprocess
 import tempfile
@@ -80,7 +80,7 @@ held=false;now+=1;processKnifeAura();assert(#tasks==0, 'knife must be equipped')
 held=true;knife.Enabled=false;now+=1;processKnifeAura();assert(#tasks==0, 'disabled Tool cannot start an activation')
 knife.Enabled=true;disabled=true;now+=1;processKnifeAura();assert(#tasks==0, 'Disabled attribute is respected')
 disabled=false;protected=true;now+=1;processKnifeAura();assert(#tasks==0, 'protected targets are skipped')
-print('PASS MM2 Knife Stab: failed activation retry, OFF/ON cancellation, live range, remote fallback and protection')
+print('PASS MM2 KnifeStab: failed activation retry, OFF/ON cancellation, live range, remote fallback and protection')
 '''
 with tempfile.TemporaryDirectory(prefix='mm2-knifeaura-') as tmp:
     p=Path(tmp)/'test.luau';p.write_text(script)

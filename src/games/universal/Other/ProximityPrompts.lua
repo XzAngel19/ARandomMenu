@@ -178,7 +178,7 @@ function Module.init(context: Runtime): any
                         refreshInteractionExtender()
                     end
                 end
-            , nil, "Proximity Prompts")
+            , nil, "ProximityPrompts")
             -- First activation (card or row): pick up what already exists.
             startScan()
         else
@@ -230,7 +230,7 @@ function Module.init(context: Runtime): any
     end
 
     InteractFeature = createUniversalFeature(
-        "Proximity Prompts",
+        "ProximityPrompts",
         "Extend prompt and click interaction range without auto-firing",
         24,
         toggleInteractionExtender,

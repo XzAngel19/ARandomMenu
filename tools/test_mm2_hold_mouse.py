@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Execute the real v191 "Hold Mouse" path of MM2 Knife Stab.
+"""Execute the real v191 "Hold Mouse" path of MM2 KnifeStab.
 
 What this proves:
 
-  * with Hold Mouse OFF, the Knife Stab tick still swings on its own;
+  * with Hold Mouse OFF, the KnifeStab tick still swings on its own;
   * with Hold Mouse ON the tick never swings (the automatic kill aura is off),
     and a mouse click / touch on the real input service swings instead, at the
     SAME reach the aura uses ("Aura Range");
@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "src/games/MM2/Blatant/KnifeAura.lua").read_text(encoding="utf-8")
 MANIFEST = (ROOT / "src/libraries/Manifest.lua").read_text(encoding="utf-8")
 
-assert '"src/games/MM2/Blatant/KnifeAura.lua"' in MANIFEST, "Knife Stab must stay in the MM2 load list"
+assert '"src/games/MM2/Blatant/KnifeAura.lua"' in MANIFEST, "KnifeStab must stay in the MM2 load list"
 assert 'Name = "Hold Mouse"' in SOURCE, "the option exists"
 
 script = r'''
@@ -256,12 +256,12 @@ local function eq(actual, expected, message)
 end
 
 Module.init({})
-assert(aura.Feature.name == "Knife Stab", "the card keeps the MM2 name")
+assert(aura.Feature.name == "KnifeStab", "the card keeps the MM2 name")
 assert(toggles["Knife Aura"], "the automatic aura toggle still exists")
 assert(toggles["Hold Mouse"], "v191 adds the Hold Mouse toggle")
 eq(toggles["Hold Mouse"].Default, false, "Hold Mouse starts OFF")
 
--- Turn Knife Stab on: the automatic loop must be armed first. The real UI
+-- Turn KnifeStab on: the automatic loop must be armed first. The real UI
 -- applies each option default through its callback, so the mock does the same.
 aura:Toggle(true)
 toggles["Knife Aura"].Function(true)
@@ -341,7 +341,7 @@ sliders["Aura Range"].Function(14)
 toggles["Hold Mouse"].Function(true)
 Module.destroy()
 assert(not inputConnections[#inputConnections].connected, "destroy drops the click listener")
-print("PASS Knife Stab Hold Mouse: automatic aura off, click/touch at Aura Range, cooldown, cleanup")
+print("PASS KnifeStab Hold Mouse: automatic aura off, click/touch at Aura Range, cooldown, cleanup")
 '''
 
 with tempfile.TemporaryDirectory(prefix="hold-mouse-") as temp:
@@ -352,4 +352,4 @@ with tempfile.TemporaryDirectory(prefix="hold-mouse-") as temp:
     )
     if result.returncode:
         raise SystemExit(f"Hold Mouse failed:\n{result.stdout[-6000:]}\n{result.stderr}")
-    print(next(line for line in result.stdout.splitlines() if line.startswith("PASS Knife Stab")))
+    print(next(line for line in result.stdout.splitlines() if line.startswith("PASS KnifeStab")))

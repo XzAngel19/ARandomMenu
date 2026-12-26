@@ -149,7 +149,7 @@ def audit() -> tuple[list[dict], list[str]]:
             if key in SESSION_GLOBAL_KEYS:
                 continue
             # Either a direct disconnect or the key listed in a loop that
-            # disconnects names (Improve FPS does that) counts.
+            # disconnects names (Optimizer does that) counts.
             if (f'disconnectFeatureConnection("{key}")' not in text
                     and f'"{key}"' not in text.replace(
                         "featureConnections." + key, "")):

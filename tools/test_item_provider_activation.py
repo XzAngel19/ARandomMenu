@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = (ROOT / 'src/games/universal/Render/ItemRender.lua').read_text()
+SOURCE = (ROOT / 'src/games/universal/Render/ItemESP.lua').read_text()
 
 start = SOURCE.index('local function setProviderEnabled')
 end = SOURCE.index('-- Bounded template fingerprint')

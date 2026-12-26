@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Aim module in an FPS (shift-lock): camera ownership and the fire path.
 
-Runs the real src/games/universal/Combat/AimAssist.lua against mocks and pins
+Runs the real src/games/universal/Combat/Aimbot.lua against mocks and pins
 the two reported bugs:
 
 1. Frozen camera: the old code bound a one-shot RenderStep that captured a
@@ -178,7 +178,7 @@ local framework = {Categories = {Exploits = {CreateModule = function(_, d)
     end
     return card
 end}}}
-''' + '\nlocal Module = (function()\n' + (ROOT/'src/games/universal/Combat/AimAssist.lua').read_text() + '\nend)()\n' + r'''
+''' + '\nlocal Module = (function()\n' + (ROOT/'src/games/universal/Combat/Aimbot.lua').read_text() + '\nend)()\n' + r'''
 local aim = Module.init({host=host, services=services, libraries={targeting=targeting}, framework=framework, entity={}})
 
 -- 1) FPS shift-lock, Aimbot snap: the camera is written toward the target

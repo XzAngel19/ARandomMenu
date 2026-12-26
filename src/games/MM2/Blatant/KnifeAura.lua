@@ -469,7 +469,7 @@ function Module.init(runtime: any): any
     KnifeFeature.description = "MM2 melee combat: Knife Aura stabs with your held knife (or click with Hold Mouse). Includes Kill All and Kill Player."
     KnifeFeature.tooltipText = KnifeFeature.description
     if type(KnifeFeature.SetName) == "function" then
-        KnifeFeature:SetName("Knife Stab")
+        KnifeFeature:SetName("KnifeStab")
     end
     aura.CombatAdapter = function(enabled: boolean): ()
         state.mm2KnifeRuntime.masterEnabled = enabled
@@ -489,7 +489,7 @@ function Module.init(runtime: any): any
     state.mm2KnifeFeature = KnifeFeature
 
     aura:CreateToggle({Name = "Knife Aura", Default = true, Function = toggleKnifeAura,
-        Tooltip = "MM2 stabs with your equipped knife while Knife Stab is ON."})
+        Tooltip = "MM2 stabs with your equipped knife while KnifeStab is ON."})
     aura:CreateSlider({Name = "Aura Range", Min = 7, Max = 30, Default = 14,
         Show = {Option = "Knife Aura", Values = {true}},
         Function = function(value: number): () knifeSettings.auraRange = value end})

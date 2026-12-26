@@ -107,7 +107,7 @@ local context={host=host,framework=framework,services={activity={isActive=functi
 local function update(dt) now+=dt;assert(tick);tick(dt) end
 ''' + '\nlocal Module=(function()\n' + SOURCE + '\nend)()\n' + r'''
 Module.init(context)
-assert(feature.name=='Anti Fling' and options['Player Shield'] and options['Impact Shield'])
+assert(feature.name=='AntiFling' and options['Player Shield'] and options['Impact Shield'])
 assert(not tick and activeCount()==0,'OFF boot must be inert')
 -- v190: a CALM body is not shielded any more. Before this version every
 -- visible player got NoCollisionConstraint against every local part, so
@@ -120,7 +120,7 @@ local function disarmEnemy()
 end
 feature.toggle(true);update(.2)
 assert(activeBetween(root,otherRoot)==0 and activeBetween(arm,otherRoot)==0,
- 'a calm player body keeps normal collisions: Anti Fling is not a noclip')
+ 'a calm player body keeps normal collisions: AntiFling is not a noclip')
 assert(activeBetween(root,hazard)==1 and activeBetween(arm,hazard)==1,
  'a nearby high-speed loose part is shielded')
 armEnemy();update(.2)
@@ -164,12 +164,12 @@ pass('temporary velocity/spin hazard detection and evidence-gated emergency damp
 
 activity.walkfling=true;root.AssemblyLinearVelocity=Vector3.new(500,0,0);update(.2)
 assert(activeCount()==0 and root.AssemblyLinearVelocity.X==500,
- 'intentional Walk Fling suspends both links and damping')
+ 'intentional WalkFling suspends both links and damping')
 activity.walkfling=nil;armEnemy();update(.2)
 assert(activeBetween(root,otherRoot)==1,'links return after deliberate fling ends')
 activity.fling=true;update(.2);assert(activeCount()==0)
 activity.fling=nil;armEnemy();update(.2);assert(activeCount()>0)
-pass('own Fling and Walk Fling suspend protection and restore it afterwards')
+pass('own Fling and WalkFling suspend protection and restore it afterwards')
 
 hum.Sit=true;armEnemy();update(.2)
 assert(activeBetween(root,hazard)==0 and activeBetween(root,otherRoot)==1,
@@ -226,7 +226,7 @@ assert(tick==nil and activeCount()==0 and newRoot.CanCollide and otherNew.CanCol
 Module.destroy()
 assert(activeCount()==0)
 pass('local/remote respawn, OFF and destruction cleanup')
-print('PASS '..passed..' Anti Fling collision shield suites')
+print('PASS '..passed..' AntiFling collision shield suites')
 '''
 with tempfile.TemporaryDirectory(prefix='anti-fling-') as tmp:
     path = Path(tmp) / 'test.luau'

@@ -5,7 +5,7 @@ Each rule is something the player asked for on this build, or something a later
 edit could silently undo:
 
   * one build number, derived from SOURCE_STAMP ("0.NNN" and "0.NNN Release");
-  * "Rejoin Server" stays gone from Server Settings;
+  * "RejoinServer" stays gone from ServerTools;
   * the server readout is a LIVE section of stat rows (AutoFarm's "Overlay
     Info" style) with server data only -- no Build, no Round, no You, no window,
     no timer that stops;
@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WURST = (ROOT / "src/Wurst.lua").read_text(encoding="utf-8")
 SETTINGS = (ROOT / "src/guis/Wurst/Code/SettingsPage.lua").read_text(encoding="utf-8")
 CLICKGUI = (ROOT / "src/guis/Wurst/Code/ClickGui.lua").read_text(encoding="utf-8")
-SERVER = (ROOT / "src/games/universal/Other/ServerSettings.lua").read_text(encoding="utf-8")
+SERVER = (ROOT / "src/games/universal/Other/ServerTools.lua").read_text(encoding="utf-8")
 DISGUISE = (ROOT / "src/games/universal/Other/Disguise.lua").read_text(encoding="utf-8")
 FLING = (ROOT / "src/games/MM2/Other/Fling.lua").read_text(encoding="utf-8")
 BASE = (ROOT / "src/games/MM2/base.lua").read_text(encoding="utf-8")
@@ -40,8 +40,7 @@ def check(condition: bool, message: str) -> None:
 
 
 # --- 1. one build number, derived -----------------------------------------
-check('local SOURCE_STAMP: string = "v1' in WURST, "the stamp ships this build")
-check('local SOURCE_STAMP: string = "v19' in WURST, "the stamp is a v19x build")
+check('local SOURCE_STAMP: string = "v' in WURST, "the stamp starts with the build number")
 check('local BUILD_NUMBER: string? = string.match(SOURCE_STAMP, "^v(%d+)")' in WURST,
       "the build number is parsed from SOURCE_STAMP")
 check('local BUILD_LABEL: string = if BUILD_NUMBER then "0." .. BUILD_NUMBER else "0.0"' in WURST,
@@ -55,7 +54,7 @@ check("tostring(host.BUILD_LABEL" in SETTINGS, "the window title reads the deriv
 check('"Version 0."' not in SETTINGS, 'the word "Version" is gone from the watermark')
 
 # --- 2. Rejoin stays gone -------------------------------------------------
-check('addActionOption(card, "Rejoin Server"' not in SERVER, "Rejoin Server is removed")
+check('addActionOption(card, "RejoinServer"' not in SERVER, "RejoinServer is removed")
 check("local function rejoin()" not in SERVER, "the rejoin helper is gone with it")
 
 # --- 3. the readout is live, in-card, server-only -------------------------
@@ -71,8 +70,8 @@ check("AutomaticSize" not in SERVER and "ScreenGui" not in SERVER,
 check("workspace.DistributedGameTime" in SERVER, "uptime reads the server clock, not yours")
 check("workspace:GetServerTimeNow()" in SERVER, "the readout shows the server time")
 check("return label .. \" · subplace\"" in SERVER,
-      "the place row marks a subplace (PlaceId ~= GameId)")
-check("placeId ~= gameId" in SERVER, "the subplace test compares PlaceId with GameId")
+      "the place row marks a subplace")
+check("rootPlaceId ~= game.PlaceId" in SERVER, "a subplace is any place but the experience's root place")
 
 # The ticker must not be tied to the card toggle and must not be capped.
 GUARD_START = SERVER.index("local function startTicker()")

@@ -16,7 +16,7 @@
 -- throws as hard and as reliably as the engine can: that was the second half of
 -- the request ("el poder sea el máximo y lo más eficaz posible").
 --
--- Anti Fling cancels the contact a fling needs, so every path here refuses with
+-- AntiFling cancels the contact a fling needs, so every path here refuses with
 -- a notice while it is ON (MM2 only, as the player asked).
 local Module = {
     Name = "MM2 Fling",
@@ -343,12 +343,12 @@ function Module.init(runtime: any): any
 
     local function performFling(target: any, options: {[string]: any}?): boolean
         if antiFlingOn() then
-            -- Turning Anti Fling off is the documented answer; without this
+            -- Turning AntiFling off is the documented answer; without this
             -- notice the fling just looks broken and blames the engine.
             if not (type(options) == "table" and options.silent == true) then
-                notifyUser("Anti Fling is ON: turn it off before flinging someone.")
+                notifyUser("AntiFling is ON: turn it off before flinging someone.")
             end
-            setStatus("Anti Fling is ON")
+            setStatus("AntiFling is ON")
             return false
         end
         if not canFling(target) then
@@ -412,8 +412,8 @@ function Module.init(runtime: any): any
 
     local function flingAllInnocents(): ()
         if antiFlingOn() then
-            notifyUser("Anti Fling is ON: turn it off before flinging someone.")
-            setStatus("Anti Fling is ON")
+            notifyUser("AntiFling is ON: turn it off before flinging someone.")
+            setStatus("AntiFling is ON")
             return
         end
         allInnocentsSequence += 1
@@ -529,7 +529,7 @@ function Module.init(runtime: any): any
             single = true,
             default = {},
             emptyText = "No other players",
-            hint = "Living players, ordered by role. Anti Fling must be OFF: it cancels the contact a fling needs.",
+            hint = "Living players, ordered by role. AntiFling must be OFF: it cancels the contact a fling needs.",
             onChanged = function(_selected: any, names: {string}): ()
                 local label: string = names and names[1] or ""
                 if label == "" then
@@ -618,7 +618,7 @@ function Module.init(runtime: any): any
     if type(addInformationOption) == "function" then
         addInformationOption(
             FlingFeature,
-            "MM2 only. Every button refuses while Anti Fling is ON: its collision "
+            "MM2 only. Every button refuses while AntiFling is ON: its collision "
                 .. "shield cancels the contact a fling needs."
         )
     end

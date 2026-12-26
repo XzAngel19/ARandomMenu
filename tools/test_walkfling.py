@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Execute the real Walk Fling module (the Infinite Yield walkfling card).
+"""Execute the real WalkFling module (the Infinite Yield walkfling card).
 
 The pulse was approved by the user; what is asserted here is the contract:
   - it never runs on injection (the persisted state is dropped),
@@ -135,16 +135,16 @@ Module.init(context)
 
 assert(configData.states["Universal.WalkFling"] == false,
     "a saved ON state must never start a fling on injection")
-assert(feature.name == "Walk Fling", "the card is Walk Fling")
+assert(feature.name == "WalkFling", "the card is WalkFling")
 -- A fixed high pulse replaces the Power row; stale settings cannot alter it.
-assert(options["Power"] == nil, "Walk Fling must not have a Power row")
+assert(options["Power"] == nil, "WalkFling must not have a Power row")
 
 resetWrites()
 pump(15)
 assert(writes.maxSpeed == 0, "nothing runs while the card is OFF")
 assert(collisionFalse == 0, "nothing is noclipped while the card is OFF")
 assert(activity["walkfling"] == nil, "no activity flag while OFF")
-pass("Walk Fling is inert on injection and while OFF")
+pass("WalkFling is inert on injection and while OFF")
 
 feature.toggle(true)
 pump(12)
@@ -152,7 +152,7 @@ assert(writes.maxSpeed >= 30000,
     "the fixed IY pulse must use the previous maximum, got " .. tostring(writes.maxSpeed))
 assert(collisionFalse > 0, "the walkfling noclip must run while ON")
 assert(activity["walkfling"] == true, "the card marks its activity")
-pass("Walk Fling ON runs the fixed 30000 pulse and the noclip")
+pass("WalkFling ON runs the fixed 30000 pulse and the noclip")
 
 feature.toggle(false)
 pump(12)
@@ -162,21 +162,21 @@ local parked = writes.maxSpeed
 resetWrites()
 pump(12)
 assert(writes.maxSpeed == 0, "no frame work after OFF")
-pass("Walk Fling OFF restores collisions and stops the loop")
+pass("WalkFling OFF restores collisions and stops the loop")
 
--- v190: MM2 + Anti Fling ON refuses to start and says why. Anti Fling shields
+-- v190: MM2 + AntiFling ON refuses to start and says why. AntiFling shields
 -- the very contact the pulse needs, so the player asked for a notice instead of
 -- a fling that silently does nothing.
 game = { PlaceId = 142823291 }
 host.state = { antiFlingActive = true }
 resetWrites()
 local refused, reason = pcall(feature.toggle, true)
-assert(not refused, "MM2 + Anti Fling ON must refuse Walk Fling")
-assert(tostring(reason):find("Anti Fling"), "the refusal names Anti Fling")
+assert(not refused, "MM2 + AntiFling ON must refuse WalkFling")
+assert(tostring(reason):find("AntiFling"), "the refusal names AntiFling")
 pump(6)
 assert(writes.maxSpeed == 0 and activity["walkfling"] ~= true,
     "a refused toggle starts nothing and marks no activity")
-pass("MM2 + Anti Fling ON refuses Walk Fling with a notice")
+pass("MM2 + AntiFling ON refuses WalkFling with a notice")
 
 -- The same flag outside MM2 must not block the card.
 game = { PlaceId = 1 }
@@ -185,16 +185,16 @@ pump(6)
 assert(writes.maxSpeed >= 30000, "outside MM2 the card still starts")
 feature.toggle(false)
 pump(6)
--- And inside MM2 with Anti Fling OFF it starts normally.
+-- And inside MM2 with AntiFling OFF it starts normally.
 game = { PlaceId = 142823291 }
 host.state = { antiFlingActive = false }
 resetWrites()
 feature.toggle(true)
 pump(6)
-assert(writes.maxSpeed >= 30000, "MM2 with Anti Fling OFF starts normally")
+assert(writes.maxSpeed >= 30000, "MM2 with AntiFling OFF starts normally")
 feature.toggle(false)
 pump(6)
-pass("the Anti Fling gate is MM2-only and follows the shield state")
+pass("the AntiFling gate is MM2-only and follows the shield state")
 
 -- Destroying an already OFF module must not zero natural player motion.
 rootProps.Velocity=Vector3.new(3,4,5)
@@ -217,16 +217,16 @@ assert(writes.maxSpeed < 9999, "destroy must not re-apply the spike, got " .. to
 assert(rootProps.AssemblyLinearVelocity.Magnitude < 1, "the body must be parked after destroy")
 pass("destroy while ON restores the character")
 
-print("PASS " .. passed .. " Walk Fling suites")
+print("PASS " .. passed .. " WalkFling suites")
 '''
 
 assert '"Touch Fling"' not in FLING, "Fling must not own Touch Fling any more"
 assert "startTouchFlingLoop" not in FLING, "the walkfling loop moved out of Fling"
-assert "universal/Blatant/WalkFling.lua" in MANIFEST, "Walk Fling must be in the manifest"
-assert "universal/Movement/AntiFling.lua" in MANIFEST, "Anti Fling must be its own module"
+assert "universal/Blatant/WalkFling.lua" in MANIFEST, "WalkFling must be in the manifest"
+assert "universal/Movement/AntiFling.lua" in MANIFEST, "AntiFling must be its own module"
 CATALOG = (ROOT / "src/libraries/Manifest.lua").read_text()
-assert 'name = "Walk Fling"' in CATALOG, "Walk Fling must be in the module catalog"
-assert 'name = "Anti Fling"' in CATALOG, "Anti Fling must be in the module catalog"
+assert 'name = "WalkFling"' in CATALOG, "WalkFling must be in the module catalog"
+assert 'name = "AntiFling"' in CATALOG, "AntiFling must be in the module catalog"
 assert "fallbackManifest" not in LOADER, "the loader keeps no second catalog"
 
 with tempfile.TemporaryDirectory() as tmp:

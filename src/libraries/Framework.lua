@@ -182,22 +182,39 @@ function Module.init(context: any): Framework
     }
 
     local function normalizeSearchName(value: any): string
-        return string.lower(tostring(value or "")):gsub("[%s%-%_]", "")
+        return (string.lower(tostring(value or "")):gsub("[%s%-%_]", ""))
     end
+    -- Names a card used to have, and short forms: search still finds them.
+    -- Saved settings do not depend on this; they live under configKey.
+    local FORMER_NAMES: {[string]: string} = {
+        ["Aim Assist"] = "Aimbot",
+        ["Animations"] = "AnimationPlayer",
+        ["Arrows"] = "PlayerArrows",
+        ["ESP"] = "PlayerESP",
+        ["FOV"] = "FieldOfView",
+        ["Freeze Animations"] = "MotionFreeze",
+        ["HP"] = "HealthBars",
+        ["Improve FPS"] = "Optimizer",
+        ["Jump"] = "JumpControl",
+        ["Jump Settings"] = "JumpControl",
+        ["Markers"] = "Waypoints",
+        ["Player Pointers"] = "PlayerArrows",
+        ["Server Settings"] = "ServerTools",
+        ["Speed"] = "SpeedControl",
+        ["Speed Hack"] = "SpeedControl",
+        ["Speed Settings"] = "SpeedControl",
+        ["Spider"] = "WallClimb",
+        ["Wall Crawling"] = "WallClimb",
+        ["Zoom"] = "CameraZoom",
+        ["Zoom Unlocker"] = "CameraZoom",
+    }
     local moduleSearch: any = {
         entries = {},
-        aliases = {
-            esp = "playeresp",
-            playeresp = "playeresp",
-            itemesp = "itemesp",
-            autoclicker = "autoclicker",
-            aimassist = "aimbot",
-            killaura = "killaura",
-            fly = "flight",
-            speed = "speedhack",
-            nofall = "nofall",
-        },
+        aliases = {},
     }
+    for former: string, current: string in pairs(FORMER_NAMES) do
+        moduleSearch.aliases[normalizeSearchName(former)] = normalizeSearchName(current)
+    end
     function moduleSearch.Register(feature: any): ()
         if type(feature) ~= "table" then
             return
@@ -247,6 +264,13 @@ function Module.init(context: any): Framework
             end
         end
         table.sort(entry.aliases)
+        if type(feature.searchText) == "string" then
+            for former: string, current: string in pairs(FORMER_NAMES) do
+                if current == feature.name then
+                    feature.searchText ..= " " .. string.lower(former)
+                end
+            end
+        end
         function entry.enabled(): boolean
             return feature.enabled == true
         end

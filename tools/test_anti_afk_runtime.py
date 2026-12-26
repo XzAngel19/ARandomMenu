@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Execute Anti AFK's actual fallback and cleanup paths with mocked services.
+"""Execute AntiAFK's actual fallback and cleanup paths with mocked services.
 
 A successful mock call does not demonstrate that Roblox resets an idle timer.
 """
@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = (ROOT / "src/games/universal/Other/AntiAfk.lua").read_text()
+SOURCE = (ROOT / "src/games/universal/Other/AntiAFK.lua").read_text()
 
 script = r'''
 local vectorMeta = {}
@@ -57,7 +57,8 @@ function game:GetService(name)
     error("unexpected service")
 end
 local tick,feature
-local host={LocalPlayer={Idled=idle},featureConnections={},
+local pressed,moved=signal(),signal()
+local host={LocalPlayer={Idled=idle},UserInputService={InputBegan=pressed,InputChanged=moved},featureConnections={},
     workspace={CurrentCamera={ViewportSize=Vector2.new(1200,800),CFrame={}}}}
 host.TaskManager={Connect=function(_,fn)
     tick=fn;return {Disconnect=function() tick=nil end}
@@ -72,11 +73,13 @@ end
 function host.addFeatureTooltip() end
 '''+"\nlocal Module=(function()\n"+SOURCE+"\nend)()\n"+r'''
 Module.init({host=host})
-assert(feature.name=="Anti AFK" and not tick and idle:Count()==0 and #calls==0,
-    "injection with Anti AFK OFF is inert")
+assert(feature.name=="AntiAFK" and not tick and idle:Count()==0 and #calls==0,
+    "injection with AntiAFK OFF is inert")
 feature.toggle(true)
 assert(tick and idle:Count()==1)
 tick(149);assert(#calls==0)
+pressed:Fire();tick(149);moved:Fire();tick(149)
+assert(#calls==0,"no nudge while the player is using the game")
 tick(1);assert(table.concat(calls,",")=="capture,down,up", "timer tries VirtualUser")
 assert(mousePositions[1].X==600 and mousePositions[1].Y==400, "uses the viewport centre")
 table.clear(calls);mode="legacy";idle:Fire()
@@ -90,8 +93,8 @@ assert(mousePositions[#mousePositions].X==400 and mousePositions[#mousePositions
 table.clear(calls);mode="unsupported";idle:Fire();assert(#calls==0, "unsupported services do not throw")
 feature.toggle(false);assert(not tick and idle:Count()==0)
 feature.toggle(true);assert(tick and idle:Count()==1)
-Module.destroy();assert(not tick and idle:Count()==0, "unload disconnects both paths")
-print("PASS Anti AFK runtime: timer, Idled, native/legacy/input fallbacks, missing camera and cleanup")
+Module.destroy();assert(not tick and idle:Count()==0 and pressed:Count()==0 and moved:Count()==0, "unload disconnects both paths")
+print("PASS AntiAFK runtime: timer, Idled, native/legacy/input fallbacks, missing camera and cleanup")
 '''
 
 with tempfile.TemporaryDirectory(prefix="anti-afk-") as tmp:

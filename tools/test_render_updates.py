@@ -48,7 +48,8 @@ local function makeCard(definition)
 end
 local framework={Categories={Render={CreateModule=function(_,definition) return makeCard(definition) end}}}
 local lighting,lightingWrites=proxy({Brightness=2,GlobalShadows=true,FogEnd=900,
-    Ambient="original",OutdoorAmbient="outside",ClockTime=7})
+    Ambient="original",OutdoorAmbient="outside",ClockTime=7,
+    GetChildren=function() return {} end,ChildAdded={Connect=function() return {Disconnect=function() end} end}})
 local context={host={Lighting=lighting},framework=framework}
 '''+ '\nlocal Fullbright='+module('src/games/universal/Render/Fullbright.lua')+r'''
 local bright=Fullbright.init(context);bright:Toggle(true)
@@ -90,7 +91,7 @@ function host.addNumberOption(_,name,_,_,_,callback) controls[name]=callback end
 function host.addToggleOption(_,name,_,callback) controls[name]=callback end
 local access={enabled=false}
 function access:ThroughWalls(value) self.enabled=value;return value end
-'''+ '\nlocal Zoom='+module('src/games/universal/Render/ZoomUnlocker.lua')+r'''
+'''+ '\nlocal Zoom='+module('src/games/universal/Render/CameraZoom.lua')+r'''
 Zoom.init({host=host,services={cameraAccess=access}})
 assert(playerWrites()==0 and not host.featureConnections.ZoomUnlocker, "zoom OFF is inert")
 zoom:Toggle(true)
@@ -105,7 +106,7 @@ assert(player.CameraMinZoomDistance==25 and player.CameraMaxZoomDistance==50 and
 local connection=host.featureConnections.ZoomUnlocker
 zoom:Toggle(false)
 assert(connection.disconnected and not access.enabled and player.CameraMinZoomDistance==60
-    and player.CameraMaxZoomDistance==128 and player.CameraMode=='LockFirstPerson', "Zoom OFF restores")
+    and player.CameraMaxZoomDistance==100 and player.CameraMode=='LockFirstPerson', "Zoom OFF restores what the game set last")
 local afterOff=playerWrites();Zoom.destroy();assert(playerWrites()==afterOff)
 print('PASS Fullbright/Zoom: no unchanged frame writes, external reassertion, options and ownership cleanup')
 '''

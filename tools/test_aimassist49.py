@@ -41,7 +41,7 @@ end}}}
 local services={menu={isVisible=function() return visible end,isCapturingInput=function() return capturing end},
  activity={isActive=function() return adapter end},freeCam={IsActive=function() return free end},spectate={IsActive=function() return spectating end}}
 local host={workspace={CurrentCamera=camera},UserInputService={GetFocusedTextBox=function() return focused end}}
-''' + '\nlocal Module=(function()\n' + (ROOT/'src/games/universal/Combat/AimAssist.lua').read_text() + '\nend)()\n' + r'''
+''' + '\nlocal Module=(function()\n' + (ROOT/'src/games/universal/Combat/Aimbot.lua').read_text() + '\nend)()\n' + r'''
 local aim=Module.init({host=host,services=services,libraries={targeting=targeting},framework=framework,entity={}})
 assert(not aim.Options.Smoothing and aim.Options.Speed and aim.Options.Strength)
 aim:Toggle(true)
@@ -69,8 +69,8 @@ selected.position=Vector3.new(103,4,5)
 aim.Options.Mode.Value='Aimbot';aim.Options.Speed.Value=0;aim.Options.Strength.Value=0
 reset();aim.frame(.02);near(turned(),math.pi/2);assert(received.AllowOffscreen and received.FOV==nil)
 aim.Options.Mode.Value='Aim Assist';aim.Options.Speed.Value=180;aim.Options.Strength.Value=75
-for _,blocked in ipairs({'visible','capturing','focused','free','spectating','adapter'}) do
- reset();visible=blocked=='visible';capturing=blocked=='capturing';focused=blocked=='focused';free=blocked=='free';spectating=blocked=='spectating';adapter=blocked=='adapter'
+for _,blocked in ipairs({'visible','capturing','focused','free','spectating'}) do
+ reset();visible=blocked=='visible';capturing=blocked=='capturing';focused=blocked=='focused';free=blocked=='free';spectating=blocked=='spectating'
  aim.frame(.1);assert(camera.CFrame==initial,blocked..' must pause the assist')
 end
 Module.destroy();assert(not aim.Enabled and aim.frame==nil)

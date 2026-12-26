@@ -557,7 +557,7 @@ function Module.init(context: any): WidgetLibrary
                 button,
                 "RUN",
                 callback,
-                labelText .. " completado",
+                labelText .. " done",
                 "[Random Testing Menu] " .. labelText
             )
         end

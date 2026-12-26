@@ -261,7 +261,7 @@ function Module.init(context: Runtime): any
 
     aura = framework.Categories.Exploits:CreateModule({
         Name = "KillAura", -- stable framework identity for game adapters
-        DisplayName = host.GAME_CHECK and host.GAME_CHECK.MM2Active and "Knife Stab" or "KillAura",
+        DisplayName = host.GAME_CHECK and host.GAME_CHECK.MM2Active and "KnifeStab" or "KillAura",
         Category = "Exploits",
         ConfigKey = "Universal.KillAura",
         Order = 1,

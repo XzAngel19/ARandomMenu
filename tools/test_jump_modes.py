@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Whole Jump Settings: High jump button, Long jump button, Auto jump, Custom jump power."""
+"""Whole JumpControl: High jump button, Long jump button, Auto jump, Custom jump power."""
 import os,subprocess,tempfile
 from pathlib import Path
 from test_mm2_precision import PRELUDE
 ROOT=Path(__file__).resolve().parents[1]
-SOURCE=(ROOT/'src/games/universal/Movement/Jump.lua').read_text()
+SOURCE=(ROOT/'src/games/universal/Movement/JumpControl.lua').read_text()
 script=PRELUDE+r'''
 Enum.Material={Air='Air',Ground='Ground'}
 Enum.HumanoidStateType={Jumping='Jumping',Freefall='Freefall',Running='Running',Landed='Landed',Seated='Seated',Swimming='Swimming',Climbing='Climbing',Physics='Physics',PlatformStanding='PlatformStanding',Ragdoll='Ragdoll',FallingDown='FallingDown',Dead='Dead'}
@@ -55,10 +55,10 @@ local input={InputEnded={Connect=function(_,fn) ended=fn;return {Disconnect=func
  WindowFocusReleased={Connect=function(_,fn) focused=fn;return {Disconnect=function() focused=nil end} end}}
 Enum.KeyCode={Space='Space',ButtonA='ButtonA'};Enum.UserInputType={Touch='Touch',Keyboard='Keyboard'}
 Module.init({host={LocalPlayer=LocalPlayer,UserInputService=input,RunService=run},framework=framework,services={movementInput=movement}})
--- v197: Jump Settings must not have Infinite jump (moved to Infinite Jump module)
-assert(not jump.Options['Infinite jump'] and not jump.Options['Jump interval'], 'Jump Settings must not have Infinite jump or Jump interval (moved to Infinite Jump module)')
-assert(jump.Options['Custom jump power'] and jump.Options['Jump power'] and jump.Options['High jump'] and jump.Options['High jump velocity'], 'Jump Settings must have Custom jump power, Jump power, High jump')
-assert(jump.Options['Auto jump'] and jump.Options['Long jump'] and jump.Options['Long jump mode'] and jump.Options['Long jump speed'], 'Jump Settings must have Auto jump, Long jump button and its mode/speed')
+-- v197: JumpControl must not have Infinite jump (moved to InfiniteJump module)
+assert(not jump.Options['Infinite jump'] and not jump.Options['Jump interval'], 'JumpControl must not have Infinite jump or Jump interval (moved to InfiniteJump module)')
+assert(jump.Options['Custom jump power'] and jump.Options['Jump power'] and jump.Options['High jump'] and jump.Options['High jump velocity'], 'JumpControl must have Custom jump power, Jump power, High jump')
+assert(jump.Options['Auto jump'] and jump.Options['Long jump'] and jump.Options['Long jump mode'] and jump.Options['Long jump speed'], 'JumpControl must have Auto jump, Long jump button and its mode/speed')
 -- Test High jump button
 jump:Toggle(true)
 h.FloorMaterial='Ground';h.current='Running';root.AssemblyLinearVelocity=Vector3.new(3,0,4)
@@ -96,7 +96,7 @@ assert(h.JumpPower==100 and h.UseJumpPower==true, 'Custom jump power must set Ju
 jump.Options['Custom jump power'].Value=false;loop()
 -- On disable, should restore
 Module.destroy();assert(not jump.Enabled)
-print('PASS Jump Settings: no Infinite jump (moved), High jump button, Long jump button with Velocity/Impulse/CFrame, Auto jump, Custom jump power')
+print('PASS JumpControl: no Infinite jump (moved), High jump button, Long jump button with Velocity/Impulse/CFrame, Auto jump, Custom jump power')
 '''
 assert 'Infinite jump' not in SOURCE and 'Jump interval' not in SOURCE
 # Ensure no infinite jump strings in Jump.lua (except comments) - check via SOURCE

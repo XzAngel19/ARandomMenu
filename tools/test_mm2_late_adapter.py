@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Actual fingerprint registration and Knife Stab migration/cleanup in the booted bundle.
+"""Actual fingerprint registration and KnifeStab migration/cleanup in the booted bundle.
 
 The harness schedules the real fingerprint worker explicitly after mocked MM2
 instances appear; it cannot reproduce Roblox's network or GUI timing.
@@ -67,13 +67,13 @@ assert(ex.state.activeGameName=='MM2' and ex.state.mm2Core and ex.state.activeGa
  'real fingerprint worker must register and initialize MM2')
 assert(chams.Options['Show Perk'].Object.Parent.Visible and chams.Options['Murderer colour']
  and items.Options['Gun ESP'] and items.Options['Trap ESP'], 'late MM2 must publish role and item overlays')
-assert(not byName('KillAura') and byName('Knife Stab')==feature and card==ex.state.mm2KnifeAuraModule)
-assert(feature.registry['Knife Stab']==feature and not feature.registry.KillAura)
+assert(not byName('KillAura') and byName('KnifeStab')==feature and card==ex.state.mm2KnifeAuraModule)
+assert(feature.registry['KnifeStab']==feature and not feature.registry.KillAura)
 assert(feature.configKey=='Universal.KillAura' and feature.categoryName=='Exploits')
-assert(ex.state.moduleSearch.Resolve('Knife Stab').entry.feature==feature)
-assert(feature.row:GetAttribute('FeatureSortName')=='knife stab')
+assert(ex.state.moduleSearch.Resolve('KnifeStab').entry.feature==feature)
+assert(feature.row:GetAttribute('FeatureSortName')=='knifestab')
 local title=feature.row:FindFirstChild('Title');local record=title and ex.state.bitmapText._live[title]
-assert(record and record.request.segments[1].text=='Knife Stab')
+assert(record and record.request.segments[1].text=='KnifeStab')
 assert(ex.configData.states['Universal.KillAura.KnifeAura']==true and card.Options['Knife Aura'].Value==true)
 assert(ex.configData.values['Universal.KillAura.AuraRange']==22 and card.Options['Aura Range'].Value==22)
 assert(ex.configData.values['Shortcut.UniversalKillAura']=='G' and binding.key==Enum.KeyCode.G,
@@ -121,7 +121,7 @@ assert(feature.name=='KillAura' and feature.description==originalDescription and
 assert(record.request.segments[1].text=='KillAura' and ex.state.moduleSearch.Resolve('KillAura').entry.feature==feature)
 assert(card.OptionFilter('Reach') and not card.OptionFilter('Kill All') and not card.OptionFilter('Knife Aura'),
  'detach must restore universal options and hide stale MM2 actions')
-print('PASS actual late MM2 fingerprint: Knife Stab migration, keybind/UI and adapter cleanup')
+print('PASS actual late MM2 fingerprint: KnifeStab migration, keybind/UI and adapter cleanup')
 '''
 with tempfile.TemporaryDirectory(prefix='mm2-late-adapter-') as tmp:
     script = Path(tmp) / 'boot.luau'
@@ -130,7 +130,7 @@ with tempfile.TemporaryDirectory(prefix='mm2-late-adapter-') as tmp:
     if result.returncode:
         raise SystemExit(result.stdout[-5000:] + '\n' + result.stderr)
     assert 'PASS actual late MM2 fingerprint:' in result.stdout
-    print('PASS actual late MM2 fingerprint: Knife Stab migration, keybind/UI and adapter cleanup')
+    print('PASS actual late MM2 fingerprint: KnifeStab migration, keybind/UI and adapter cleanup')
     # A newer provider belongs to another module; MM2 must not remove it.
     ownership = audit_menu.build(debug=True).read_text() + r'''
 local previous=ex.state.gameBridge.roleProvider

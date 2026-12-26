@@ -16,9 +16,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = (ROOT / "src/guis/Wurst/Code/SettingsPage.lua").read_text(encoding="utf-8")
 WIDGETS = (ROOT / "src/guis/Wurst/Code/Widgets.lua").read_text(encoding="utf-8")
 WINDOWS = (ROOT / "src/guis/Wurst/Code/WindowManager.lua").read_text(encoding="utf-8")
-ARROWS = (ROOT / "src/games/universal/Render/Arrows.lua").read_text(encoding="utf-8")
-SPIDER = (ROOT / "src/games/universal/Blatant/Spider.lua").read_text(encoding="utf-8")
-SWIM = (ROOT / "src/games/universal/Blatant/Swim.lua").read_text(encoding="utf-8")
+ARROWS = (ROOT / "src/games/universal/Render/PlayerArrows.lua").read_text(encoding="utf-8")
+SPIDER = (ROOT / "src/games/universal/Blatant/WallClimb.lua").read_text(encoding="utf-8")
+SWIM = (ROOT / "src/games/universal/Blatant/AirSwim.lua").read_text(encoding="utf-8")
 MANIFEST = (ROOT / "src/libraries/Manifest.lua").read_text(encoding="utf-8")
 WURST = (ROOT / "src/Wurst.lua").read_text(encoding="utf-8")
 
@@ -46,15 +46,15 @@ assert 'root.GroupTransparency = 0' in WINDOWS, "v191: the group is never faded"
 assert 'root.BackgroundTransparency = 1 - wanted' in WINDOWS, "v191: opacity drives the background"
 
 # --- card renames keep their keys ------------------------------------------
-assert 'Name = "Player Pointers"' in ARROWS and 'ConfigKey = "Universal.Arrows"' in ARROWS
-assert '"Player Pointers", category = "Render"' in MANIFEST
-assert 'Name = "Wall Crawling"' in SPIDER and 'configKey = "Universal.Spider"' in SPIDER
-assert '"Wall Crawling", category = "Exploits"' in MANIFEST
-assert 'Name = "Air Swim"' in SWIM and 'ConfigKey = "Universal.Swim"' in SWIM
-assert '"Air Swim", category = "Exploits"' in MANIFEST
+assert 'Name = "PlayerArrows"' in ARROWS and 'ConfigKey = "Universal.Arrows"' in ARROWS
+assert '"PlayerArrows", category = "Render"' in MANIFEST
+assert 'Name = "WallClimb"' in SPIDER and 'configKey = "Universal.Spider"' in SPIDER
+assert '"WallClimb", category = "Exploits"' in MANIFEST
+assert 'Name = "AirSwim"' in SWIM and 'ConfigKey = "Universal.Swim"' in SWIM
+assert '"AirSwim", category = "Exploits"' in MANIFEST
 assert '"[Arrows]"' not in MANIFEST and '["Swim"]' not in MANIFEST
 
 # --- the stamp that ships this build ---------------------------------------
-assert 'local SOURCE_STAMP: string = "v19' in WURST
+assert 'local SOURCE_STAMP: string = "v' in WURST
 
 print("PASS v191 labels: derived build label, Buttons row keeps its key, pin on the arrows token, renamed cards keep their keys")

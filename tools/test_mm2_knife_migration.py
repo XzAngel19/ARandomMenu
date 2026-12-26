@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory(prefix='knife-migration-') as tmp:
         probe = f'''
 local card=ex.state.mm2KnifeAuraModule;local feature=ex.state.mm2KnifeFeature
 local binding=ex.state.shortcutBindings['Universal.KillAura']
-assert(card and feature and feature.name=='Knife Stab' and feature.configKey=='Universal.KillAura')
+assert(card and feature and feature.name=='KnifeStab' and feature.configKey=='Universal.KillAura')
 assert(card.Enabled=={enabled} and feature.enabled=={enabled} and ex.state.mm2KnifeRuntime.masterEnabled=={enabled}, 'state/UI mismatch: {name}')
 assert(ex.configData.states['Universal.KillAura']=={enabled}, 'wrong persisted state: {name}')
 assert(card.Options['Knife Aura'].Value=={aura} and card.Options['Aura Range'].Value=={reach}, 'wrong saved options: {name}')
@@ -51,4 +51,4 @@ print('PASS knife migration: {name}')
         if result.returncode:
             raise SystemExit(f'{name}:\n{result.stdout[-2500:]}\n{result.stderr}')
         assert f'PASS knife migration: {name}' in result.stdout
-print('PASS MM2 Knife Stab: legacy/current states, options and shortcuts across actual bundle boots')
+print('PASS MM2 KnifeStab: legacy/current states, options and shortcuts across actual bundle boots')
