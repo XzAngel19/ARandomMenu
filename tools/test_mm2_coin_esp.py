@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Execute the real MM2 Coin ESP module against a mocked map and card.
+"""Execute the real MM2 CoinESP module against a mocked map and card.
 
 The game's own CoinVisualizer is the contract: a real pickup is a BasePart
 tagged "CoinVisual" by CollectionService (structure in the place dump:
@@ -16,7 +16,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = (ROOT / 'src/games/MM2/Render/CoinEsp.lua').read_text()
+SOURCE = (ROOT / 'src/games/MM2/Render/CoinESP.lua').read_text()
 
 # Lightweight contract (user report: labels lagged with ~100 coins):
 # no billboard labels at all, exactly one box adornment per pickup, and
@@ -24,7 +24,7 @@ SOURCE = (ROOT / 'src/games/MM2/Render/CoinEsp.lua').read_text()
 assert "BillboardGui" not in SOURCE, "coin markers must not create labels"
 assert 'Instance.new("BoxHandleAdornment")' in SOURCE
 assert 'FindFirstChild("MainCoin", true)' in SOURCE
-assert "state.mm2CoinPickups" in SOURCE, "Auto Farm shares this pickup list"
+assert "state.mm2CoinPickups" in SOURCE, "AutoFarm shares this pickup list"
 # Visibility guard (v82-v85 live bug): the marker used the raw
 # coinTransparency setting whose core default was 0.8 -- a candy-sized
 # adornment at 80% transparency is invisible, so the ESP "detected
@@ -302,7 +302,7 @@ end)()
 
 Module.init({})
 local feature = state.mm2CoinFeature
-assert(feature and feature.name == "Coin ESP", "the card is created")
+assert(feature and feature.name == "CoinESP", "the card is created")
 assert(feature.information and string.find(feature.information, "CoinVisual"),
     "the card explains how coins are found")
 assert(callbacks["Coin colour"] and callbacks["Coin transparency"])
@@ -432,7 +432,7 @@ assert(not next(state.mm2CoinTagParts or {}) and not loops.coin, "unload leaves 
 for _, forbidden in ipairs({"FireServer", "InvokeServer", "HttpGet", "HttpPost",
     "InteractiveBox"}) do
     assert(not string.find(''' + repr(SOURCE) + ''', forbidden),
-        "Coin ESP must not use " .. forbidden)
+        "CoinESP must not use " .. forbidden)
 end
 print("PASS MM2 Coins: three exact signatures (CoinVisual tag, CoinID attribute, server/visual pair), one box per pickup, collected skip, families, selector, server bag, signals, OFF, unload")
 '''

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Execute the real MM2 Auto Unbox module against the mocked shop remotes.
+"""Execute the real MM2 AutoUnbox module against the mocked shop remotes.
 
 The place dump shows the game opens boxes through
 `Remotes.Shop.OpenCrate:InvokeServer(boxId, "MysteryBox", currency)` (the
@@ -202,7 +202,7 @@ end)()
 
 Module.init({})
 local card = state.mm2AutoUnboxFeature
-assert(card and card.name == "Auto Unbox", "the card is created")
+assert(card and card.name == "AutoUnbox", "the card is created")
 assert(card.information and string.find(card.information, "OpenCrate"),
     "the card explains the remote it uses")
 assert(options["Delay between boxes"] and options["Max boxes per run"])
@@ -322,7 +322,7 @@ local before = #openCalls
 loop(0.1)
 assert(#openCalls == before, "the delay is respected")
 
--- Continuous farming mode: Auto Unbox stays ON when currency is insufficient
+-- Continuous farming mode: AutoUnbox stays ON when currency is insufficient
 -- (nil or false from OpenCrate), does nothing (never fires BoxController),
 -- and automatically opens the next box once currency is available again.
 options["Box to open"]("Mystery Box #1")
@@ -340,7 +340,7 @@ loop(0.1)
 clock += 8
 loop(0.1)
 assert(card.enabled == true and loop ~= nil,
-    "Auto Unbox stays ON while waiting for currency during long farming sessions")
+    "AutoUnbox stays ON while waiting for currency during long farming sessions")
 assert(#boxController.fires == boxFiresBeforeWait,
     "no imaginary BoxController reveal fires when currency is insufficient")
 assert(string.find(statuses[#statuses], "waiting for"),
@@ -349,7 +349,7 @@ assert(string.find(statuses[#statuses], "waiting for"),
 clock += 8
 loop(0.1)
 assert(#boxController.fires == boxFiresBeforeWait + 1,
-    "Auto Unbox automatically opens a real box once currency is available")
+    "AutoUnbox automatically opens a real box once currency is available")
 
 -- The workspace attributes are the fallback family when no CoinsStarted has
 -- fired: a fresh module reads them instead of remembering an old bag.
@@ -379,7 +379,7 @@ card.enabled = false
 card.onToggle(false)
 
 -- Server returning `false` (not enough currency) must NEVER fire BoxController
--- (no imaginary boxes or stuck dark screen) and must keep Auto Unbox ON waiting.
+-- (no imaginary boxes or stuck dark screen) and must keep AutoUnbox ON waiting.
 local prevBoxFires = #boxController.fires
 openCrate.returnFalse = true
 clock += 10
@@ -389,12 +389,12 @@ loop(0.1)
 assert(#boxController.fires == prevBoxFires,
     "false reward from OpenCrate must never fire BoxController (no imaginary box)")
 assert(card.enabled == true and loop ~= nil,
-    "false reward (insufficient currency) keeps Auto Unbox enabled and waiting")
+    "false reward (insufficient currency) keeps AutoUnbox enabled and waiting")
 openCrate.returnFalse = false
 clock += 2
 loop(0.1)
 assert(#boxController.fires == prevBoxFires + 1,
-    "once currency is sufficient, Auto Unbox opens the box without needing re-toggle")
+    "once currency is sufficient, AutoUnbox opens the box without needing re-toggle")
 card.enabled = false
 card.onToggle(false)
 
@@ -405,9 +405,9 @@ assert(not state.mm2AutoUnboxFeature and loop == nil, "unload leaves nothing")
 for _, forbidden in ipairs({"firesignal", "MouseButton1Click", "PurchaseProduct",
     "PurchaseWeaponPack"}) do
     assert(not string.find(''' + repr(SOURCE) + ''', forbidden),
-        "Auto Unbox must not use " .. forbidden)
+        "AutoUnbox must not use " .. forbidden)
 end
-print("PASS MM2 Auto Unbox: catalogue, event boxes, server currency, manual currency, impossible currency fallback, reveal on/off, no stacked reveals (busy flag + reveal window survive toggles), eggs, delay, max boxes, failure stop, workspace fallback, unload")
+print("PASS MM2 AutoUnbox: catalogue, event boxes, server currency, manual currency, impossible currency fallback, reveal on/off, no stacked reveals (busy flag + reveal window survive toggles), eggs, delay, max boxes, failure stop, workspace fallback, unload")
 '''
 
 # Spam safety: one opening at a time, and a reveal owns the screen until

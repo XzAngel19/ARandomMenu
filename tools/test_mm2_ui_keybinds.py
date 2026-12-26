@@ -9,7 +9,7 @@ import audit_menu
 source = audit_menu.build(debug=True).read_text(encoding='utf-8')
 probe = r'''
 assert(game.PlaceId==142823291 and ex.state.activeGameName=='MM2')
-local f=assert(ex.state.mm2GunAuraFeature, 'real MM2 Gun Aura card')
+local f=assert(ex.state.mm2GunAuraFeature, 'real MM2 GunAura card')
 local binding=assert(ex.state.shortcutBindings[f.configKey])
 local key={KeyCode=Enum.KeyCode.K,UserInputType=Enum.UserInputType.Keyboard}
 local function same(a,b) return a.R==b.R and a.G==b.G and a.B==b.B end
@@ -17,7 +17,7 @@ local function check(on)
     assert(f.enabled==on and (ex.state.mm2GunAuraEnabled==true)==on,'MM2 runtime and feature state')
     assert(same(f.row.BackgroundColor3,ex.Theme.enabled)==on,'MM2 card must match its state')
     ex.state.hudList.refresh()
-    assert((ex.state.hudList.frame:FindFirstChild('Gun Aura')~=nil)==on,'MM2 hacklist must match its state')
+    assert((ex.state.hudList.frame:FindFirstChild('GunAura')~=nil)==on,'MM2 hacklist must match its state')
 end
 ex.state.animationsEnabled=false
 ex.state.hudList.SetVisible(true)
@@ -128,10 +128,10 @@ afBinding.assign(Enum.KeyCode.K)
 assert(not same(af.bindSquare.BackgroundColor3,ex.Theme.negative)
     and not same(f.bindSquare.BackgroundColor3,ex.Theme.negative),'clearing the conflict repaints both keys')
 -- Leave the control card bound to its own key so the rest of the probe keeps
--- exercising Gun Aura alone.
+-- exercising GunAura alone.
 afBinding.assign(Enum.KeyCode.F)
--- Gun Aimbot deliberately uses its key for a manual shot, not a module toggle.
-local gun=assert(ex.state.mm2SilentAimFeature)
+-- GunAimbot deliberately uses its key for a manual shot, not a module toggle.
+local gun=assert(ex.state.mm2GunAimbotFeature)
 local gunBinding=assert(ex.state.shortcutBindings[gun.configKey]);assert(not gun.enabled)
 gunBinding.assign(Enum.KeyCode.G)
 local originalPress=gunBinding.onPress;local gunCalls=0
@@ -139,8 +139,8 @@ assert(type(originalPress)=='function')
 gunBinding.onPress=function() gunCalls+=1;originalPress() end
 UserInputService.InputBegan:Fire({KeyCode=Enum.KeyCode.G,UserInputType=Enum.UserInputType.Keyboard},false)
 assert(gunCalls==1 and not gun.enabled and not same(gun.row.BackgroundColor3,ex.Theme.enabled),
-    'manual Gun Aimbot key must not toggle its module')
-print('PASS MM2 keybinds: Gun Aura, AntiAFK, manual Gun key, click and slow writes')
+    'manual GunAimbot key must not toggle its module')
+print('PASS MM2 keybinds: GunAura, AntiAFK, manual Gun key, click and slow writes')
 '''
 with tempfile.TemporaryDirectory(prefix='mm2-ui-keybinds-') as tmp:
     path = Path(tmp) / 'mm2.luau'
@@ -149,4 +149,4 @@ with tempfile.TemporaryDirectory(prefix='mm2-ui-keybinds-') as tmp:
     if result.returncode:
         raise SystemExit(result.stdout[-2500:] + '\n' + result.stderr)
     assert 'PASS MM2 keybinds:' in result.stdout
-    print('PASS MM2 keybinds: Gun Aura, AntiAFK, manual Gun key, click and slow writes')
+    print('PASS MM2 keybinds: GunAura, AntiAFK, manual Gun key, click and slow writes')

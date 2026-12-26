@@ -1,5 +1,5 @@
 local Module = {
-    Name = "MM2 Teleport",
+    Name = "MapTeleport",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -12,7 +12,7 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Teleport requires the MM2 core module")
+    assert(type(core) == "table", "MM2 MapTeleport requires the MM2 core module")
     Module.Runtime = runtime
     local findDroppedGun: any = core.findDroppedGun
     local findMM2Map: any = core.findMM2Map

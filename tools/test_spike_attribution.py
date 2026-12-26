@@ -36,7 +36,7 @@ local function pass(text) print("PASS\tperformance: " .. text) end
 
 BODY = r'''
 local knifeCost = 0.00037
-state.taskManager:Connect(function() now += knifeCost end, nil, "MM2 Knife Throw")
+state.taskManager:Connect(function() now += knifeCost end, nil, "MM2 KnifeThrow")
 
 -- The screenshot: current callback time is small, but we cannot conclude
 -- whether the prior 988 ms interval was due to game, executor, GPU, async
@@ -44,7 +44,7 @@ state.taskManager:Connect(function() now += knifeCost end, nil, "MM2 Knife Throw
 frame(0.988)
 assert(state.performance.spikeCount == 1)
 assert(math.abs(state.performance.worstSpikeMs - 988) < 0.001)
-assert(state.performance.peakTask == "MM2 Knife Throw")
+assert(state.performance.peakTask == "MM2 KnifeThrow")
 assert(math.abs(state.performance.peakTaskMs - 0.37) < 0.001)
 assert(warnings[#warnings]:find("cause not determined", 1, true), warnings[#warnings])
 pass("988 ms interval and 0.37 ms callback remain independent")

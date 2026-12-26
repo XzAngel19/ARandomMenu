@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Auto Farm dispatches the real Silent constructor with its own WallCheck OFF.
+"""AutoFarm dispatches the real Silent constructor with its own WallCheck OFF.
 
 This combines the real farm helper, Gun wrapper and shot constructor against a
 mocked wall; no claim is made about Roblox server acceptance or damage.
@@ -22,7 +22,7 @@ now=40
 aimFor(12)
 local wall = part(Vector3.new(6, 0, 0), Vector3.new(0.5, 8, 8), nil)
 table.insert(scene, wall)
-assert(mm2Settings.shootWallCheck == true, 'Gun Aimbot WallCheck is ON')
+assert(mm2Settings.shootWallCheck == true, 'GunAimbot WallCheck is ON')
 assert(not isWeaponPathClear(muzzlePosition, aimInfo.endpoint, MURDERER.Character), 'the wall is real in the mock')
 local authored
 trajectoryCalibration.noteAuthoredShot = function(_, info) authored=info end
@@ -46,7 +46,7 @@ assert(not shootMurderer(MURDERER) and attempts==2, 'uncertain sends must be pac
 state.mm2FireSilentShot=nil; now+=1
 assert(not shootMurderer(MURDERER) and farmStatus=='Silent shot unavailable' and remote.sends==1,
     'missing Silent path must not silently fall back to Bullet')
-print('PASS Auto Farm: real Silent constructor, independent WallCheck OFF, pacing, refusal/error and missing path')
+print('PASS AutoFarm: real Silent constructor, independent WallCheck OFF, pacing, refusal/error and missing path')
 '''
 
 with tempfile.TemporaryDirectory(prefix='mm2-farm-silent-') as tmp:

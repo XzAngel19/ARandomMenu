@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-s=(ROOT/'src/games/MM2/Blatant/KnifeAura.lua').read_text()
+s=(ROOT/'src/games/MM2/Blatant/KnifeStab.lua').read_text()
 segment=s[s.index('    local function getEquippedWeapon('):s.index('    local function toggleKnifeAura(')]
 script=r'''
 local now=1

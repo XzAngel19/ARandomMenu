@@ -855,28 +855,28 @@ do
       assert(okFOff, "MotionFreeze OFF must not error: " .. tostring(errFOff))
     end
     print("[HARNESS] FREEZE MOVEMENTS TOGGLE CYCLES CLEAN")
-    local coinsAura = findFeature("Coins Aura")
-    assert(coinsAura, "Coins Aura feature must exist after boot")
-    assert(not coinsAura.options:FindFirstChild("Option_Range"), "Coins Aura must not expose a Range slider")
-    assert(not coinsAura.options:FindFirstChild("Option_ShowHitbox"), "Coins Aura must not expose a Hitbox option")
+    local coinsAura = findFeature("CoinAura")
+    assert(coinsAura, "CoinAura feature must exist after boot")
+    assert(not coinsAura.options:FindFirstChild("Option_Range"), "CoinAura must not expose a Range slider")
+    assert(not coinsAura.options:FindFirstChild("Option_ShowHitbox"), "CoinAura must not expose a Hitbox option")
     local okCAOn, errCAOn = pcall(coinsAura.onToggle, true)
-    assert(okCAOn, "Coins Aura ON must not error: " .. tostring(errCAOn))
+    assert(okCAOn, "CoinAura ON must not error: " .. tostring(errCAOn))
     local okCAOff, errCAOff = pcall(coinsAura.onToggle, false)
-    assert(okCAOff, "Coins Aura OFF must not error: " .. tostring(errCAOff))
-    local gunAura = findFeature("Gun Aura")
-    assert(gunAura, "Gun Aura feature must exist after boot")
-    assert(gunAura.options:FindFirstChild("Option_ShowHitbox"), "Gun Aura must expose Show Hitbox option")
+    assert(okCAOff, "CoinAura OFF must not error: " .. tostring(errCAOff))
+    local gunAura = findFeature("GunAura")
+    assert(gunAura, "GunAura feature must exist after boot")
+    assert(gunAura.options:FindFirstChild("Option_ShowHitbox"), "GunAura must expose Show Hitbox option")
     local okGAOn, errGAOn = pcall(gunAura.onToggle, true)
-    assert(okGAOn, "Gun Aura ON must not error: " .. tostring(errGAOn))
+    assert(okGAOn, "GunAura ON must not error: " .. tostring(errGAOn))
     local okGAOff, errGAOff = pcall(gunAura.onToggle, false)
-    assert(okGAOff, "Gun Aura OFF must not error: " .. tostring(errGAOff))
-    local autoVote = findFeature("Auto Vote")
-    assert(autoVote, "Auto Vote feature must exist after boot")
-    assert(autoVote.options:FindFirstChild("Option_SelectMap"), "Auto Vote must expose Select Map option")
+    assert(okGAOff, "GunAura OFF must not error: " .. tostring(errGAOff))
+    local autoVote = findFeature("AutoVote")
+    assert(autoVote, "AutoVote feature must exist after boot")
+    assert(autoVote.options:FindFirstChild("Option_SelectMap"), "AutoVote must expose Select Map option")
     local okAVOn, errAVOn = pcall(autoVote.onToggle, true)
-    assert(okAVOn, "Auto Vote ON must not error: " .. tostring(errAVOn))
+    assert(okAVOn, "AutoVote ON must not error: " .. tostring(errAVOn))
     local okAVOff, errAVOff = pcall(autoVote.onToggle, false)
-    assert(okAVOff, "Auto Vote OFF must not error: " .. tostring(errAVOff))
+    assert(okAVOff, "AutoVote OFF must not error: " .. tostring(errAVOff))
     print("[HARNESS] COINS AURA + GUN AURA + AUTO VOTE TOGGLE CYCLES CLEAN")
     local infiniteJump = findFeature("InfiniteJump")
     assert(infiniteJump and infiniteJump.categoryName == "Exploits", "InfiniteJump standalone module must exist in Exploits")
@@ -886,17 +886,17 @@ do
     assert(okAWOn, "AirWalk ON must not error: " .. tostring(errAWOn))
     local okAWOff, errAWOff = pcall(airWalk.onToggle, false)
     assert(okAWOff, "AirWalk OFF must not error: " .. tostring(errAWOff))
-    local autoWin = findFeature("Auto Win")
-    assert(autoWin and autoWin.categoryName == "Utilities", "Auto Win module must exist in Utilities")
-    assert(autoWin.options:FindFirstChild("Option_SheriffWins"), "Auto Win must expose Sheriff Wins overlay")
-    assert(autoWin.options:FindFirstChild("Option_MurderWins"), "Auto Win must expose Murder Wins overlay")
-    assert(autoWin.options:FindFirstChild("Option_InnocentWins"), "Auto Win must expose Innocent Wins overlay")
-    assert(autoWin.options:FindFirstChild("Option_FlingMurderifDead"), "Auto Win must expose Fling Murder if Dead option")
-    local autoFarm = findFeature("Auto Farm")
-    assert(autoFarm and autoFarm.options:FindFirstChild("Option_CoinsCollected"), "Auto Farm must expose Coins Collected overlay")
-    assert(autoFarm.options:FindFirstChild("Option_Time"), "Auto Farm must expose Time overlay")
-    assert(autoFarm.options:FindFirstChild("Option_FlingMurderafterfullbag"), "Auto Farm must expose Fling Murder after full bag")
-    assert(autoFarm.options:FindFirstChild("Option_FlingSheriffafterfullbag"), "Auto Farm must expose Fling Sheriff after full bag")
+    local autoWin = findFeature("AutoWin")
+    assert(autoWin and autoWin.categoryName == "Utilities", "AutoWin module must exist in Utilities")
+    assert(autoWin.options:FindFirstChild("Option_SheriffWins"), "AutoWin must expose Sheriff Wins overlay")
+    assert(autoWin.options:FindFirstChild("Option_MurderWins"), "AutoWin must expose Murder Wins overlay")
+    assert(autoWin.options:FindFirstChild("Option_InnocentWins"), "AutoWin must expose Innocent Wins overlay")
+    assert(autoWin.options:FindFirstChild("Option_FlingMurderifDead"), "AutoWin must expose Fling Murder if Dead option")
+    local autoFarm = findFeature("AutoFarm")
+    assert(autoFarm and autoFarm.options:FindFirstChild("Option_CoinsCollected"), "AutoFarm must expose Coins Collected overlay")
+    assert(autoFarm.options:FindFirstChild("Option_Time"), "AutoFarm must expose Time overlay")
+    assert(autoFarm.options:FindFirstChild("Option_FlingMurderafterfullbag"), "AutoFarm must expose Fling Murder after full bag")
+    assert(autoFarm.options:FindFirstChild("Option_FlingSheriffafterfullbag"), "AutoFarm must expose Fling Sheriff after full bag")
     assert(not autoFarm.options:FindFirstChild("Option_FlingMurderafterreset"), "the old 'after reset' label must be gone")
     assert(autoFarm.options:FindFirstChild("Option_StayUnderWhenRoundstarts"), "Stay Under When Round starts must be back (both modes)")
     -- The launcher must stay hidden until the whole menu has loaded.
@@ -907,26 +907,26 @@ do
     for _, record in pairs((ex.state.clickGui or {}).categories or {}) do
       if record.name == "Settings" then settingsUi = record end
     end
-    assert(autoFarm.options:FindFirstChild("Option_SafeZone"), "Auto Farm must expose Safe Zone option")
-    local knifeThrow = findFeature("Knife Throw")
-    assert(knifeThrow and knifeThrow.categoryName == "Exploits", "Knife Throw module must exist in Exploits")
-    assert(knifeThrow.options:FindFirstChild("Option_AutoKnifeThrow"), "Knife Throw must expose Auto Knife Throw option")
-    assert(knifeThrow.options:FindFirstChild("Option_Delay"), "Knife Throw must expose Delay option")
-    assert(knifeThrow.options:FindFirstChild("Option_KnifeTracer"), "Knife Throw must expose Knife Tracer option")
-    local getAllEmotes = findFeature("Get All Emotes")
-    assert(getAllEmotes and getAllEmotes.categoryName == "Utilities", "Get All Emotes module must exist in Utilities")
+    assert(autoFarm.options:FindFirstChild("Option_SafeZone"), "AutoFarm must expose Safe Zone option")
+    local knifeThrow = findFeature("KnifeThrow")
+    assert(knifeThrow and knifeThrow.categoryName == "Exploits", "KnifeThrow module must exist in Exploits")
+    assert(knifeThrow.options:FindFirstChild("Option_AutoKnifeThrow"), "KnifeThrow must expose Auto Knife Throw option")
+    assert(knifeThrow.options:FindFirstChild("Option_Delay"), "KnifeThrow must expose Delay option")
+    assert(knifeThrow.options:FindFirstChild("Option_KnifeTracer"), "KnifeThrow must expose Knife Tracer option")
+    local getAllEmotes = findFeature("EmoteUnlocker")
+    assert(getAllEmotes and getAllEmotes.categoryName == "Utilities", "EmoteUnlocker module must exist in Utilities")
     -- v180: the card itself is the button, so the old in-card action row is
     -- gone on purpose. What must hold is that it is an action card and that it
     -- never behaves as a toggle state.
-    assert(getAllEmotes.isAction == true, "Get All Emotes must be an action card, not a toggle")
+    assert(getAllEmotes.isAction == true, "EmoteUnlocker must be an action card, not a toggle")
     assert(not getAllEmotes.options:FindFirstChild("Option_GetAllEmotes"),
-      "the card is the button; no duplicate Get All Emotes row")
-    assert(getAllEmotes.options:FindFirstChild("Option_SelectEmote"), "Get All Emotes must expose Select Emote option")
-    assert(getAllEmotes.options:FindFirstChild("Option_PlayEmote"), "Get All Emotes must expose Play Emote action button")
+      "the card is the button; no duplicate EmoteUnlocker row")
+    assert(getAllEmotes.options:FindFirstChild("Option_SelectEmote"), "EmoteUnlocker must expose Select Emote option")
+    assert(getAllEmotes.options:FindFirstChild("Option_PlayEmote"), "EmoteUnlocker must expose Play Emote action button")
     local okEmOn, errEmOn = pcall(getAllEmotes.onToggle, true)
-    assert(okEmOn, "Get All Emotes ON must not error: " .. tostring(errEmOn))
+    assert(okEmOn, "EmoteUnlocker ON must not error: " .. tostring(errEmOn))
     local okEmOff, errEmOff = pcall(getAllEmotes.onToggle, false)
-    assert(okEmOff, "Get All Emotes OFF must not error: " .. tostring(errEmOff))
+    assert(okEmOff, "EmoteUnlocker OFF must not error: " .. tostring(errEmOff))
     assert(not findFeature("StrafeBot") and not findFeature("Target Strafe")
       and not findFeature("Safe Walk") and not findFeature("TriggerBot"), "removed cards must not load")
     -- Switching three gun methods must restore each card's own saved options;
@@ -936,12 +936,12 @@ do
       local aim = values["MM2.Shoot.Aimmethod"]
       local gunWall, gunMacro = toggles["MM2.Shoot.WallCheck"], toggles["MM2.Shoot.Macro"]
       local target, targetName = values["MM2.Shoot.Target"], values["MM2.Shoot.Targetplayer"]
-      assert(aim and gunWall and gunMacro and target and targetName, "Gun Aimbot controls missing")
-      assert(not toggles["MM2.Shoot.Avoidinnocents"] and not findFeature("Gun Aimbot").options:FindFirstChild("Option_Avoidinnocents"), "Avoid Innocents must be removed")
+      assert(aim and gunWall and gunMacro and target and targetName, "GunAimbot controls missing")
+      assert(not toggles["MM2.Shoot.Avoidinnocents"] and not findFeature("GunAimbot").options:FindFirstChild("Option_Avoidinnocents"), "Avoid Innocents must be removed")
       aim.apply("Bullet")
       gunWall.setChecked(false); gunMacro.setChecked(true)
       target.apply("Custom"); targetName.apply("TestPlayer")
-      local nameBox = findFeature("Gun Aimbot").options:FindFirstChild("Option_Targetplayer"):FindFirstChildOfClass("TextBox")
+      local nameBox = findFeature("GunAimbot").options:FindFirstChild("Option_Targetplayer"):FindFirstChildOfClass("TextBox")
       nameBox:GetPropertyChangedSignal("Text"):Fire() -- the mock does not auto-fire property signals
       aim.apply("Silent(CFrame)")
       assert(ex.state.mm2Core.mm2Settings.silentAim == true and ex.state.mm2Core.mm2Settings.shootWallCheck == true
@@ -958,21 +958,21 @@ do
 
       local mode = values["MM2.AutoShoot.Mode"]
       local wall, prox, aura = toggles["MM2.AutoShoot.WallCheck"], toggles["MM2.AutoShoot.Proximity"], values["MM2.AutoShoot.Aura"]
-      assert(mode and wall and prox and aura, "Auto Shoot controls missing")
+      assert(mode and wall and prox and aura, "AutoShoot controls missing")
       mode.apply("Bullet"); wall.setChecked(false); prox.setChecked(true); aura.apply(42)
       mode.apply("CFrame")
       assert(cfg.states["MM2.AutoShoot.WallCheck"] == true and cfg.states["MM2.AutoShoot.Proximity"] == false
-        and cfg.values["MM2.AutoShoot.Aura"] == 25, "CFrame inherited Bullet Auto Shoot options")
+        and cfg.values["MM2.AutoShoot.Aura"] == 25, "CFrame inherited Bullet AutoShoot options")
       aura.apply(51)
       mode.apply("Experimental")
-      assert(cfg.values["MM2.AutoShoot.Aura"] == 25, "Experimental inherited Auto Shoot options")
+      assert(cfg.values["MM2.AutoShoot.Aura"] == 25, "Experimental inherited AutoShoot options")
       wall.setChecked(false); aura.apply(66)
       mode.apply("Bullet")
       assert(cfg.states["MM2.AutoShoot.WallCheck"] == false and cfg.states["MM2.AutoShoot.Proximity"] == true
-        and cfg.values["MM2.AutoShoot.Aura"] == 42, "Bullet Auto Shoot options were not restored")
+        and cfg.values["MM2.AutoShoot.Aura"] == 42, "Bullet AutoShoot options were not restored")
       mode.apply("Experimental")
       assert(cfg.states["MM2.AutoShoot.WallCheck"] == false and cfg.values["MM2.AutoShoot.Aura"] == 66,
-        "Experimental Auto Shoot options were not restored")
+        "Experimental AutoShoot options were not restored")
       wall.setChecked(true); aura.apply(25); mode.apply("CFrame"); aura.apply(25)
       mode.apply("Bullet"); wall.setChecked(true); prox.setChecked(false); aura.apply(25)
       print("[HARNESS] MM2 PER-MODE OPTIONS INDEPENDENT")
@@ -986,9 +986,9 @@ do
     assert(ex.state.moduleSearch.Resolve("Aim Assist").entry.displayName == "Aimbot", "old Aimbot search alias must work")
     local expected = {
       Render = {"ItemESP", "PlayerESP", "Chams", "NameTags", "HealthBars", "PlayerArrows", "NpcESP", "FieldOfView", "Fullbright", "XRay", "CameraZoom", "Waypoints"},
-      Exploits = {"Aimbot", "KnifeStab", "Gun Aimbot", "Knife Throw", "Fly", "Noclip", "WallClimb", "SpeedControl", "JumpControl", "ProximityPrompts", "WalkFling"},
-      Utilities = {"Auto Shoot", "Teleport", "MotionFreeze", "Invisibility", "AntiFling", "ServerTools"},
-      World = {"Optimizer", "Gravity", "AntiAFK", "Blurt Roles", "FreeCam", "Disguise"},
+      Exploits = {"Aimbot", "KnifeStab", "GunAimbot", "KnifeThrow", "Fly", "Noclip", "WallClimb", "SpeedControl", "JumpControl", "ProximityPrompts", "WalkFling"},
+      Utilities = {"AutoShoot", "Teleport", "MotionFreeze", "Invisibility", "AntiFling", "ServerTools"},
+      World = {"Optimizer", "Gravity", "AntiAFK", "BlurtRoles", "FreeCam", "Disguise"},
     }
     for category, names in pairs(expected) do
       local ranks = {}
@@ -1041,14 +1041,14 @@ do
         "toggling PlayerESP 8 times left " .. tostring(#manager.renderTasks - renderBaseline)
           .. " render connection(s) behind")
       local taskBaseline = #manager.tasks
-      local aura = findFeature("Coins Aura")
+      local aura = findFeature("CoinAura")
       if aura then
         for _ = 1, 8 do
           pcall(aura.onToggle, true)
           pcall(aura.onToggle, false)
         end
         assert(#manager.tasks == taskBaseline,
-          "toggling Coins Aura left " .. tostring(#manager.tasks - taskBaseline)
+          "toggling CoinAura left " .. tostring(#manager.tasks - taskBaseline)
             .. " per-frame task(s) behind")
       end
       print("[HARNESS] PERF: " .. tostring(alwaysOn) .. " always-on tasks, no toggle leak")
@@ -1104,14 +1104,14 @@ do
     for _, name in ipairs({"Metrics", "Learning", "Game Learning", "HookPart", "Flight", "Invisible", "SpinBot", "Sprint", "Instant Role Notify", "Knife", "Shoot"}) do
       assert(not findFeature(name), "Removed module still present: " .. name)
     end
-    -- Auto Shoot is an independent Utilities module
-    local autoShoot = findFeature("Auto Shoot")
+    -- AutoShoot is an independent Utilities module
+    local autoShoot = findFeature("AutoShoot")
     if autoShoot then
-      assert(autoShoot.categoryName == "Utilities", "Auto Shoot must be in Utilities")
+      assert(autoShoot.categoryName == "Utilities", "AutoShoot must be in Utilities")
     end
     assert(not findFeature("Time Changer"))
     -- v185 removed only the universal cards; MM2 retains its internal
-    -- engine for Auto Farm/Auto Win and WalkFling stays universal.
+    -- engine for AutoFarm/AutoWin and WalkFling stays universal.
     -- v190 restores an MM2-ONLY Fling card, so "Fling" exists again but its
     -- identity is the MM2 card, never the removed universal one.
     assert(not findFeature("Swim Walk") and not findFeature("Anti Void"),
@@ -1133,7 +1133,7 @@ do
     local flingValues = ex.state.valueControls or {}
     assert(flingValues["MM2.Fling.Power"] and flingValues["MM2.Fling.Retries"],
       "the Fling card exposes Power and Retries")
-    assert(ex.state.mm2PerformFling ~= nil, "the Fling engine stays exported for Auto Farm/Auto Win")
+    assert(ex.state.mm2PerformFling ~= nil, "the Fling engine stays exported for AutoFarm/AutoWin")
     assert(not findFeature("Ghost") and not findFeature("Motion Lock"),
       "v190 renames Ghost and Motion Lock")
     assert(not findFeature("Arrows") and findFeature("PlayerArrows"),
@@ -1248,16 +1248,16 @@ do
             jump.Options["Infinite jump"].Metadata.callback(false)
         end)
     end
-    local blurt = findFeature("Blurt Roles")
-    local notifications = findFeature("Notifications")
-    assert(notifications and notifications.categoryName == "Utilities", "MM2 Notifications must have its own card")
+    local blurt = findFeature("BlurtRoles")
+    local notifications = findFeature("RoundAlerts")
+    assert(notifications and notifications.categoryName == "Utilities", "MM2 RoundAlerts must have its own card")
     assert(ex.state.toggleControls["MM2.Notifications.InstantRoles"], "Instant Roles belongs to Notifications")
-    assert(not ex.state.toggleControls["MM2.BlurtRoles.InstantRoles"], "Blurt Roles must remain public chat only")
+    assert(not ex.state.toggleControls["MM2.BlurtRoles.InstantRoles"], "BlurtRoles must remain public chat only")
     assert(ex.state.mm2Prediction and type(ex.state.mm2Prediction.gunAim) == "function", "MM2 Prediction must own aiming")
     assert(type(ex.state.mm2Core.validateGunShot) == "function" and type(ex.state.mm2Core.isWeaponPathClear) == "function")
     
-    -- Gun Aimbot, KnifeStab and Auto Shoot are independent real cards.
-    local shoot = findFeature("Gun Aimbot")
+    -- GunAimbot, KnifeStab and AutoShoot are independent real cards.
+    local shoot = findFeature("GunAimbot")
     local aimMethod = ex.state.valueControls["MM2.Shoot.Aimmethod"]
     assert(shoot and aimMethod and shoot.options:FindFirstChild("Section_Gun"))
     aimMethod.apply("Silent(CFrame)")
@@ -1265,7 +1265,7 @@ do
     aimMethod.apply("Bullet")
     assert(ex.state.shortcutBindings["MM2.Shoot"], "Shoot keeps its main activation shortcut")
     assert(not shoot.options:FindFirstChild("Option_AutoShoot") and not shoot.options:FindFirstChild("Option_KnifeThrow"),
-      "independent cards must not be duplicated in Gun Aimbot")
+      "independent cards must not be duplicated in GunAimbot")
     local knife = findFeature("KnifeStab")
     assert(knife and knife.configKey == "Universal.KillAura", "KnifeStab keeps existing key bindings and config")
     local auraModule = ex.state.framework:GetModule("KillAura")
@@ -1298,7 +1298,7 @@ do
     proximityControl.setChecked(false)
     assert(autoShoot.options.Visible and not autoAura.Visible and autoShoot.status=='Bullet', "Aura visibility/status must survive repeated toggles")
     autoShoot.activate()
-    assert(not autoShoot.enabled and autoShoot.status==nil, 'OFF clears status and disconnects Auto Shoot')
+    assert(not autoShoot.enabled and autoShoot.status==nil, 'OFF clears status and disconnects AutoShoot')
     autoShoot.toggleExpansion() -- close the settings window
     print("[HARNESS] MM2 RENAMED CARDS + REAL PROXIMITY SETTINGS VISIBILITY CLEAN")
 

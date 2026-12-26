@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = (ROOT / 'src/games/MM2/Other/GetAllEmotes.lua').read_text()
+SOURCE = (ROOT / 'src/games/MM2/Other/EmoteUnlocker.lua').read_text()
 SCRIPT = r'''
 local _G={}
 local function signal()
@@ -190,7 +190,7 @@ profile.Emotes.Owned={};emitRespawn()
 local spawned={};task.spawn=function(fn) table.insert(spawned,fn) end
 feature:Toggle(true);assert(#spawned==1 and #profile.Emotes.Owned==0)
 Module.destroy();flush();spawned[1]()
-assert(#profile.Emotes.Owned==0 and respawn:Count()==0 and tracks[#tracks].stops==1 and state.mm2GetAllEmotesFeature==nil)
+assert(#profile.Emotes.Owned==0 and respawn:Count()==0 and tracks[#tracks].stops==1 and state.mm2EmoteUnlockerFeature==nil)
 -- Restoring a saved future catalog entry is silent: discovering the label
 -- updates the selector, but it must not play an animation at startup.
 task.spawn=originalSpawn;configData.values['MM2.GetAllEmotes.SelectEmote']='Bonus'

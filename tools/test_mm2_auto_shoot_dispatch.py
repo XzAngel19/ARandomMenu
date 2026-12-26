@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Auto Shoot: shared-path refusal cannot trigger a second, unsafe transport.
+"""AutoShoot: shared-path refusal cannot trigger a second, unsafe transport.
 
 Exercises the real Bullet/CFrame functions with deterministic remote mocks.
 An exception cannot prove whether a real packet reached the server.
@@ -35,7 +35,7 @@ local clear=true
 local function isWeaponPathClear() return clear end
 local state={}
 ''' + section(AUTO, '    local function fireCFrameShotImmediate(',
-              '    -- Shared helper for Auto Win') + r'''
+              '    -- Shared helper for AutoWin') + r'''
 local functions={fireCFrameShotImmediate,fireBulletShotImmediate}
 local keys={'mm2FireSilentShot','mm2FireGunShot'}
 for index,fire in ipairs(functions) do
@@ -72,7 +72,7 @@ for index,fire in ipairs(functions) do
     assert(fire(target,targetRoot,character,localRoot,gun)==true)
     assert(calls==1 and lastShotSentAt==now, 'fallback must send once and report only dispatch')
 end
-print('PASS Auto Shoot Bullet/CFrame: no retry after refusal/error; fallback wall and dispatch result')
+print('PASS AutoShoot Bullet/CFrame: no retry after refusal/error; fallback wall and dispatch result')
 '''
 with tempfile.TemporaryDirectory(prefix='mm2-auto-shoot-dispatch-') as directory:
     script = Path(directory) / 'dispatch.luau'

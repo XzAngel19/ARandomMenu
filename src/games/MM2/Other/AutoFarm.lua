@@ -1,5 +1,5 @@
 local Module = {
-    Name = "MM2 Auto Farm",
+    Name = "AutoFarm",
     Events = {},
     Initialized = false,
 }
@@ -8,7 +8,7 @@ local activeCleanup: () -> () = function(): ()
 end
 
 function Module.init(_runtime: any): any
-    assert(state.mm2Core, "MM2 Auto Farm requires the MM2 core")
+    assert(state.mm2Core, "MM2 AutoFarm requires the MM2 core")
     local core: any = state.mm2Core
     local getPlayerRole: any = core.getPlayerRole
     local getPlayerWeapon: any = core.getPlayerWeapon
@@ -170,8 +170,8 @@ function Module.init(_runtime: any): any
         return character:FindFirstChild("HumanoidRootPart") :: BasePart?
     end
 
-    -- Prefer Coin ESP's current family, but an empty/stale family cache must
-    -- not hide real pickups from Auto Farm. The fallback is throttled separately
+    -- Prefer CoinESP's current family, but an empty/stale family cache must
+    -- not hide real pickups from AutoFarm. The fallback is throttled separately
     -- (including when there are zero coins) and never searches a different map.
     local fallbackScanAt: number = -math.huge
     local fallbackScanMap: Instance? = nil
@@ -198,7 +198,7 @@ function Module.init(_runtime: any): any
         if type(state.mm2CoinPickups) == "function" then
             local ok: boolean, list: any = pcall(state.mm2CoinPickups)
             if ok and type(list) == "table" then
-                -- Coin ESP scans the entire workspace: a non-empty list can
+                -- CoinESP scans the entire workspace: a non-empty list can
                 -- still consist solely of old-map or already-collected items.
                 for _, object: Instance in ipairs(list) do consider(object) end
                 if #out > 0 then return out end
@@ -263,7 +263,7 @@ function Module.init(_runtime: any): any
         if not isCurrent() then return end
         if type(getPlayerRole) ~= "function"
             or getPlayerRole(LocalPlayer) ~= "Murderer" then
-            notify("Auto Farm: Kill All only works as the Murderer.")
+            notify("AutoFarm: Kill All only works as the Murderer.")
             return
         end
         local character: Model?, humanoid: Humanoid?, myRoot: BasePart? =
@@ -276,7 +276,7 @@ function Module.init(_runtime: any): any
             knife = getPlayerWeapon(LocalPlayer, "Knife")
         end
         if not knife then
-            notify("Auto Farm: no Knife found for Kill All.")
+            notify("AutoFarm: no Knife found for Kill All.")
             return
         end
         if knife.Parent ~= character then
@@ -347,7 +347,7 @@ function Module.init(_runtime: any): any
         end
         if isCurrent() then
             task.delay(0.5, releaseVictims)
-            notify("Auto Farm: Kill All fired at " .. #victims .. " players.")
+            notify("AutoFarm: Kill All fired at " .. #victims .. " players.")
         else
             releaseVictims()
         end
@@ -395,8 +395,8 @@ function Module.init(_runtime: any): any
         end)
     end
 
-    -- Use the shared Silent/CFrame constructor only. Auto Farm explicitly
-    -- opts out of WallCheck; Gun Aimbot's per-mode setting is independent.
+    -- Use the shared Silent/CFrame constructor only. AutoFarm explicitly
+    -- opts out of WallCheck; GunAimbot's per-mode setting is independent.
     local lastShotAt: number = -math.huge
     local function shootMurderer(murderer: Player): boolean
         if type(state.mm2FireSilentShot) ~= "function" then
@@ -444,7 +444,7 @@ function Module.init(_runtime: any): any
         -- A previously stranded Safe Zone still owns its one protective pad.
         -- Do not start farming from the void or forget its return destination.
         if leaveSafeZone and not leaveSafeZone(false) then
-            setStatus("Auto Farm: waiting in Safe Zone for the original map")
+            setStatus("AutoFarm: waiting in Safe Zone for the original map")
             -- Keep ON meaningful if the user re-enables while the old map is
             -- temporarily unavailable: retry quietly, then start a fresh farm
             -- generation only after a safe return or a server teleport.
@@ -457,7 +457,7 @@ function Module.init(_runtime: any): any
                 if leaveSafeZone and leaveSafeZone(false, true) then
                     toggleAutoFarm(true)
                 end
-            end, nil, "MM2 Auto Farm Safe Zone Retry")
+            end, nil, "MM2 AutoFarm Safe Zone Retry")
             return
         end
         leaveSafeZone = nil
@@ -972,7 +972,7 @@ function Module.init(_runtime: any): any
                         return
                     end
                     -- Return the character to the exact last position
-                    -- it had right before Auto Farm started (homeCFrame),
+                    -- it had right before AutoFarm started (homeCFrame),
                     -- never to a random spawn point, and during active
                     -- farming strictly only when the player has 50 coins.
                     -- Once that 50-coin teleport has cleanly happened once,
@@ -1066,7 +1066,7 @@ function Module.init(_runtime: any): any
             if not okMap or not parkedMap or map ~= parkedMap or not parkedMap.Parent or not root then
                 -- The old map is gone; leave the floor in place rather than
                 -- teleport to a stale location or drop the player into void.
-                if not quiet then notify("Auto Farm: waiting in Safe Zone; the original map is unavailable.") end
+                if not quiet then notify("AutoFarm: waiting in Safe Zone; the original map is unavailable.") end
                 return false
             end
             local destination: CFrame = parkedReturn :: CFrame
@@ -1112,7 +1112,7 @@ function Module.init(_runtime: any): any
             teleportedHomeThisRound = false
             homeCFrame = nil
             homeCharacter = nil
-            -- scanCache can be Coin ESP's shared list: do not mutate it.
+            -- scanCache can be CoinESP's shared list: do not mutate it.
             scanCache = {}
             scanAt = 0
             table.clear(retryAt)
@@ -1534,7 +1534,7 @@ function Module.init(_runtime: any): any
                 if not isCurrent() then return end
                 -- Everything in this sequence happens ONLY when the
                 -- bag is full (50): Kill All, return to the character's
-                -- last position before Auto Farm started (homeCFrame),
+                -- last position before AutoFarm started (homeCFrame),
                 -- gun grab + continuous shooting, reset, and flings.
                 -- None of it runs during ordinary farming.
                 if settings.killAllOnFull then
@@ -1586,7 +1586,7 @@ function Module.init(_runtime: any): any
                 end
             end)
             if not ok then
-                warn("Auto Farm full-bag sequence failed: " .. tostring(err))
+                warn("AutoFarm full-bag sequence failed: " .. tostring(err))
             end
         end
 
@@ -1617,7 +1617,7 @@ function Module.init(_runtime: any): any
             task.spawn(function(): ()
                 local ok: boolean, err: any = pcall(action, isCurrent)
                 if not ok then
-                    warn("Auto Farm sequence failed: " .. tostring(err))
+                    warn("AutoFarm sequence failed: " .. tostring(err))
                 end
                 if farmGeneration == enableGeneration and roundGeneration == sequenceRound then
                     if isCurrent() then
@@ -1626,7 +1626,7 @@ function Module.init(_runtime: any): any
                         local _, _, root: BasePart? = characterParts()
                         local inLobby: boolean = isNearLobby(root, busyLobbyPart)
                         clearRound()
-                        setStatus(if inLobby then "Auto Farm: waiting in lobby" else "Auto Farm: waiting for round")
+                        setStatus(if inLobby then "AutoFarm: waiting in lobby" else "AutoFarm: waiting for round")
                     end
                 end
             end)
@@ -1787,7 +1787,7 @@ function Module.init(_runtime: any): any
                     end
                     if isNearLobby(root, busyLobbyPart) then
                         clearRound()
-                        setStatus("Auto Farm: waiting in lobby")
+                        setStatus("AutoFarm: waiting in lobby")
                     end
                     return
                 end
@@ -1796,14 +1796,14 @@ function Module.init(_runtime: any): any
                 -- missing, keep the floor and retry until a safe exit exists.
                 if stillParked() and not settings.safeZone and leaveSafeZone then
                     if not leaveSafeZone(false, true) then
-                        setStatus("Auto Farm: waiting in Safe Zone for the original map")
+                        setStatus("AutoFarm: waiting in Safe Zone for the original map")
                         return
                     end
                 end
                 -- Strict lobby & non-round guard: NEVER activate, move,
                 -- or farm in the lobby or outside an active round on a map.
                 if stillParked() and parkedMap ~= map then
-                    setStatus("Auto Farm: waiting for the round teleport")
+                    setStatus("AutoFarm: waiting for the round teleport")
                     return
                 end
                 local inActiveRound: boolean = map ~= nil and isCharacterInActiveRound(root, map)
@@ -1820,11 +1820,11 @@ function Module.init(_runtime: any): any
                             endedMap = nil
                         end
                     end
-                    setStatus("Auto Farm: waiting in lobby")
+                    setStatus("AutoFarm: waiting in lobby")
                     return
                 end
                 if waitingForNextRound and map == endedMap then
-                    setStatus("Auto Farm: waiting for next round")
+                    setStatus("AutoFarm: waiting for next round")
                     return
                 end
                 if waitingForNextRound then
@@ -1856,7 +1856,7 @@ function Module.init(_runtime: any): any
                         end)
                     else
                         setStatus(string.format(
-                            "Auto Farm: full bag (%d/%d) - stopped at start position",
+                            "AutoFarm: full bag (%d/%d) - stopped at start position",
                             bagAmount, targetLimit
                         ))
                     end
@@ -1877,12 +1877,12 @@ function Module.init(_runtime: any): any
                 if root.Position.Y <= voidThreshold then
                     recoverFromVoid(character, humanoid, root)
                     setStatus(
-                        "Auto Farm: recovered from the void - back inside the map"
+                        "AutoFarm: recovered from the void - back inside the map"
                     )
                     return
                 end
 
-                -- Nearest pickup, from Coin ESP's own detection.
+                -- Nearest pickup, from CoinESP's own detection.
                 local now: number = os.clock()
                 local scanInterval: number = if #scanCache == 0 then 0.12 else 0.35
                 if now - scanAt > scanInterval then
@@ -1961,7 +1961,7 @@ function Module.init(_runtime: any): any
                         holdAltitude(root)
                     end
                     setStatus(string.format(
-                        "Auto Farm (%s): waiting for coin - bag %d/%d - speed %d u/s - ping %dms",
+                        "AutoFarm (%s): waiting for coin - bag %d/%d - speed %d u/s - ping %dms",
                         settings.mode, bagAmount, targetLimit,
                         math.round(math.clamp(settings.speed, 5, 60)),
                         pingMillis()
@@ -2054,7 +2054,7 @@ function Module.init(_runtime: any): any
                     stuckPart = nil
                 end
                 setStatus(string.format(
-                    "Auto Farm (%s): %d coins - bag %d/%d - speed %d u/s - ping %dms",
+                    "AutoFarm (%s): %d coins - bag %d/%d - speed %d u/s - ping %dms",
                     settings.mode, #scanCache, bagAmount, targetLimit,
                     math.round(math.clamp(settings.speed, 5, 60)),
                     pingMillis()
@@ -2071,11 +2071,11 @@ function Module.init(_runtime: any): any
                 retryTickAt = now + 0.25
                 if now >= warnTickAt then
                     warnTickAt = now + 5
-                    warn("Auto Farm tick failed; retrying: " .. tostring(err))
-                    setStatus("Auto Farm: retrying after a temporary error")
+                    warn("AutoFarm tick failed; retrying: " .. tostring(err))
+                    setStatus("AutoFarm: retrying after a temporary error")
                 end
             end
-        end, nil, "Auto Farm tick")
+        end, nil, "AutoFarm tick")
 
         -- Turning the feature off runs this through
         -- disconnectFeatureConnection above: full restore, and the
@@ -2089,7 +2089,7 @@ function Module.init(_runtime: any): any
     end
 
     local AutoFarmFeature: any = createUniversalFeature(
-        "Auto Farm",
+        "AutoFarm",
         "Coin farming in Walk or Below (Hitbox) mode with full-bag actions.",
         6,
         toggleAutoFarm,
@@ -2125,7 +2125,7 @@ function Module.init(_runtime: any): any
         function(value: boolean): ()
             settings.safeZone = value == true
             if not settings.safeZone and leaveSafeZone then leaveSafeZone(true) end
-        end, "After 50 coins, use a safe platform. Turning this option or Auto Farm off returns the same character to the current map.")
+        end, "After 50 coins, use a safe platform. Turning this option or AutoFarm off returns the same character to the current map.")
     addToggleOption(AutoFarmFeature, "Reset When Full Coin Bag", true,
         function(value: boolean): ()
             settings.resetOnFull = value

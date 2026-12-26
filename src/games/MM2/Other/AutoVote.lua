@@ -1,5 +1,5 @@
 local Module = {
-    Name = "MM2 Auto Vote",
+    Name = "AutoVote",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -12,7 +12,7 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Auto Vote requires the MM2 core module")
+    assert(type(core) == "table", "MM2 AutoVote requires the MM2 core module")
     Module.Runtime = runtime
 
     local TICK_INTERVAL: number = 0.10
@@ -714,7 +714,7 @@ function Module.init(runtime: any): any
             end
         end
 
-        featureConnections.MM2AutoVote = TaskManager:Connect(autoVoteTick, nil, "MM2 Auto Vote")
+        featureConnections.MM2AutoVote = TaskManager:Connect(autoVoteTick, nil, "MM2 AutoVote")
         autoVoteTick()
     end
 
@@ -732,7 +732,7 @@ function Module.init(runtime: any): any
     pcall(refreshMapChoices, true)
 
     AutoVoteFeature = createUniversalFeature(
-        "Auto Vote",
+        "AutoVote",
         "Detects the 3 maps on the lobby voting billboard, votes on the wooden floor pad for your selected map, and resets repeatedly to stack votes until voting intermission ends.",
         7,
         toggleAutoVote,
@@ -766,7 +766,7 @@ function Module.init(runtime: any): any
     )
 
     -- Refresh the 3 billboard map names right BEFORE the dropdown opens
-    -- and keep the label synced with the lobby boards even while Auto Vote is OFF.
+    -- and keep the label synced with the lobby boards even while AutoVote is OFF.
     pcall(function(): ()
         local control: any = state.valueControls
             and state.valueControls[selectMapOptionKey]
@@ -786,7 +786,7 @@ function Module.init(runtime: any): any
         end
         lastBgSyncAt = now
         refreshMapChoices(false)
-    end, nil, "Auto Vote sync")
+    end, nil, "AutoVote sync")
 
     activeCleanup = function(): ()
         disconnectFeatureConnection("MM2AutoVoteMapSync")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static contract for the MM2 Auto Farm module.
+"""Static contract for the MM2 AutoFarm module.
 
 v83 fixes from live play: the server kicked with "Invalid position"
 (267) because the root was CFrame-teleported every tick, the camera
@@ -19,7 +19,7 @@ CATALOG = (ROOT / 'src/libraries/Manifest.lua').read_text()
 assert '"src/games/MM2/Other/AutoFarm.lua"' in CATALOG
 
 # Feature + Farm Speed slider + the five requested options.
-assert '"Auto Farm"' in SOURCE
+assert '"AutoFarm"' in SOURCE
 assert '"Farm Speed", 16, 5, 60' in SOURCE, "user-tunable speed slider, slow default"
 for option, default in (
     ("Reset When Full Coin Bag", "true"),
@@ -45,9 +45,9 @@ assert "recoverFromVoid" in SOURCE
 assert "Invalid position" in SOURCE  # documented in the module
 assert "settings.speed" in SOURCE
 
-# Coins come from Coin ESP's detection, shared through state.
+# Coins come from CoinESP's detection, shared through state.
 assert "state.mm2CoinPickups" in SOURCE
-assert '"Coin_Server"' in SOURCE  # fallback scan if Coin ESP is off
+assert '"Coin_Server"' in SOURCE  # fallback scan if CoinESP is off
 
 # Two farm modes: Walk on the ground, or Below with a grown hitbox.
 assert '"Farm Mode"' in SOURCE and '"Walk"' in SOURCE
@@ -78,7 +78,7 @@ assert "CanCollide = false" in SOURCE  # Below NoClip
 # coins before returning to homeCFrame during active farming.
 assert "restoreCharacter(false)" in SOURCE
 assert "isCharacterInActiveRound" in SOURCE
-assert '"Auto Farm: waiting in lobby"' in SOURCE
+assert '"AutoFarm: waiting in lobby"' in SOURCE
 assert "waiting for coin" in SOURCE
 # The under-map hold helpers are gone: everything they did is handled by the
 # altitude controller (hold position when idle, recover when something drops you).
@@ -89,7 +89,7 @@ assert "recovered from the void" in SOURCE
 assert "roamTarget" not in SOURCE
 
 # OFF and full-bag restore return the character to the exact last
-# position before Auto Farm started (homeCFrame), never a random spawn.
+# position before AutoFarm started (homeCFrame), never a random spawn.
 assert "restoreCharacter(true)" in SOURCE
 assert "PlatformStand = false" in SOURCE
 assert "AutoRotate = true" in SOURCE
@@ -190,7 +190,7 @@ assert "BEHIND_PENALTY" not in SOURCE
 assert "FlingMurderafterreset" in SOURCE and "FlingMurderafterfullbag" in SOURCE
 assert "resolveSafeAboveGroundPosition" in SOURCE
 
-print("PASS MM2 Auto Farm: Walk (ground locomotion, slider WalkSpeed, "
+print("PASS MM2 AutoFarm: Walk (ground locomotion, slider WalkSpeed, "
       "hop on stall) and Below (Hitbox) (upright velocity flight, grown "
       "4x8x4 root hitbox, NoClip, no face-down tilt, no 267 teleports), "
       "collected coins dropped as targets at once, uncollectable coins "

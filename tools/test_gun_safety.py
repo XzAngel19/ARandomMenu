@@ -6,7 +6,7 @@ from test_mm2_precision import PRELUDE, section
 
 ROOT = Path(__file__).resolve().parents[1]
 B = (ROOT / 'src/games/MM2/base.lua').read_text()
-S = (ROOT / 'src/games/MM2/Blatant/Shoot.lua').read_text()
+S = (ROOT / 'src/games/MM2/Blatant/GunAimbot.lua').read_text()
 
 code = PRELUDE + r'''
 local predictionMath={finite=function(n) return type(n)=='number' and n==n and math.abs(n)<math.huge end}

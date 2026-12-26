@@ -10,7 +10,7 @@
 --
 -- Pega esto en el ejecutor (o usa directamente la URL cruda de src/Wurst.lua).
 
-getgenv().WURST_BRANCH = "cleanup/v199-tidy"
+getgenv().WURST_BRANCH = "cleanup/mm2-tidy"
 local branch = getgenv().WURST_BRANCH
 local url = "https://raw.githubusercontent.com/XzAngel19/ARandomMenu/refs/heads/"
     .. branch

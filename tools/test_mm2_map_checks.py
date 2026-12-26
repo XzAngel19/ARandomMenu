@@ -46,7 +46,7 @@ local function lobbyReferencePart() return lobbyPart end
 ''' + lobby + "\n" + map_check + r'''
 assert(isRootNearLobby(root, {}) == true, "350 studs is still lobby")
 local onMap = isCharacterOnMap(root)
-assert(not onMap, "Auto Win must not treat the nearby lobby as a map")
+assert(not onMap, "AutoWin must not treat the nearby lobby as a map")
 lobbyPart.Position = V.new(351, 0, 0)
 assert(not isRootNearLobby(root, {}), "outside lobby threshold")
 local valid, pos = isCharacterOnMap(root)
@@ -56,7 +56,7 @@ assert(not isCharacterOnMap(root), "a map more than 1500 studs away must not mat
 mapPart.Position = V.new(1500, 0, 0)
 assert(isCharacterOnMap(root), "1500 studs is inside the map threshold")
 activeMap = nil
-assert(not isCharacterOnMap(root), "without a map Auto Win must not act")
+assert(not isCharacterOnMap(root), "without a map AutoWin must not act")
 activeMap, lobbyPart, mapPart = map, nil, nil
 valid, pos = isCharacterOnMap(root)
 assert(valid and pos == root.Position, "a map with no reference keeps the root fallback")

@@ -133,7 +133,7 @@ local ticks = 0
 local intermittent = state.taskManager:Connect(function()
     ticks += 1
     if ticks == 1 or ticks == 3 or ticks == 5 then error("transient") end
-end, nil, "intermittent Auto Farm")
+end, nil, "intermittent AutoFarm")
 for _ = 1, 8 do frame() end
 assert(intermittent.Connected and ticks == 8,
     "three isolated errors separated by successful ticks must not kill the task")

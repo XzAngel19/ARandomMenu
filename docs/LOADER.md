@@ -10,7 +10,7 @@ Script '', Line 2
 Ese `Script '', Line 2` es el cargador de **dos líneas**:
 
 ```lua
-getgenv().WURST_BRANCH = "cleanup/v199-tidy"
+getgenv().WURST_BRANCH = "cleanup/mm2-tidy"
 loadstring(game:HttpGet("<url de src/Wurst.lua>"))()
 ```
 
@@ -39,14 +39,14 @@ a la basura**, así que no se puede saber cuál de estas cuatro cosas pasó:
 el ejecutor y ya está:
 
 ```
-https://raw.githubusercontent.com/XzAngel19/ARandomMenu/refs/heads/cleanup/v199-tidy/src/Wurst.lua
+https://raw.githubusercontent.com/XzAngel19/ARandomMenu/refs/heads/cleanup/mm2-tidy/src/Wurst.lua
 ```
 
 Si prefieres el cargador con reintentos — recomendado, porque dice **por qué**
 falló en vez de morir en `:2:` — pega esto:
 
 ```lua
-getgenv().WURST_BRANCH = "cleanup/v199-tidy"
+getgenv().WURST_BRANCH = "cleanup/mm2-tidy"
 local branch = getgenv().WURST_BRANCH
 local url = "https://raw.githubusercontent.com/XzAngel19/ARandomMenu/refs/heads/"
     .. branch
@@ -111,7 +111,7 @@ antes). Si esa rama no existe, el primer fichero no habría cargado; si existe
 pero está desactualizada, el fallo aparece aquí:
 
 ```
-[Wurst:Bootstrap] Bundle: HTTP 404 · branch cleanup/v199-tidy
+[Wurst:Bootstrap] Bundle: HTTP 404 · branch cleanup/mm2-tidy
 [Wurst:Bootstrap] Manifest: src/libraries/Manifest.lua did not load; the menu cannot boot
 ```
 

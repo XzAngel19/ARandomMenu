@@ -1,5 +1,5 @@
 local Module = {
-    Name = "MM2 Notifications",
+    Name = "RoundAlerts",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -10,10 +10,10 @@ local activeCleanup: () -> () = function(): () end
 function Module.init(runtime: any): any
     if Module.Initialized then return Module end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Notifications requires the MM2 core")
+    assert(type(core) == "table", "MM2 RoundAlerts requires the MM2 core")
     Module.Runtime = runtime
 
-    -- Instant Roles used to be an independent Blurt Roles checkbox. Preserve
+    -- Instant Roles used to be an independent BlurtRoles checkbox. Preserve
     -- both its value and its old independent-on behavior, without overriding a
     -- newer Notifications master setting on subsequent boots.
     if type(configData) == "table" and type(configData.states) == "table" then
@@ -262,7 +262,7 @@ function Module.init(runtime: any): any
             local ok: boolean, err: any = pcall(sample)
             if not ok and os.clock() >= nextWarningAt then
                 nextWarningAt = os.clock() + 5
-                warn("MM2 Notifications: " .. tostring(err))
+                warn("MM2 RoundAlerts: " .. tostring(err))
             end
             if not sampleAgain or not enabled then break end
         end
@@ -300,13 +300,18 @@ function Module.init(runtime: any): any
             if elapsed < 0.25 then return end
             elapsed = 0
             trySample()
-        end, nil, "MM2 Notifications")
+        end, nil, "MM2 RoundAlerts")
     end
 
     local feature: any = createUniversalFeature(
-        "Notifications", "Private MM2 alerts for roles, the gun, nearby danger and rounds.",
+        "RoundAlerts", "Private MM2 alerts for roles, the gun, nearby danger and rounds.",
         4, toggleNotifications,
-        {categoryName = "Utilities", parent = MM2Scroll, registry = mm2Features}
+        {
+            categoryName = "Utilities",
+            parent = MM2Scroll,
+            registry = mm2Features,
+            configKey = "MM2.Notifications", -- the card's old name; keeps saved settings
+        }
     )
     addToggleOption(feature, "Instant Roles", false, function(value: boolean): ()
         settings.instantRoles = value
@@ -352,7 +357,7 @@ function Module.init(runtime: any): any
         settings.murderDefeated = value
         if enabled and value then trySample() end
     end, "Warns only when the known Murderer is confirmed dead.")
-    addInformationOption(feature, "These alerts are private. Blurt Roles is the separate public-chat feature.")
+    addInformationOption(feature, "These alerts are private. BlurtRoles is the separate public-chat feature.")
 
     activeCleanup = function(): ()
         toggleNotifications(false)

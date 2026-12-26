@@ -10,7 +10,7 @@ from pathlib import Path
 from test_mm2_precision import PRELUDE, section
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = (ROOT / 'src/games/MM2/Blatant/Shoot.lua').read_text()
+SOURCE = (ROOT / 'src/games/MM2/Blatant/GunAimbot.lua').read_text()
 
 geometry = section(
     SOURCE,

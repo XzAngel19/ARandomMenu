@@ -11,7 +11,7 @@ SOURCE=(ROOT/'src/games/MM2/Combat/KnifeThrow.lua').read_text()
 # The new KnifeThrow is an independent module that invokes the Remote directly
 # for natural throw animation, with WallCheck and user-controlled Delay
 assert 'createUniversalFeature' in SOURCE
-assert '"Knife Throw"' in SOURCE
+assert '"KnifeThrow"' in SOURCE
 assert '"WallCheck"' in SOURCE
 assert '"Delay"' in SOURCE
 assert 'categoryName = "Exploits"' in SOURCE

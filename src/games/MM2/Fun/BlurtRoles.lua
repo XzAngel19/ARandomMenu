@@ -1,5 +1,5 @@
 local Module = {
-    Name = "MM2 Blurt Roles",
+    Name = "BlurtRoles",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -12,7 +12,7 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Blurt Roles requires the MM2 core module")
+    assert(type(core) == "table", "MM2 BlurtRoles requires the MM2 core module")
     Module.Runtime = runtime
     local findMurderer: any = core.findMurderer
     local findSheriff: any = core.findSheriff
@@ -175,7 +175,7 @@ function Module.init(runtime: any): any
                 return
             end
             scheduleBlurt()
-        end, nil, "MM2 Blurt Roles")
+        end, nil, "MM2 BlurtRoles")
     end
 
     -- v191: the card itself is the button. It used to be a toggle with a
@@ -184,7 +184,7 @@ function Module.init(runtime: any): any
     -- and the automatic path moved into the "Auto blurt" option, where the
     -- Delay/Repeat rows still belong.
     local BlurtFeature = createUniversalFeature(
-        "Blurt Roles",
+        "BlurtRoles",
         "Types the murderer and sheriff in the public chat. Click the card to blurt right now.",
         3,
         function(): ()

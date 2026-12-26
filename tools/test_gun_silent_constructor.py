@@ -3,10 +3,10 @@
 
 Four defects, all reachable from the menu:
 
-  1. `state.mm2FireSilentShot(target)` took no options, so Auto Shoot and
-     Auto Win (its only callers) could not pass their own WallCheck. The
+  1. `state.mm2FireSilentShot(target)` took no options, so AutoShoot and
+     AutoWin (its only callers) could not pass their own WallCheck. The
      wrapper hardcoded `continuous = true`, which is exactly the mode that
-     returned early from the geometry check: a silent Auto Shoot fired with no
+     returned early from the geometry check: a silent AutoShoot fired with no
      wall check at all.
   2. "Raw" skipped `safeToSend` entirely, so the near-target origin was the
      only line anything ever looked at. A wall between the GUN and the
@@ -31,7 +31,7 @@ from test_mm2_precision import PRELUDE, section
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = (ROOT / "src/games/MM2/base.lua").read_text()
-SHOOT = (ROOT / "src/games/MM2/Blatant/Shoot.lua").read_text()
+SHOOT = (ROOT / "src/games/MM2/Blatant/GunAimbot.lua").read_text()
 
 MOCKS = r'''
 local scene = {}
@@ -187,7 +187,7 @@ local function expect(label, fired, status, wantFired, wantStatus)
     print('PASS\t' .. label .. (status and (' [' .. status .. ']') or ''))
 end
 
--- 1. A wall between the GUN and the murderer, continuous (the Auto Shoot mode).
+-- 1. A wall between the GUN and the murderer, continuous (the AutoShoot mode).
 do
     aimFor(12)
     local wall = part(Vector3.new(6, 0, 0), Vector3.new(0.5, 8, 8), nil)

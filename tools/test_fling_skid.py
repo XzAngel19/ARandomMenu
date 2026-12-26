@@ -346,7 +346,7 @@ SCRIPT = PRELUDE + "\nlocal Module = (function()\n" + SOURCE + "\nend)()\n" + r'
 Module.init(context)
 assert(feature == nil and next(options) == nil, "MM2 engine must not create a Fling card")
 assert(type(state.mm2PerformFling) == "function" and type(state.mm2FlingStep) == "function",
-    "internal exports remain available to Auto Farm and Auto Win")
+    "internal exports remain available to AutoFarm and AutoWin")
 -- v190: the MM2 Fling CARD is back in its own module, so the engine no longer
 -- purges MM2.Fling*; only the retired universal Fling actions are dropped.
 assert(configData.states["Universal.Fling"] == false
@@ -435,7 +435,7 @@ assert(string.find(notifications[1], "No valid character") ~= nil,
 assert(world.FallenPartsDestroyHeight == -500, "a failed fling must not leave the void layer off")
 pass("a target without a character fails closed")
 
--- Per-frame export used by Auto Win ---------------------------------------
+-- Per-frame export used by AutoWin ---------------------------------------
 victimSpeed = 0
 resetWrites()
 local stepped = state.mm2FlingStep(character, humanoid, root, victimPlayer, {}, {})
@@ -450,7 +450,7 @@ assert(stepPin ~= nil, "the per-frame pose installs its own pin")
 runDelays()
 assert(stepPin.destroyed == true, "the per-frame pin is cleaned up when the caller stops")
 assert(activityService.flags["fling"] == false, "the per-frame fling releases its activity")
-pass("the per-frame pose (Auto Win) uses the same fling and cleans up after itself")
+pass("the per-frame pose (AutoWin) uses the same fling and cleans up after itself")
 
 -- A failed YARHM pose still restores the local body, pin and void setting.
 notifications = {}
@@ -510,8 +510,8 @@ assert(sawScaledPin, "the EpixVel pin must keep the former default scale")
 pass("default Power 6 raises pose and pin strength")
 
 -- v190: the MM2 card passes its Power/Retries rows as options. The engine must
--- use them for that call only and restore its defaults afterwards, so Auto Farm
--- and Auto Win keep the documented numbers.
+-- use them for that call only and restore its defaults afterwards, so AutoFarm
+-- and AutoWin keep the documented numbers.
 -- Pose velocity is (9e7, 9e8, 9e7) * (Power / 3); the magnitude of one unit of
 -- scale is the reference every case below is measured against.
 local UNIT = math.sqrt(9e7 * 9e7 + 9e8 * 9e8 + 9e7 * 9e7)
@@ -548,7 +548,7 @@ assert(state.mm2LastFling and (state.mm2LastFling.retries or 0) >= 1,
 assert(writes.poses >= 24, "the second pass writes more poses, got " .. writes.poses)
 pass("a motionless victim gets a second pass on its other part")
 
--- Auto Farm cancels a running full-bag fling when the round ends. Roblox may
+-- AutoFarm cancels a running full-bag fling when the round ends. Roblox may
 -- teleport the very same body to lobby while the real SkidFling is suspended
 -- at a pose: neither another pose nor its old return CFrame may move that body.
 root.CFrame = CFrame.new(0, 10, 0)
@@ -605,7 +605,7 @@ host.LocalPlayer.Character = character
 world.CurrentCamera = nil
 pass("cancelled full-bag fling leaves a respawn untouched and restores the new camera subject")
 
--- Auto Win also passes shouldStop, but did not opt into the farm-only no-return
+-- AutoWin also passes shouldStop, but did not opt into the farm-only no-return
 -- policy. Its explicit safe return CFrame must remain in effect.
 root.CFrame = CFrame.new(0, 10, 0)
 cancelled = false
@@ -618,7 +618,7 @@ cancelled = true
 pump(25)
 near(rootProps.Position.Y, 70.5, 0.01)
 assert(activityService.flags["fling"] == false)
-pass("Auto Win-style stopped fling keeps its explicit safe return")
+pass("AutoWin-style stopped fling keeps its explicit safe return")
 
 -- Destruct during a yielded pose cancels the worker, destroys the active pin
 -- immediately, and never returns the body to an old position afterward.

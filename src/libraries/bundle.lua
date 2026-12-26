@@ -1,9 +1,9 @@
 return {
-    stamp = "v200-20261226-optimizer",
+    stamp = "v201-20261226-mm2",
     files = {
-        ["src/games/MM2/Blatant/KnifeAura.lua"] = [=[
+        ["src/games/MM2/Blatant/GunAimbot.lua"] = [=[
 local Module = {
-    Name = "MM2 Knife Aura",
+    Name = "GunAimbot",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -16,629 +16,9 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Knife Aura requires the MM2 core module")
-    Module.Runtime = runtime
-    local getPlayerRole: any = core.getPlayerRole
-    local getPlayerWeapon: any = core.getPlayerWeapon
-    local isPlayerAlive: any = core.isPlayerAlive
-    local isProtectedTarget: any = core.isProtectedTarget
-    local trajectoryCalibration: any = core.trajectoryCalibration
-
-    type KnifeRuntimeState = {
-        masterEnabled: boolean,
-        auraWanted: boolean,
-        throwWanted: boolean,
-        lastAuraSwing: number,
-    }
-
-    local knifeSettings: any = {
-        aura = false,
-        auraRange = 14,
-        -- v191 "Hold Mouse": the automatic swing loop is off and the knife
-        -- strikes when the player clicks (or taps), at the SAME reach the aura
-        -- uses.
-        holdMouse = false,
-    }
-    state.mm2KnifeRuntime = {
-        masterEnabled = false,
-        auraWanted = false,
-        throwWanted = false,
-        lastAuraSwing = -math.huge,
-    } :: KnifeRuntimeState
-
-    local function getEffectiveRange(): number
-        return knifeSettings.auraRange or 14
-    end
-
-    local function getEquippedWeapon(name: string, _tag: string): Tool?
-        return getPlayerWeapon(LocalPlayer, name, true)
-    end
-
-    local function canUseEquippedKnife(requireReady: boolean?): (Tool?, BasePart?)
-        local character: Model? = LocalPlayer.Character
-        local humanoid: Humanoid? = character
-            and character:FindFirstChildOfClass("Humanoid")
-            :: Humanoid?
-        local root: BasePart? = character
-            and character:FindFirstChild("HumanoidRootPart")
-            :: BasePart?
-        local knife: Tool? = getEquippedWeapon("Knife", "Weapon_Knife")
-        if not character
-            or not humanoid
-            or humanoid.Health <= 0
-            or not root
-            or not knife
-            or (requireReady == true and knife.Enabled == false)
-            or knife:GetAttribute("Disabled") == true
-            or getPlayerRole(LocalPlayer) ~= "Murderer" then
-            return nil, nil
-        end
-        return knife, root
-    end
-
-    local function isValidKnifeTarget(player: Player): boolean
-        if player == LocalPlayer
-            or isProtectedTarget(player)
-            or not isPlayerAlive(player)
-            or getPlayerRole(player) == "Murderer" then
-            return false
-        end
-        return player.Character ~= nil
-            and player.Character:FindFirstChild("HumanoidRootPart") ~= nil
-    end
-
-    local function findKnifeAuraTarget(
-        localRoot: BasePart,
-        maxDistance: number
-    ): Player?
-        local closest: Player? = nil
-        local closestDistance: number = maxDistance
-        for _, player: Player in ipairs(Players:GetPlayers()) do
-            if isValidKnifeTarget(player) then
-                local targetRoot: BasePart? = player.Character
-                    and player.Character:FindFirstChild("HumanoidRootPart")
-                    :: BasePart?
-                if targetRoot then
-                    local distance: number =
-                        (targetRoot.Position - localRoot.Position).Magnitude
-                    if distance <= closestDistance then
-                        closest = player
-                        closestDistance = distance
-                    end
-                end
-            end
-        end
-        return closest
-    end
-
-    local knifeControllerGeneration: number = 0
-    local function processKnifeAura(manual: boolean?): ()
-        -- In Hold Mouse mode nothing swings on its own: only the click path
-        -- calls this with `manual`. The manual swing is throttled by the knife's
-        -- own cooldown instead of the slower aura interval, so every click that
-        -- the tool accepts actually lands.
-        if knifeSettings.holdMouse and manual ~= true then return end
-        local swingInterval: number = if manual == true then 0.3 else 0.86
-        if os.clock() - state.mm2KnifeRuntime.lastAuraSwing < swingInterval then return end
-        local knife: Tool?, localRoot: BasePart? = canUseEquippedKnife(true)
-        if not knife or not localRoot then
-            return
-        end
-
-        local currentRange: number = getEffectiveRange()
-        local target: Player? =
-            findKnifeAuraTarget(localRoot, currentRange)
-        local targetCharacter: Model? = target and target.Character
-        local targetRoot: BasePart? = targetCharacter
-            and targetCharacter:FindFirstChild("HumanoidRootPart")
-            :: BasePart?
-        if not target
-            or not targetCharacter
-            or not targetRoot
-            or (targetRoot.Position - localRoot.Position).Magnitude
-                > currentRange
-            or os.clock() - state.mm2KnifeRuntime.lastAuraSwing < swingInterval then
-            return
-        end
-
-        local handle: BasePart? = knife:FindFirstChild("Handle") :: BasePart?
-        if not handle or not handle:IsA("BasePart") then
-            return
-        end
-
-        local events: Instance? = knife:FindFirstChild("Events")
-        local handleTouched: Instance? = events
-            and events:FindFirstChild("HandleTouched")
-        local activated: boolean = pcall(function(): () knife:Activate() end)
-        if not activated then return end
-        state.mm2KnifeRuntime.lastAuraSwing = os.clock()
-        local swingGeneration: number = knifeControllerGeneration
-        task.delay(0.025, function(): ()
-            -- The swing itself may set Tool.Enabled=false for its cooldown;
-            -- readiness matters before Activate, not after it has succeeded.
-            local currentKnife: Tool?, currentLocalRoot: BasePart? =
-                canUseEquippedKnife(false)
-            local currentCharacter: Model? = target.Character
-            local currentRoot: BasePart? = currentCharacter
-                and currentCharacter:FindFirstChild("HumanoidRootPart")
-                :: BasePart?
-            local currentHandle: BasePart? =
-                knife:FindFirstChild("Handle") :: BasePart?
-            if not knifeSettings.aura or not state.mm2KnifeRuntime.masterEnabled
-                or swingGeneration ~= knifeControllerGeneration
-                or currentKnife ~= knife
-                or not currentLocalRoot
-                or currentCharacter ~= targetCharacter
-                or not isValidKnifeTarget(target)
-                or not currentRoot
-                or not currentHandle
-                or not currentHandle:IsA("BasePart")
-                or (currentRoot.Position - currentLocalRoot.Position).Magnitude
-                    > getEffectiveRange() then
-                return
-            end
-
-            local sent: boolean = false
-            if handleTouched and handleTouched:IsA("RemoteEvent") then
-                sent = pcall(function(): () (handleTouched :: RemoteEvent):FireServer(currentRoot) end)
-            end
-            if not sent and type(state.fireTouchInterest) == "function" then
-                pcall(state.fireTouchInterest, currentHandle, currentRoot, 0)
-                pcall(state.fireTouchInterest, currentHandle, currentRoot, 1)
-            end
-            pcall(trajectoryCalibration.noteAuthoredShot, trajectoryCalibration, {
-                kind = "stab",
-                toolName = "Knife",
-                originPos = currentLocalRoot.Position,
-                aimPos = currentRoot.Position,
-                target = target,
-            })
-        end)
-    end
-
-    -- The click/tap path for Hold Mouse. It is a real input listener (not a
-    -- tool hook) because the whole point is to reach targets outside the
-    -- handle's natural touch range: the player clicks, this picks the closest
-    -- living target inside "Aura Range" and sends the same HandleTouched contact
-    -- the automatic aura sends.
-    local holdConnection: RBXScriptConnection? = nil
-    local function stopHoldMouse(): ()
-        if holdConnection then
-            pcall(function(): ()
-                (holdConnection :: RBXScriptConnection):Disconnect()
-            end)
-            holdConnection = nil
-        end
-    end
-    local function refreshHoldMouse(): ()
-        stopHoldMouse()
-        if not knifeSettings.holdMouse or not knifeSettings.aura
-            or not state.mm2KnifeRuntime.masterEnabled then
-            return
-        end
-        local inputService: any = UserInputService
-        if not inputService or not inputService.InputBegan then
-            return
-        end
-        holdConnection = inputService.InputBegan:Connect(function(
-            input: any,
-            gameProcessed: boolean
-        ): ()
-            if gameProcessed then
-                return
-            end
-            local kind: any = input.UserInputType
-            local clicked: boolean = kind == Enum.UserInputType.MouseButton1
-            local touched: boolean = kind == Enum.UserInputType.Touch
-            if not clicked and not touched then
-                return
-            end
-            if inputService:GetFocusedTextBox() ~= nil then
-                return
-            end
-            local menu: any = services and services.menu or nil
-            if menu and type(menu.isCapturingInput) == "function" then
-                local ok: boolean, capturing: any = pcall(menu.isCapturingInput)
-                if ok and capturing == true then
-                    return
-                end
-            end
-            processKnifeAura(true)
-        end)
-    end
-
-    local function refreshKnifeController(): ()
-        knifeControllerGeneration += 1
-        disconnectFeatureConnection("MM2KnifeVirtualHitbox")
-        disconnectFeatureConnection("MM2KnifeAura")
-        disconnectFeatureConnection("MM2KnifeController")
-        refreshHoldMouse()
-        if not knifeSettings.aura or not state.mm2KnifeRuntime.masterEnabled then
-            return
-        end
-
-        local elapsed: number = 0
-        featureConnections.MM2KnifeController =
-            TaskManager:Connect(function(deltaTime: number): ()
-                elapsed += math.max(0, deltaTime)
-                local interval: number = 1 / 20
-                if elapsed + 1e-9 < interval then return end
-                elapsed = elapsed % interval
-                processKnifeAura()
-            end, nil, "MM2 Knife Aura")
-    end
-
-    local function toggleKnifeAura(enabled: boolean): ()
-        knifeSettings.aura = enabled
-        state.mm2KnifeRuntime.auraWanted = enabled
-        state.mm2KnifeRuntime.lastAuraSwing = -math.huge
-        refreshKnifeController()
-    end
-
-    local killedCharacterByPlayer: {[Player]: Model} = {}
-    local killPlayerOption: any = nil
-
-    local function isLivingInnocentCandidate(player: Player): boolean
-        if player == LocalPlayer
-            or isProtectedTarget(player)
-            or not isPlayerAlive(player) then
-            return false
-        end
-        local character: Model? = player.Character
-        if not character or killedCharacterByPlayer[player] == character then
-            return false
-        end
-        local humanoid: Humanoid? = character:FindFirstChildOfClass("Humanoid") :: Humanoid?
-        local root: BasePart? = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-        if not humanoid or humanoid.Health <= 0 or not root then
-            return false
-        end
-        local role: any = getPlayerRole(player)
-        if role == "Murderer" or role == "Dead" or role == "None" then
-            return false
-        end
-        return true
-    end
-
-    local function getLivingInnocentNames(): {string}
-        local names: {string} = {}
-        for _, player: Player in ipairs(Players:GetPlayers()) do
-            if isLivingInnocentCandidate(player) then
-                table.insert(names, player.Name)
-            end
-        end
-        table.sort(names)
-        return names
-    end
-
-    local function equipKnifeForKill(): (Model?, Humanoid?, BasePart?, Tool?)
-        if getPlayerRole(LocalPlayer) ~= "Murderer" then
-            if type(notify) == "function" then
-                notify("Kill Aura: Only the Murderer can use Kill All / Kill Player.")
-            end
-            return nil, nil, nil, nil
-        end
-        local character: Model? = LocalPlayer.Character
-        local humanoid: Humanoid? = character
-            and (character:FindFirstChildOfClass("Humanoid") :: Humanoid?)
-        local myRoot: BasePart? = character
-            and (character:FindFirstChild("HumanoidRootPart") :: BasePart?)
-        if not character or not humanoid or humanoid.Health <= 0 or not myRoot then
-            return nil, nil, nil, nil
-        end
-        local knife: Tool? = getPlayerWeapon(LocalPlayer, "Knife", false)
-        if not knife then
-            if type(notify) == "function" then
-                notify("Kill Aura: No Knife found.")
-            end
-            return nil, nil, nil, nil
-        end
-        if knife.Parent ~= character then
-            pcall(function(): ()
-                humanoid:EquipTool(knife :: Tool)
-            end)
-            local deadline: number = os.clock() + 0.3
-            while knife.Parent ~= character and os.clock() < deadline do
-                task.wait()
-            end
-        end
-        if knife.Parent ~= character then
-            return nil, nil, nil, nil
-        end
-        return character, humanoid, myRoot, knife
-    end
-
-    local function executeKnifeKillOnTargets(targets: {Player}): ()
-        if #targets == 0 then
-            return
-        end
-        local _, _, myRoot: BasePart?, knife: Tool? = equipKnifeForKill()
-        if not myRoot or not knife then
-            return
-        end
-        local handle: BasePart? = knife:FindFirstChild("Handle") :: BasePart?
-        local victimRoots: {BasePart} = {}
-        for _, target: Player in ipairs(targets) do
-            if isLivingInnocentCandidate(target) then
-                local targetChar: Model? = target.Character
-                local victimRoot: BasePart? = targetChar
-                    and (targetChar:FindFirstChild("HumanoidRootPart") :: BasePart?)
-                if targetChar and victimRoot then
-                    killedCharacterByPlayer[target] = targetChar
-                    table.insert(victimRoots, victimRoot)
-                    pcall(function(): ()
-                        victimRoot.Anchored = true
-                        victimRoot.CFrame = myRoot.CFrame + myRoot.CFrame.LookVector * 1
-                    end)
-                end
-            end
-        end
-        if killPlayerOption and type(killPlayerOption.Refresh) == "function" then
-            pcall(function(): ()
-                killPlayerOption:Refresh()
-            end)
-        end
-        if #victimRoots == 0 then
-            return
-        end
-        task.wait(0.1)
-        local stab: Instance? = knife:FindFirstChild("Stab")
-        if stab and stab:IsA("RemoteEvent") then
-            pcall(function(): ()
-                (stab :: RemoteEvent):FireServer("Slash")
-            end)
-        end
-        local events: Instance? = knife:FindFirstChild("Events")
-        local handleTouched: Instance? = events
-            and events:FindFirstChild("HandleTouched")
-        pcall(function(): ()
-            knife:Activate()
-        end)
-        local fireTouch: any = state.fireTouchInterest
-        for _, victimRoot: BasePart in ipairs(victimRoots) do
-            if handleTouched and handleTouched:IsA("RemoteEvent") then
-                pcall(function(): ()
-                    (handleTouched :: RemoteEvent):FireServer(victimRoot)
-                end)
-            end
-            if handle and handle:IsA("BasePart") and type(fireTouch) == "function" then
-                pcall(fireTouch, handle, victimRoot, 0)
-                pcall(fireTouch, handle, victimRoot, 1)
-            end
-            task.wait(0.04)
-        end
-        task.delay(0.45, function(): ()
-            for _, victimRoot: BasePart in ipairs(victimRoots) do
-                pcall(function(): ()
-                    victimRoot.Anchored = false
-                end)
-            end
-        end)
-    end
-
-    local function killAllPlayersAction(): ()
-        task.spawn(function(): ()
-            local targets: {Player} = {}
-            for _, player: Player in ipairs(Players:GetPlayers()) do
-                if isLivingInnocentCandidate(player) then
-                    table.insert(targets, player)
-                end
-            end
-            executeKnifeKillOnTargets(targets)
-        end)
-    end
-
-    local aura: any = state.framework and state.framework:GetModule("KillAura")
-    assert(aura, "MM2 Knife requires the existing KillAura module")
-    local wasEnabled: boolean = aura.Enabled
-    local migratedShortcut: any = nil
-    if type(configData) == "table" and not configData.values["MM2.Knife.MigratedToKillAura"] then
-        for _, label: string in ipairs({"KnifeAura"}) do
-            local old: any = configData.states["MM2.Knife." .. label]
-            local key: string = "Universal.KillAura." .. label
-            if configData.states[key] == nil and old ~= nil then configData.states[key] = old end
-        end
-        for _, pair in ipairs({
-            {"MM2.Knife.AuraRange", "Universal.KillAura.AuraRange"},
-            {"Shortcut.MM2Knife", "Shortcut.UniversalKillAura"},
-        }) do
-            if configData.values[pair[2]] == nil then
-                configData.values[pair[2]] = configData.values[pair[1]]
-                if pair[2] == "Shortcut.UniversalKillAura" then
-                    migratedShortcut = configData.values[pair[2]]
-                end
-            end
-        end
-        if configData.states["Universal.KillAura"] == nil then
-            local previous = configData.states["MM2.Knife"]
-            configData.states["Universal.KillAura"] = previous
-            wasEnabled = wasEnabled or previous == true
-        end
-        configData.values["MM2.Knife.MigratedToKillAura"] = true
-        if type(queueConfigSave) == "function" then queueConfigSave() end
-    end
-    -- The universal card and its shortcut already exist by the time MM2 is
-    -- identified. Apply a migrated key now, rather than on the next boot.
-    local shortcut: any = state.shortcutBindings and state.shortcutBindings["Universal.KillAura"]
-    if shortcut and type(migratedShortcut) == "string" then
-        local ok: boolean, key: any = pcall(function(): any return (Enum.KeyCode :: any)[migratedShortcut] end)
-        if ok and key then
-            shortcut.key = key
-            if type(shortcut.refresh) == "function" then shortcut.refresh() end
-        end
-    end
-    if wasEnabled then aura:Toggle(false) end
-    local KnifeFeature: any = aura.Feature
-    local originalDescription: string = KnifeFeature.description
-    KnifeFeature.description = "MM2 melee combat: Knife Aura stabs with your held knife (or click with Hold Mouse). Includes Kill All and Kill Player."
-    KnifeFeature.tooltipText = KnifeFeature.description
-    if type(KnifeFeature.SetName) == "function" then
-        KnifeFeature:SetName("KnifeStab")
-    end
-    aura.CombatAdapter = function(enabled: boolean): ()
-        state.mm2KnifeRuntime.masterEnabled = enabled
-        refreshKnifeController()
-        aura:SetStatus(enabled and "Knife" or nil)
-    end
-    -- Generic melee controls do not describe the MM2 remote-based controller.
-    aura.OptionFilter = function(name: string): boolean
-        return name == "Knife Aura"
-            or name == "Aura Range"
-            or name == "Hold Mouse"
-            or name == "Kill All"
-            or name == "Kill Player"
-    end
-    aura:RefreshVisibility()
-    state.mm2KnifeAuraModule = aura
-    state.mm2KnifeFeature = KnifeFeature
-
-    aura:CreateToggle({Name = "Knife Aura", Default = true, Function = toggleKnifeAura,
-        Tooltip = "MM2 stabs with your equipped knife while KnifeStab is ON."})
-    aura:CreateSlider({Name = "Aura Range", Min = 7, Max = 30, Default = 14,
-        Show = {Option = "Knife Aura", Values = {true}},
-        Function = function(value: number): () knifeSettings.auraRange = value end})
-    -- v191: the automatic swing loop can be replaced by the player's own click
-    -- / tap. The reach is the same one "Aura Range" sets, so a click lands a
-    -- stab on anything the aura could have reached on its own.
-    aura:CreateToggle({
-        Name = "Hold Mouse",
-        Default = false,
-        Show = {Option = "Knife Aura", Values = {true}},
-        Tooltip = "No automatic stabs: the knife strikes where you click (or tap), "
-            .. "with the same reach as Aura Range.",
-        Function = function(value: boolean): ()
-            knifeSettings.holdMouse = value
-            state.mm2KnifeRuntime.lastAuraSwing = -math.huge
-            refreshKnifeController()
-        end,
-    })
-    aura:CreateButton({
-        Name = "Kill All",
-        Function = killAllPlayersAction,
-        Tooltip = "As Murderer, equip your Knife and eliminate all living Innocent/Sheriff players.",
-    })
-    local killPlayerReady: boolean = false
-    local suppressKillPlayerCallback: boolean = false
-    killPlayerOption = aura:CreateList({
-        Name = "Kill Player",
-        Items = getLivingInnocentNames,
-        Single = true,
-        EmptyText = "No living innocents",
-        Tooltip = "Click to pick a living Innocent player to kill. Dead or eliminated players are removed from the list.",
-        Function = function(_selected: any, names: {string}): ()
-            if not killPlayerReady or suppressKillPlayerCallback then
-                return
-            end
-            local chosenName: string? = names and names[1]
-            if not chosenName or chosenName == "" then
-                return
-            end
-            local targetPlayer: Player? = nil
-            for _, player: Player in ipairs(Players:GetPlayers()) do
-                if player.Name == chosenName and isLivingInnocentCandidate(player) then
-                    targetPlayer = player
-                    break
-                end
-            end
-            suppressKillPlayerCallback = true
-            if killPlayerOption and type(killPlayerOption.Set) == "function" then
-                pcall(function(): ()
-                    killPlayerOption:Set(chosenName, false)
-                end)
-            end
-            suppressKillPlayerCallback = false
-            if targetPlayer then
-                local victim: Player = targetPlayer :: Player
-                task.spawn(function(): ()
-                    executeKnifeKillOnTargets({victim})
-                end)
-            end
-        end,
-    })
-    if killPlayerOption and type(killPlayerOption.Selected) == "table" and #killPlayerOption.Selected > 0 then
-        suppressKillPlayerCallback = true
-        for _, staleName: string in ipairs(table.clone(killPlayerOption.Selected)) do
-            pcall(function(): ()
-                killPlayerOption:Set(staleName, false)
-            end)
-        end
-        suppressKillPlayerCallback = false
-    end
-    killPlayerReady = true
-    if wasEnabled then
-        if not KnifeFeature.enabled and type(KnifeFeature.activate) == "function" then
-            KnifeFeature.activate()
-        else
-            aura:Toggle(true)
-        end
-    end
-
-    activeCleanup = function(): ()
-        stopHoldMouse()
-        if aura.Enabled then aura:Toggle(false) end
-        if KnifeFeature.enabled then
-            KnifeFeature.enabled = false
-            refreshFeatureToggle(KnifeFeature)
-        end
-        toggleKnifeAura(false)
-        table.clear(killedCharacterByPlayer)
-        state.mm2KnifeRuntime.masterEnabled = false
-        state.mm2KnifeFeature = nil
-        state.mm2KnifeAuraModule = nil
-        aura.CombatAdapter = nil
-        KnifeFeature.description = originalDescription
-        KnifeFeature.tooltipText = originalDescription
-        if type(KnifeFeature.SetName) == "function" then
-            KnifeFeature:SetName("KillAura")
-        end
-        -- If the adapter is detached before the whole UI is destroyed, do
-        -- not expose stale MM2 actions beside the generic controls.
-        aura.OptionFilter = function(name: string): boolean
-            return name ~= "Knife Aura"
-                and name ~= "Aura Range"
-                and name ~= "Hold Mouse"
-                and name ~= "Kill All"
-                and name ~= "Kill Player"
-        end
-        aura:RefreshVisibility()
-    end
-    Module.Events = featureConnections
-    Module.Initialized = true
-    return Module
-end
-
-function Module.destroy(): ()
-    if not Module.Initialized then
-        return
-    end
-    Module.Initialized = false
-    pcall(activeCleanup)
-    activeCleanup = function(): () end
-    Module.Events = {}
-    Module.Runtime = nil
-end
-
-return Module
-
-]=],
-        ["src/games/MM2/Blatant/Shoot.lua"] = [=[
-local Module = {
-    Name = "MM2 Shoot",
-    Events = {} :: {[string]: any},
-    Initialized = false,
-    Runtime = nil :: any,
-}
-
-local activeCleanup: () -> () = function(): () end
-
-function Module.init(runtime: any): any
-    if Module.Initialized then
-        return Module
-    end
-    local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Shoot requires the MM2 core module")
+    assert(type(core) == "table", "MM2 GunAimbot requires the MM2 core module")
     local prediction: any = state.mm2Prediction
-    assert(type(prediction) == "table", "MM2 Shoot requires MM2 Prediction")
+    assert(type(prediction) == "table", "MM2 GunAimbot requires MM2 Prediction")
     local trajectoryCalibration: any = core.trajectoryCalibration
     Module.Runtime = runtime
     local connectGunFiredSignal: any = core.connectGunFiredSignal
@@ -909,7 +289,7 @@ function Module.init(runtime: any): any
 
     -- The ghost probe is a preference, not a gate, so it is allowed to be
     -- stale: what is cached is which body part was clean, never a position.
-    -- v162: Auto Shoot calls the aim path every frame; probing there cost up
+    -- v162: AutoShoot calls the aim path every frame; probing there cost up
     -- to 13 raycasts per frame. Now it costs at most 5 every 0.15 s and the
     -- cached answer is one FindFirstChild plus the same lead arithmetic.
     local GHOST_PROBE_INTERVAL: number = 0.15
@@ -1029,11 +409,11 @@ function Module.init(runtime: any): any
             origin = opts.nativeOrigin
         end
 
-        -- v160: the two cheap gates move ABOVE the aim solve. Auto Shoot runs
+        -- v160: the two cheap gates move ABOVE the aim solve. AutoShoot runs
         -- this function every frame; during the 1.5 s confirmation window it
         -- used to pay for the predictor plus wall rays and then
         -- reject at the very end. Refusing before the work leaves the firing
-        -- instant unchanged (the gate is time based) and makes an Auto Shoot
+        -- instant unchanged (the gate is time based) and makes an AutoShoot
         -- that is holding fire cost almost nothing per frame.
         local pendingShot: any = state.mm2ShotFeedback.pending
         if not continuous and not nativeRedirect
@@ -1071,11 +451,11 @@ function Module.init(runtime: any): any
             end
         end
 
-        -- Raw mode or continuous Auto Shoot / Auto Win: when gunAim has no
+        -- Raw mode or continuous AutoShoot / AutoWin: when gunAim has no
         -- samples yet on the first frame, fall back immediately to the
         -- target's current root position (+ short velocity lead) so the shot
         -- fires without waiting even a single second.
-        -- v186: an explicit manual press (the Gun Aimbot keybind) is the same
+        -- v186: an explicit manual press (the GunAimbot keybind) is the same
         -- kind of user act as the intercepted native click, so it gets the
         -- same validated first-sample fallback. Without it the press died
         -- silently whenever the predictor had no fresh sample yet (round
@@ -1166,8 +546,8 @@ function Module.init(runtime: any): any
             return reject(message)
         end
 
-        -- One authored request at a time (v106). Continuous Auto Shoot /
-        -- Auto Win bypasses the 1.5s confirmation gate so it never stops
+        -- One authored request at a time (v106). Continuous AutoShoot /
+        -- AutoWin bypasses the 1.5s confirmation gate so it never stops
         -- firing while the Murderer is still alive. The gate itself is
         -- checked above, before any aim or raycast work.
         local function safeToSend(
@@ -1182,11 +562,11 @@ function Module.init(runtime: any): any
             end
             -- v139.4: "raw" means "do not wait for the near-target origin
             -- guard", NOT "do not look at walls". Raw/continuous Silent AIM
-            -- used to return true here, so Auto Shoot and Auto Win (which call
+            -- used to return true here, so AutoShoot and AutoWin (which call
             -- this path with continuous=true) fired with no wall check at all:
             -- the only geometry they ever saw was the near-target pass, never
             -- the gun's own line. When WallCheck is enabled, check the muzzle
-            -- line too; Auto Farm explicitly opts out of that filter.
+            -- line too; AutoFarm explicitly opts out of that filter.
             if useRaw then
                 if not useWallCheck or not isWeaponPathClear then
                     return true
@@ -1606,7 +986,7 @@ function Module.init(runtime: any): any
             end
             local okCaller: boolean, fromExecutor: any = pcall(checkCaller)
             if not okCaller or fromExecutor ~= false then
-                -- Auto Shoot, Auto Farm, the overlay and our own deferred
+                -- AutoShoot, AutoFarm, the overlay and our own deferred
                 -- re-fire arrive with the executor identity: they keep their
                 -- own settings and never enter this hook.
                 return predecessor(remote, ...)
@@ -1657,7 +1037,7 @@ function Module.init(runtime: any): any
     local manualShotPending: boolean = false
     local function triggerManualShot(): ()
         if state.isMobile and not shootFeatureActive then
-            notify("Enable Gun Aimbot first.")
+            notify("Enable GunAimbot first.")
             return
         end
         if manualShotPending then return end
@@ -1753,7 +1133,7 @@ function Module.init(runtime: any): any
         -- One attempt per current frame, with no range/confidence/fire-delay
         -- timer. No cached aim or visibility survives into the next attempt.
         featureConnections.MM2AutoShoot =
-            TaskManager:Connect(autoShootTick, nil, "MM2 Auto Shoot")
+            TaskManager:Connect(autoShootTick, nil, "MM2 AutoShoot")
         autoShootTick()
     end
 
@@ -1786,9 +1166,9 @@ function Module.init(runtime: any): any
         configData.values["MM2.Shoot.Aimmethod"] = configData.values["MM2.Shoot.Mode"]
     end
     ShootFeature = createUniversalFeature(
-        "Gun Aimbot",
+        "GunAimbot",
         state.isMobile
-            and "Gun Aimbot with Normal(Bullet), Silent(Cframe), and Experimental modes. The assigned action fires/equips Gun; WallCheck is configurable per mode."
+            and "GunAimbot with Normal(Bullet), Silent(Cframe), and Experimental modes. The assigned action fires/equips Gun; WallCheck is configurable per mode."
             or "Redirect native clicks with Bullet or Silent(CFrame). One optional keybind fires even while the module is off.",
         4,
         toggleShootMurderer,
@@ -1799,12 +1179,12 @@ function Module.init(runtime: any): any
             registry = mm2Features,
         }
     )
-    state.mm2SilentAimFeature = ShootFeature
+    state.mm2GunAimbotFeature = ShootFeature
     state.mm2ChooseExperimentalAim = chooseExperimentalGunMode
-    -- Other modules (Auto Shoot, Auto Farm's full-bag grab, Auto Win) fire
-    -- through the exact Gun Aimbot path instead of hand-rolling their own shot.
+    -- Other modules (AutoShoot, AutoFarm's full-bag grab, AutoWin) fire
+    -- through the exact GunAimbot path instead of hand-rolling their own shot.
     -- v139.4: the shared constructor accepts the caller's options. Without
-    -- them Auto Shoot's own WallCheck setting was dropped on the floor: the
+    -- them AutoShoot's own WallCheck setting was dropped on the floor: the
     -- wrapper hardcoded continuous=true, which is exactly the mode that used
     -- to skip the geometry check.
     state.mm2FireSilentShot = function(target: Player?, shotOpts: any): boolean
@@ -1932,7 +1312,7 @@ function Module.init(runtime: any): any
         if binding then binding.feedback = nil end
         if type(state.addFeatureShortcutOption) == "function" then
             state.addFeatureShortcutOption(ShootFeature, "Keybind",
-                "Optional: click the box and press a key. It fires in either mode, even when Gun Aimbot is off.")
+                "Optional: click the box and press a key. It fires in either mode, even when GunAimbot is off.")
         end
     end
     addToggleOption(ShootFeature, "WallCheck", true, function(value: boolean): ()
@@ -1974,7 +1354,7 @@ function Module.init(runtime: any): any
         transientShotGeneration += 1
         transientShotActive = false
         toggleShootMurderer(false)
-        state.mm2SilentAimFeature = nil
+        state.mm2GunAimbotFeature = nil
         state.mm2FireSilentShot = nil
         state.mm2FireGunShot = nil
         state.mm2ChooseExperimentalAim = nil
@@ -2000,9 +1380,9 @@ end
 return Module
 
 ]=],
-        ["src/games/MM2/Combat/AutoShoot.lua"] = [[
+        ["src/games/MM2/Blatant/KnifeStab.lua"] = [=[
 local Module = {
-    Name = "MM2 Auto Shoot",
+    Name = "KnifeStab",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -2015,9 +1395,629 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Auto Shoot requires the MM2 core module")
+    assert(type(core) == "table", "MM2 KnifeStab requires the MM2 core module")
+    Module.Runtime = runtime
+    local getPlayerRole: any = core.getPlayerRole
+    local getPlayerWeapon: any = core.getPlayerWeapon
+    local isPlayerAlive: any = core.isPlayerAlive
+    local isProtectedTarget: any = core.isProtectedTarget
+    local trajectoryCalibration: any = core.trajectoryCalibration
+
+    type KnifeRuntimeState = {
+        masterEnabled: boolean,
+        auraWanted: boolean,
+        throwWanted: boolean,
+        lastAuraSwing: number,
+    }
+
+    local knifeSettings: any = {
+        aura = false,
+        auraRange = 14,
+        -- v191 "Hold Mouse": the automatic swing loop is off and the knife
+        -- strikes when the player clicks (or taps), at the SAME reach the aura
+        -- uses.
+        holdMouse = false,
+    }
+    state.mm2KnifeRuntime = {
+        masterEnabled = false,
+        auraWanted = false,
+        throwWanted = false,
+        lastAuraSwing = -math.huge,
+    } :: KnifeRuntimeState
+
+    local function getEffectiveRange(): number
+        return knifeSettings.auraRange or 14
+    end
+
+    local function getEquippedWeapon(name: string, _tag: string): Tool?
+        return getPlayerWeapon(LocalPlayer, name, true)
+    end
+
+    local function canUseEquippedKnife(requireReady: boolean?): (Tool?, BasePart?)
+        local character: Model? = LocalPlayer.Character
+        local humanoid: Humanoid? = character
+            and character:FindFirstChildOfClass("Humanoid")
+            :: Humanoid?
+        local root: BasePart? = character
+            and character:FindFirstChild("HumanoidRootPart")
+            :: BasePart?
+        local knife: Tool? = getEquippedWeapon("Knife", "Weapon_Knife")
+        if not character
+            or not humanoid
+            or humanoid.Health <= 0
+            or not root
+            or not knife
+            or (requireReady == true and knife.Enabled == false)
+            or knife:GetAttribute("Disabled") == true
+            or getPlayerRole(LocalPlayer) ~= "Murderer" then
+            return nil, nil
+        end
+        return knife, root
+    end
+
+    local function isValidKnifeTarget(player: Player): boolean
+        if player == LocalPlayer
+            or isProtectedTarget(player)
+            or not isPlayerAlive(player)
+            or getPlayerRole(player) == "Murderer" then
+            return false
+        end
+        return player.Character ~= nil
+            and player.Character:FindFirstChild("HumanoidRootPart") ~= nil
+    end
+
+    local function findKnifeAuraTarget(
+        localRoot: BasePart,
+        maxDistance: number
+    ): Player?
+        local closest: Player? = nil
+        local closestDistance: number = maxDistance
+        for _, player: Player in ipairs(Players:GetPlayers()) do
+            if isValidKnifeTarget(player) then
+                local targetRoot: BasePart? = player.Character
+                    and player.Character:FindFirstChild("HumanoidRootPart")
+                    :: BasePart?
+                if targetRoot then
+                    local distance: number =
+                        (targetRoot.Position - localRoot.Position).Magnitude
+                    if distance <= closestDistance then
+                        closest = player
+                        closestDistance = distance
+                    end
+                end
+            end
+        end
+        return closest
+    end
+
+    local knifeControllerGeneration: number = 0
+    local function processKnifeAura(manual: boolean?): ()
+        -- In Hold Mouse mode nothing swings on its own: only the click path
+        -- calls this with `manual`. The manual swing is throttled by the knife's
+        -- own cooldown instead of the slower aura interval, so every click that
+        -- the tool accepts actually lands.
+        if knifeSettings.holdMouse and manual ~= true then return end
+        local swingInterval: number = if manual == true then 0.3 else 0.86
+        if os.clock() - state.mm2KnifeRuntime.lastAuraSwing < swingInterval then return end
+        local knife: Tool?, localRoot: BasePart? = canUseEquippedKnife(true)
+        if not knife or not localRoot then
+            return
+        end
+
+        local currentRange: number = getEffectiveRange()
+        local target: Player? =
+            findKnifeAuraTarget(localRoot, currentRange)
+        local targetCharacter: Model? = target and target.Character
+        local targetRoot: BasePart? = targetCharacter
+            and targetCharacter:FindFirstChild("HumanoidRootPart")
+            :: BasePart?
+        if not target
+            or not targetCharacter
+            or not targetRoot
+            or (targetRoot.Position - localRoot.Position).Magnitude
+                > currentRange
+            or os.clock() - state.mm2KnifeRuntime.lastAuraSwing < swingInterval then
+            return
+        end
+
+        local handle: BasePart? = knife:FindFirstChild("Handle") :: BasePart?
+        if not handle or not handle:IsA("BasePart") then
+            return
+        end
+
+        local events: Instance? = knife:FindFirstChild("Events")
+        local handleTouched: Instance? = events
+            and events:FindFirstChild("HandleTouched")
+        local activated: boolean = pcall(function(): () knife:Activate() end)
+        if not activated then return end
+        state.mm2KnifeRuntime.lastAuraSwing = os.clock()
+        local swingGeneration: number = knifeControllerGeneration
+        task.delay(0.025, function(): ()
+            -- The swing itself may set Tool.Enabled=false for its cooldown;
+            -- readiness matters before Activate, not after it has succeeded.
+            local currentKnife: Tool?, currentLocalRoot: BasePart? =
+                canUseEquippedKnife(false)
+            local currentCharacter: Model? = target.Character
+            local currentRoot: BasePart? = currentCharacter
+                and currentCharacter:FindFirstChild("HumanoidRootPart")
+                :: BasePart?
+            local currentHandle: BasePart? =
+                knife:FindFirstChild("Handle") :: BasePart?
+            if not knifeSettings.aura or not state.mm2KnifeRuntime.masterEnabled
+                or swingGeneration ~= knifeControllerGeneration
+                or currentKnife ~= knife
+                or not currentLocalRoot
+                or currentCharacter ~= targetCharacter
+                or not isValidKnifeTarget(target)
+                or not currentRoot
+                or not currentHandle
+                or not currentHandle:IsA("BasePart")
+                or (currentRoot.Position - currentLocalRoot.Position).Magnitude
+                    > getEffectiveRange() then
+                return
+            end
+
+            local sent: boolean = false
+            if handleTouched and handleTouched:IsA("RemoteEvent") then
+                sent = pcall(function(): () (handleTouched :: RemoteEvent):FireServer(currentRoot) end)
+            end
+            if not sent and type(state.fireTouchInterest) == "function" then
+                pcall(state.fireTouchInterest, currentHandle, currentRoot, 0)
+                pcall(state.fireTouchInterest, currentHandle, currentRoot, 1)
+            end
+            pcall(trajectoryCalibration.noteAuthoredShot, trajectoryCalibration, {
+                kind = "stab",
+                toolName = "Knife",
+                originPos = currentLocalRoot.Position,
+                aimPos = currentRoot.Position,
+                target = target,
+            })
+        end)
+    end
+
+    -- The click/tap path for Hold Mouse. It is a real input listener (not a
+    -- tool hook) because the whole point is to reach targets outside the
+    -- handle's natural touch range: the player clicks, this picks the closest
+    -- living target inside "Aura Range" and sends the same HandleTouched contact
+    -- the automatic aura sends.
+    local holdConnection: RBXScriptConnection? = nil
+    local function stopHoldMouse(): ()
+        if holdConnection then
+            pcall(function(): ()
+                (holdConnection :: RBXScriptConnection):Disconnect()
+            end)
+            holdConnection = nil
+        end
+    end
+    local function refreshHoldMouse(): ()
+        stopHoldMouse()
+        if not knifeSettings.holdMouse or not knifeSettings.aura
+            or not state.mm2KnifeRuntime.masterEnabled then
+            return
+        end
+        local inputService: any = UserInputService
+        if not inputService or not inputService.InputBegan then
+            return
+        end
+        holdConnection = inputService.InputBegan:Connect(function(
+            input: any,
+            gameProcessed: boolean
+        ): ()
+            if gameProcessed then
+                return
+            end
+            local kind: any = input.UserInputType
+            local clicked: boolean = kind == Enum.UserInputType.MouseButton1
+            local touched: boolean = kind == Enum.UserInputType.Touch
+            if not clicked and not touched then
+                return
+            end
+            if inputService:GetFocusedTextBox() ~= nil then
+                return
+            end
+            local menu: any = services and services.menu or nil
+            if menu and type(menu.isCapturingInput) == "function" then
+                local ok: boolean, capturing: any = pcall(menu.isCapturingInput)
+                if ok and capturing == true then
+                    return
+                end
+            end
+            processKnifeAura(true)
+        end)
+    end
+
+    local function refreshKnifeController(): ()
+        knifeControllerGeneration += 1
+        disconnectFeatureConnection("MM2KnifeVirtualHitbox")
+        disconnectFeatureConnection("MM2KnifeAura")
+        disconnectFeatureConnection("MM2KnifeController")
+        refreshHoldMouse()
+        if not knifeSettings.aura or not state.mm2KnifeRuntime.masterEnabled then
+            return
+        end
+
+        local elapsed: number = 0
+        featureConnections.MM2KnifeController =
+            TaskManager:Connect(function(deltaTime: number): ()
+                elapsed += math.max(0, deltaTime)
+                local interval: number = 1 / 20
+                if elapsed + 1e-9 < interval then return end
+                elapsed = elapsed % interval
+                processKnifeAura()
+            end, nil, "MM2 KnifeStab")
+    end
+
+    local function toggleKnifeAura(enabled: boolean): ()
+        knifeSettings.aura = enabled
+        state.mm2KnifeRuntime.auraWanted = enabled
+        state.mm2KnifeRuntime.lastAuraSwing = -math.huge
+        refreshKnifeController()
+    end
+
+    local killedCharacterByPlayer: {[Player]: Model} = {}
+    local killPlayerOption: any = nil
+
+    local function isLivingInnocentCandidate(player: Player): boolean
+        if player == LocalPlayer
+            or isProtectedTarget(player)
+            or not isPlayerAlive(player) then
+            return false
+        end
+        local character: Model? = player.Character
+        if not character or killedCharacterByPlayer[player] == character then
+            return false
+        end
+        local humanoid: Humanoid? = character:FindFirstChildOfClass("Humanoid") :: Humanoid?
+        local root: BasePart? = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+        if not humanoid or humanoid.Health <= 0 or not root then
+            return false
+        end
+        local role: any = getPlayerRole(player)
+        if role == "Murderer" or role == "Dead" or role == "None" then
+            return false
+        end
+        return true
+    end
+
+    local function getLivingInnocentNames(): {string}
+        local names: {string} = {}
+        for _, player: Player in ipairs(Players:GetPlayers()) do
+            if isLivingInnocentCandidate(player) then
+                table.insert(names, player.Name)
+            end
+        end
+        table.sort(names)
+        return names
+    end
+
+    local function equipKnifeForKill(): (Model?, Humanoid?, BasePart?, Tool?)
+        if getPlayerRole(LocalPlayer) ~= "Murderer" then
+            if type(notify) == "function" then
+                notify("Kill Aura: Only the Murderer can use Kill All / Kill Player.")
+            end
+            return nil, nil, nil, nil
+        end
+        local character: Model? = LocalPlayer.Character
+        local humanoid: Humanoid? = character
+            and (character:FindFirstChildOfClass("Humanoid") :: Humanoid?)
+        local myRoot: BasePart? = character
+            and (character:FindFirstChild("HumanoidRootPart") :: BasePart?)
+        if not character or not humanoid or humanoid.Health <= 0 or not myRoot then
+            return nil, nil, nil, nil
+        end
+        local knife: Tool? = getPlayerWeapon(LocalPlayer, "Knife", false)
+        if not knife then
+            if type(notify) == "function" then
+                notify("Kill Aura: No Knife found.")
+            end
+            return nil, nil, nil, nil
+        end
+        if knife.Parent ~= character then
+            pcall(function(): ()
+                humanoid:EquipTool(knife :: Tool)
+            end)
+            local deadline: number = os.clock() + 0.3
+            while knife.Parent ~= character and os.clock() < deadline do
+                task.wait()
+            end
+        end
+        if knife.Parent ~= character then
+            return nil, nil, nil, nil
+        end
+        return character, humanoid, myRoot, knife
+    end
+
+    local function executeKnifeKillOnTargets(targets: {Player}): ()
+        if #targets == 0 then
+            return
+        end
+        local _, _, myRoot: BasePart?, knife: Tool? = equipKnifeForKill()
+        if not myRoot or not knife then
+            return
+        end
+        local handle: BasePart? = knife:FindFirstChild("Handle") :: BasePart?
+        local victimRoots: {BasePart} = {}
+        for _, target: Player in ipairs(targets) do
+            if isLivingInnocentCandidate(target) then
+                local targetChar: Model? = target.Character
+                local victimRoot: BasePart? = targetChar
+                    and (targetChar:FindFirstChild("HumanoidRootPart") :: BasePart?)
+                if targetChar and victimRoot then
+                    killedCharacterByPlayer[target] = targetChar
+                    table.insert(victimRoots, victimRoot)
+                    pcall(function(): ()
+                        victimRoot.Anchored = true
+                        victimRoot.CFrame = myRoot.CFrame + myRoot.CFrame.LookVector * 1
+                    end)
+                end
+            end
+        end
+        if killPlayerOption and type(killPlayerOption.Refresh) == "function" then
+            pcall(function(): ()
+                killPlayerOption:Refresh()
+            end)
+        end
+        if #victimRoots == 0 then
+            return
+        end
+        task.wait(0.1)
+        local stab: Instance? = knife:FindFirstChild("Stab")
+        if stab and stab:IsA("RemoteEvent") then
+            pcall(function(): ()
+                (stab :: RemoteEvent):FireServer("Slash")
+            end)
+        end
+        local events: Instance? = knife:FindFirstChild("Events")
+        local handleTouched: Instance? = events
+            and events:FindFirstChild("HandleTouched")
+        pcall(function(): ()
+            knife:Activate()
+        end)
+        local fireTouch: any = state.fireTouchInterest
+        for _, victimRoot: BasePart in ipairs(victimRoots) do
+            if handleTouched and handleTouched:IsA("RemoteEvent") then
+                pcall(function(): ()
+                    (handleTouched :: RemoteEvent):FireServer(victimRoot)
+                end)
+            end
+            if handle and handle:IsA("BasePart") and type(fireTouch) == "function" then
+                pcall(fireTouch, handle, victimRoot, 0)
+                pcall(fireTouch, handle, victimRoot, 1)
+            end
+            task.wait(0.04)
+        end
+        task.delay(0.45, function(): ()
+            for _, victimRoot: BasePart in ipairs(victimRoots) do
+                pcall(function(): ()
+                    victimRoot.Anchored = false
+                end)
+            end
+        end)
+    end
+
+    local function killAllPlayersAction(): ()
+        task.spawn(function(): ()
+            local targets: {Player} = {}
+            for _, player: Player in ipairs(Players:GetPlayers()) do
+                if isLivingInnocentCandidate(player) then
+                    table.insert(targets, player)
+                end
+            end
+            executeKnifeKillOnTargets(targets)
+        end)
+    end
+
+    local aura: any = state.framework and state.framework:GetModule("KillAura")
+    assert(aura, "MM2 KnifeStab requires the existing KillAura module")
+    local wasEnabled: boolean = aura.Enabled
+    local migratedShortcut: any = nil
+    if type(configData) == "table" and not configData.values["MM2.Knife.MigratedToKillAura"] then
+        for _, label: string in ipairs({"KnifeAura"}) do
+            local old: any = configData.states["MM2.Knife." .. label]
+            local key: string = "Universal.KillAura." .. label
+            if configData.states[key] == nil and old ~= nil then configData.states[key] = old end
+        end
+        for _, pair in ipairs({
+            {"MM2.Knife.AuraRange", "Universal.KillAura.AuraRange"},
+            {"Shortcut.MM2Knife", "Shortcut.UniversalKillAura"},
+        }) do
+            if configData.values[pair[2]] == nil then
+                configData.values[pair[2]] = configData.values[pair[1]]
+                if pair[2] == "Shortcut.UniversalKillAura" then
+                    migratedShortcut = configData.values[pair[2]]
+                end
+            end
+        end
+        if configData.states["Universal.KillAura"] == nil then
+            local previous = configData.states["MM2.Knife"]
+            configData.states["Universal.KillAura"] = previous
+            wasEnabled = wasEnabled or previous == true
+        end
+        configData.values["MM2.Knife.MigratedToKillAura"] = true
+        if type(queueConfigSave) == "function" then queueConfigSave() end
+    end
+    -- The universal card and its shortcut already exist by the time MM2 is
+    -- identified. Apply a migrated key now, rather than on the next boot.
+    local shortcut: any = state.shortcutBindings and state.shortcutBindings["Universal.KillAura"]
+    if shortcut and type(migratedShortcut) == "string" then
+        local ok: boolean, key: any = pcall(function(): any return (Enum.KeyCode :: any)[migratedShortcut] end)
+        if ok and key then
+            shortcut.key = key
+            if type(shortcut.refresh) == "function" then shortcut.refresh() end
+        end
+    end
+    if wasEnabled then aura:Toggle(false) end
+    local KnifeFeature: any = aura.Feature
+    local originalDescription: string = KnifeFeature.description
+    KnifeFeature.description = "MM2 melee combat: Knife Aura stabs with your held knife (or click with Hold Mouse). Includes Kill All and Kill Player."
+    KnifeFeature.tooltipText = KnifeFeature.description
+    if type(KnifeFeature.SetName) == "function" then
+        KnifeFeature:SetName("KnifeStab")
+    end
+    aura.CombatAdapter = function(enabled: boolean): ()
+        state.mm2KnifeRuntime.masterEnabled = enabled
+        refreshKnifeController()
+        aura:SetStatus(enabled and "Knife" or nil)
+    end
+    -- Generic melee controls do not describe the MM2 remote-based controller.
+    aura.OptionFilter = function(name: string): boolean
+        return name == "Knife Aura"
+            or name == "Aura Range"
+            or name == "Hold Mouse"
+            or name == "Kill All"
+            or name == "Kill Player"
+    end
+    aura:RefreshVisibility()
+    state.mm2KnifeAuraModule = aura
+    state.mm2KnifeStabFeature = KnifeFeature
+
+    aura:CreateToggle({Name = "Knife Aura", Default = true, Function = toggleKnifeAura,
+        Tooltip = "MM2 stabs with your equipped knife while KnifeStab is ON."})
+    aura:CreateSlider({Name = "Aura Range", Min = 7, Max = 30, Default = 14,
+        Show = {Option = "Knife Aura", Values = {true}},
+        Function = function(value: number): () knifeSettings.auraRange = value end})
+    -- v191: the automatic swing loop can be replaced by the player's own click
+    -- / tap. The reach is the same one "Aura Range" sets, so a click lands a
+    -- stab on anything the aura could have reached on its own.
+    aura:CreateToggle({
+        Name = "Hold Mouse",
+        Default = false,
+        Show = {Option = "Knife Aura", Values = {true}},
+        Tooltip = "No automatic stabs: the knife strikes where you click (or tap), "
+            .. "with the same reach as Aura Range.",
+        Function = function(value: boolean): ()
+            knifeSettings.holdMouse = value
+            state.mm2KnifeRuntime.lastAuraSwing = -math.huge
+            refreshKnifeController()
+        end,
+    })
+    aura:CreateButton({
+        Name = "Kill All",
+        Function = killAllPlayersAction,
+        Tooltip = "As Murderer, equip your Knife and eliminate all living Innocent/Sheriff players.",
+    })
+    local killPlayerReady: boolean = false
+    local suppressKillPlayerCallback: boolean = false
+    killPlayerOption = aura:CreateList({
+        Name = "Kill Player",
+        Items = getLivingInnocentNames,
+        Single = true,
+        EmptyText = "No living innocents",
+        Tooltip = "Click to pick a living Innocent player to kill. Dead or eliminated players are removed from the list.",
+        Function = function(_selected: any, names: {string}): ()
+            if not killPlayerReady or suppressKillPlayerCallback then
+                return
+            end
+            local chosenName: string? = names and names[1]
+            if not chosenName or chosenName == "" then
+                return
+            end
+            local targetPlayer: Player? = nil
+            for _, player: Player in ipairs(Players:GetPlayers()) do
+                if player.Name == chosenName and isLivingInnocentCandidate(player) then
+                    targetPlayer = player
+                    break
+                end
+            end
+            suppressKillPlayerCallback = true
+            if killPlayerOption and type(killPlayerOption.Set) == "function" then
+                pcall(function(): ()
+                    killPlayerOption:Set(chosenName, false)
+                end)
+            end
+            suppressKillPlayerCallback = false
+            if targetPlayer then
+                local victim: Player = targetPlayer :: Player
+                task.spawn(function(): ()
+                    executeKnifeKillOnTargets({victim})
+                end)
+            end
+        end,
+    })
+    if killPlayerOption and type(killPlayerOption.Selected) == "table" and #killPlayerOption.Selected > 0 then
+        suppressKillPlayerCallback = true
+        for _, staleName: string in ipairs(table.clone(killPlayerOption.Selected)) do
+            pcall(function(): ()
+                killPlayerOption:Set(staleName, false)
+            end)
+        end
+        suppressKillPlayerCallback = false
+    end
+    killPlayerReady = true
+    if wasEnabled then
+        if not KnifeFeature.enabled and type(KnifeFeature.activate) == "function" then
+            KnifeFeature.activate()
+        else
+            aura:Toggle(true)
+        end
+    end
+
+    activeCleanup = function(): ()
+        stopHoldMouse()
+        if aura.Enabled then aura:Toggle(false) end
+        if KnifeFeature.enabled then
+            KnifeFeature.enabled = false
+            refreshFeatureToggle(KnifeFeature)
+        end
+        toggleKnifeAura(false)
+        table.clear(killedCharacterByPlayer)
+        state.mm2KnifeRuntime.masterEnabled = false
+        state.mm2KnifeStabFeature = nil
+        state.mm2KnifeAuraModule = nil
+        aura.CombatAdapter = nil
+        KnifeFeature.description = originalDescription
+        KnifeFeature.tooltipText = originalDescription
+        if type(KnifeFeature.SetName) == "function" then
+            KnifeFeature:SetName("KillAura")
+        end
+        -- If the adapter is detached before the whole UI is destroyed, do
+        -- not expose stale MM2 actions beside the generic controls.
+        aura.OptionFilter = function(name: string): boolean
+            return name ~= "Knife Aura"
+                and name ~= "Aura Range"
+                and name ~= "Hold Mouse"
+                and name ~= "Kill All"
+                and name ~= "Kill Player"
+        end
+        aura:RefreshVisibility()
+    end
+    Module.Events = featureConnections
+    Module.Initialized = true
+    return Module
+end
+
+function Module.destroy(): ()
+    if not Module.Initialized then
+        return
+    end
+    Module.Initialized = false
+    pcall(activeCleanup)
+    activeCleanup = function(): () end
+    Module.Events = {}
+    Module.Runtime = nil
+end
+
+return Module
+
+]=],
+        ["src/games/MM2/Combat/AutoShoot.lua"] = [[
+local Module = {
+    Name = "AutoShoot",
+    Events = {} :: {[string]: any},
+    Initialized = false,
+    Runtime = nil :: any,
+}
+
+local activeCleanup: () -> () = function(): () end
+
+function Module.init(runtime: any): any
+    if Module.Initialized then
+        return Module
+    end
+    local core: any = state.mm2Core
+    assert(type(core) == "table", "MM2 AutoShoot requires the MM2 core module")
     local prediction: any = state.mm2Prediction
-    assert(type(prediction) == "table", "MM2 Auto Shoot requires MM2 Prediction")
+    assert(type(prediction) == "table", "MM2 AutoShoot requires MM2 Prediction")
     Module.Runtime = runtime
 
     local findMurderer: any = core.findMurderer
@@ -2346,8 +2346,8 @@ function Module.init(runtime: any): any
         return true
     end
 
-    -- Shared helper for Auto Win ("Insta Kill As Sheriff (Usa AutoShoot CFrame)")
-    -- and Auto Shoot CFrame mode: equips the gun the instant the player
+    -- Shared helper for AutoWin ("Insta Kill As Sheriff (Usa AutoShoot CFrame)")
+    -- and AutoShoot CFrame mode: equips the gun the instant the player
     -- receives it (whether as Sheriff, Hero, or Innocent who picked up GunDrop)
     -- and fires Silent AIM CFrame continuously until the Murderer is dead.
     local function executeAutoShootCFrameOnce(enforceProximity: boolean): boolean
@@ -2397,7 +2397,7 @@ function Module.init(runtime: any): any
             or settings.mode == "Cframe"
             or settings.mode == "Silent AIM"
         if settings.mode == "Experimental" then
-            -- Share Gun Aimbot's selector and safety path, but use this card's
+            -- Share GunAimbot's selector and safety path, but use this card's
             -- own WallCheck/Proximity. Never send both on an uncertain result.
             local mode: string = "Bullet"
             if type(state.mm2ChooseExperimentalAim) == "function" then
@@ -2506,7 +2506,7 @@ function Module.init(runtime: any): any
             featureConnections[CONNECTION_KEY] = TaskManager:Connect(
                 autoShootTick,
                 nil,
-                "Auto Shoot"
+                "AutoShoot"
             )
             autoShootTick()
         else
@@ -2519,7 +2519,7 @@ function Module.init(runtime: any): any
     end
 
     AutoShootFeature = createUniversalFeature(
-        "Auto Shoot",
+        "AutoShoot",
         "Automatically equips the Gun the instant you receive it (as Sheriff or Hero) and shoots the Murderer continuously using Bullet (respects WallCheck) or CFrame (Silent AIM). Optional Proximity radius filter.",
         4,
         toggleAutoShoot,
@@ -2632,7 +2632,7 @@ return Module
 ]],
         ["src/games/MM2/Combat/KnifeThrow.lua"] = [[
 local Module = {
-    Name = "MM2 Knife Throw",
+    Name = "KnifeThrow",
     PlaceId = 142823291,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -2646,7 +2646,7 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Knife Throw requires the MM2 core module")
+    assert(type(core) == "table", "MM2 KnifeThrow requires the MM2 core module")
     Module.Runtime = runtime
 
     local findMurderer: any = core.findMurderer
@@ -3667,12 +3667,12 @@ function Module.init(runtime: any): any
 
         installWeaponServiceRedirect()
         featureConnections.MM2KnifeThrow =
-            TaskManager:Connect(knifeThrowLoop, nil, "MM2 Knife Throw")
+            TaskManager:Connect(knifeThrowLoop, nil, "MM2 KnifeThrow")
     end
 
     -- Create the feature in Combat category
     KnifeThrowFeature = createUniversalFeature(
-        "Knife Throw",
+        "KnifeThrow",
         "Redirects PC & Mobile knife throws to the Knife Predictor's aim point, with optional Auto Knife Throw and Knife Tracer.",
         15,
         toggleKnifeThrow,
@@ -3759,7 +3759,7 @@ return Module
 ]],
         ["src/games/MM2/Fun/BlurtRoles.lua"] = [[
 local Module = {
-    Name = "MM2 Blurt Roles",
+    Name = "BlurtRoles",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -3772,7 +3772,7 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Blurt Roles requires the MM2 core module")
+    assert(type(core) == "table", "MM2 BlurtRoles requires the MM2 core module")
     Module.Runtime = runtime
     local findMurderer: any = core.findMurderer
     local findSheriff: any = core.findSheriff
@@ -3935,7 +3935,7 @@ function Module.init(runtime: any): any
                 return
             end
             scheduleBlurt()
-        end, nil, "MM2 Blurt Roles")
+        end, nil, "MM2 BlurtRoles")
     end
 
     -- v191: the card itself is the button. It used to be a toggle with a
@@ -3944,7 +3944,7 @@ function Module.init(runtime: any): any
     -- and the automatic path moved into the "Auto blurt" option, where the
     -- Delay/Repeat rows still belong.
     local BlurtFeature = createUniversalFeature(
-        "Blurt Roles",
+        "BlurtRoles",
         "Types the murderer and sheriff in the public chat. Click the card to blurt right now.",
         3,
         function(): ()
@@ -4026,9 +4026,9 @@ end
 return Module
 
 ]],
-        ["src/games/MM2/Movement/Sprint.lua"] = [[
+        ["src/games/MM2/Movement/MapTeleport.lua"] = [[
 local Module = {
-    Name = "MM2 Sprint",
+    Name = "MapTeleport",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -4041,123 +4041,7 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Sprint requires the MM2 core module")
-    Module.Runtime = runtime
-
-    local sprintTrailObjects: {Instance} = {}
-
-
-    local function clearSprintTrail(): ()
-        for _, object: Instance in ipairs(sprintTrailObjects) do
-            if object.Parent then
-                object:Destroy()
-            end
-        end
-        table.clear(sprintTrailObjects)
-    end
-
-    local function ensureSprintTrail(root: BasePart): Trail
-        local existing: Instance? = root:FindFirstChild("Wurst_SprintTail")
-        if existing and existing:IsA("Trail") then
-            return existing
-        end
-
-        clearSprintTrail()
-        local left: Attachment = Instance.new("Attachment")
-        left.Name = "Wurst_SprintLeft"
-        left.Position = Vector3.new(-0.8, -0.5, 0.75)
-        left.Parent = root
-
-        local right: Attachment = Instance.new("Attachment")
-        right.Name = "Wurst_SprintRight"
-        right.Position = Vector3.new(0.8, -0.5, 0.75)
-        right.Parent = root
-
-        local trail: Trail = Instance.new("Trail")
-        trail.Name = "Wurst_SprintTail"
-        trail.Attachment0 = left
-        trail.Attachment1 = right
-        trail.Color = ColorSequence.new(
-            Color3.fromRGB(255, 220, 55),
-            Color3.fromRGB(175, 115, 20)
-        )
-        trail.Lifetime = 0.38
-        trail.LightEmission = 0.25
-        trail.FaceCamera = true
-        trail.Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.2),
-            NumberSequenceKeypoint.new(1, 1),
-        })
-        trail.Enabled = false
-        trail.Parent = root
-        sprintTrailObjects = {trail, left, right}
-        return trail
-    end
-
-    local speed: any = state.framework and state.framework:GetModule("SpeedControl")
-    assert(speed, "Sprint option requires the Speed module")
-    speed.ClearSprint = clearSprintTrail
-    speed.SprintFrame = function(active: boolean, root: BasePart): ()
-        if not active then clearSprintTrail(); return end
-        local _, humanoid: Humanoid? = getCharacterParts()
-        ensureSprintTrail(root).Enabled = humanoid ~= nil and humanoid.MoveDirection.Magnitude > 0.05
-    end
-    local function releaseSprint(): ()
-        disconnectFeatureConnection("MM2SprintHold")
-        speed.SetSprintHeld(false)
-        clearSprintTrail()
-    end
-    speed:CreateButton({
-        Name = "Sprint", Hold = true,
-        Function = function(): ()
-            speed.SetSprintHeld(true)
-            if not featureConnections.MM2SprintHold then
-                featureConnections.MM2SprintHold = TaskManager:Connect(speed.StepSprint, nil, "MM2 Sprint")
-            end
-        end,
-        OnRelease = releaseSprint,
-        Tooltip = "Hold this button, its assigned key or the touch action to sprint. Works with Speed OFF; release restores normal Speed or your original speed. No toggle state is saved.",
-    })
-    activeCleanup = function(): ()
-        releaseSprint()
-        speed.ClearSprint = nil
-        speed.SprintFrame = nil
-    end
-    Module.Events = featureConnections
-    Module.Initialized = true
-    return Module
-end
-
-function Module.destroy(): ()
-    if not Module.Initialized then
-        return
-    end
-    Module.Initialized = false
-    activeCleanup()
-    activeCleanup = function(): () end
-    Module.Events = {}
-    Module.Runtime = nil
-end
-
-return Module
-
-]],
-        ["src/games/MM2/Movement/Teleport.lua"] = [[
-local Module = {
-    Name = "MM2 Teleport",
-    Events = {} :: {[string]: any},
-    Initialized = false,
-    Runtime = nil :: any,
-}
-
-local activeCleanup: () -> () = function(): () end
-
-function Module.init(runtime: any): any
-    if Module.Initialized then
-        return Module
-    end
-    local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Teleport requires the MM2 core module")
+    assert(type(core) == "table", "MM2 MapTeleport requires the MM2 core module")
     Module.Runtime = runtime
     local findDroppedGun: any = core.findDroppedGun
     local findMM2Map: any = core.findMM2Map
@@ -4462,9 +4346,125 @@ end
 return Module
 
 ]],
+        ["src/games/MM2/Movement/Sprint.lua"] = [[
+local Module = {
+    Name = "Sprint",
+    Events = {} :: {[string]: any},
+    Initialized = false,
+    Runtime = nil :: any,
+}
+
+local activeCleanup: () -> () = function(): () end
+
+function Module.init(runtime: any): any
+    if Module.Initialized then
+        return Module
+    end
+    local core: any = state.mm2Core
+    assert(type(core) == "table", "MM2 Sprint requires the MM2 core module")
+    Module.Runtime = runtime
+
+    local sprintTrailObjects: {Instance} = {}
+
+
+    local function clearSprintTrail(): ()
+        for _, object: Instance in ipairs(sprintTrailObjects) do
+            if object.Parent then
+                object:Destroy()
+            end
+        end
+        table.clear(sprintTrailObjects)
+    end
+
+    local function ensureSprintTrail(root: BasePart): Trail
+        local existing: Instance? = root:FindFirstChild("Wurst_SprintTail")
+        if existing and existing:IsA("Trail") then
+            return existing
+        end
+
+        clearSprintTrail()
+        local left: Attachment = Instance.new("Attachment")
+        left.Name = "Wurst_SprintLeft"
+        left.Position = Vector3.new(-0.8, -0.5, 0.75)
+        left.Parent = root
+
+        local right: Attachment = Instance.new("Attachment")
+        right.Name = "Wurst_SprintRight"
+        right.Position = Vector3.new(0.8, -0.5, 0.75)
+        right.Parent = root
+
+        local trail: Trail = Instance.new("Trail")
+        trail.Name = "Wurst_SprintTail"
+        trail.Attachment0 = left
+        trail.Attachment1 = right
+        trail.Color = ColorSequence.new(
+            Color3.fromRGB(255, 220, 55),
+            Color3.fromRGB(175, 115, 20)
+        )
+        trail.Lifetime = 0.38
+        trail.LightEmission = 0.25
+        trail.FaceCamera = true
+        trail.Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.2),
+            NumberSequenceKeypoint.new(1, 1),
+        })
+        trail.Enabled = false
+        trail.Parent = root
+        sprintTrailObjects = {trail, left, right}
+        return trail
+    end
+
+    local speed: any = state.framework and state.framework:GetModule("SpeedControl")
+    assert(speed, "Sprint option requires the Speed module")
+    speed.ClearSprint = clearSprintTrail
+    speed.SprintFrame = function(active: boolean, root: BasePart): ()
+        if not active then clearSprintTrail(); return end
+        local _, humanoid: Humanoid? = getCharacterParts()
+        ensureSprintTrail(root).Enabled = humanoid ~= nil and humanoid.MoveDirection.Magnitude > 0.05
+    end
+    local function releaseSprint(): ()
+        disconnectFeatureConnection("MM2SprintHold")
+        speed.SetSprintHeld(false)
+        clearSprintTrail()
+    end
+    speed:CreateButton({
+        Name = "Sprint", Hold = true,
+        Function = function(): ()
+            speed.SetSprintHeld(true)
+            if not featureConnections.MM2SprintHold then
+                featureConnections.MM2SprintHold = TaskManager:Connect(speed.StepSprint, nil, "MM2 Sprint")
+            end
+        end,
+        OnRelease = releaseSprint,
+        Tooltip = "Hold this button, its assigned key or the touch action to sprint. Works with Speed OFF; release restores normal Speed or your original speed. No toggle state is saved.",
+    })
+    activeCleanup = function(): ()
+        releaseSprint()
+        speed.ClearSprint = nil
+        speed.SprintFrame = nil
+    end
+    Module.Events = featureConnections
+    Module.Initialized = true
+    return Module
+end
+
+function Module.destroy(): ()
+    if not Module.Initialized then
+        return
+    end
+    Module.Initialized = false
+    activeCleanup()
+    activeCleanup = function(): () end
+    Module.Events = {}
+    Module.Runtime = nil
+end
+
+return Module
+
+]],
         ["src/games/MM2/Other/AutoFarm.lua"] = [[
 local Module = {
-    Name = "MM2 Auto Farm",
+    Name = "AutoFarm",
     Events = {},
     Initialized = false,
 }
@@ -4473,7 +4473,7 @@ local activeCleanup: () -> () = function(): ()
 end
 
 function Module.init(_runtime: any): any
-    assert(state.mm2Core, "MM2 Auto Farm requires the MM2 core")
+    assert(state.mm2Core, "MM2 AutoFarm requires the MM2 core")
     local core: any = state.mm2Core
     local getPlayerRole: any = core.getPlayerRole
     local getPlayerWeapon: any = core.getPlayerWeapon
@@ -4635,8 +4635,8 @@ function Module.init(_runtime: any): any
         return character:FindFirstChild("HumanoidRootPart") :: BasePart?
     end
 
-    -- Prefer Coin ESP's current family, but an empty/stale family cache must
-    -- not hide real pickups from Auto Farm. The fallback is throttled separately
+    -- Prefer CoinESP's current family, but an empty/stale family cache must
+    -- not hide real pickups from AutoFarm. The fallback is throttled separately
     -- (including when there are zero coins) and never searches a different map.
     local fallbackScanAt: number = -math.huge
     local fallbackScanMap: Instance? = nil
@@ -4663,7 +4663,7 @@ function Module.init(_runtime: any): any
         if type(state.mm2CoinPickups) == "function" then
             local ok: boolean, list: any = pcall(state.mm2CoinPickups)
             if ok and type(list) == "table" then
-                -- Coin ESP scans the entire workspace: a non-empty list can
+                -- CoinESP scans the entire workspace: a non-empty list can
                 -- still consist solely of old-map or already-collected items.
                 for _, object: Instance in ipairs(list) do consider(object) end
                 if #out > 0 then return out end
@@ -4728,7 +4728,7 @@ function Module.init(_runtime: any): any
         if not isCurrent() then return end
         if type(getPlayerRole) ~= "function"
             or getPlayerRole(LocalPlayer) ~= "Murderer" then
-            notify("Auto Farm: Kill All only works as the Murderer.")
+            notify("AutoFarm: Kill All only works as the Murderer.")
             return
         end
         local character: Model?, humanoid: Humanoid?, myRoot: BasePart? =
@@ -4741,7 +4741,7 @@ function Module.init(_runtime: any): any
             knife = getPlayerWeapon(LocalPlayer, "Knife")
         end
         if not knife then
-            notify("Auto Farm: no Knife found for Kill All.")
+            notify("AutoFarm: no Knife found for Kill All.")
             return
         end
         if knife.Parent ~= character then
@@ -4812,7 +4812,7 @@ function Module.init(_runtime: any): any
         end
         if isCurrent() then
             task.delay(0.5, releaseVictims)
-            notify("Auto Farm: Kill All fired at " .. #victims .. " players.")
+            notify("AutoFarm: Kill All fired at " .. #victims .. " players.")
         else
             releaseVictims()
         end
@@ -4860,8 +4860,8 @@ function Module.init(_runtime: any): any
         end)
     end
 
-    -- Use the shared Silent/CFrame constructor only. Auto Farm explicitly
-    -- opts out of WallCheck; Gun Aimbot's per-mode setting is independent.
+    -- Use the shared Silent/CFrame constructor only. AutoFarm explicitly
+    -- opts out of WallCheck; GunAimbot's per-mode setting is independent.
     local lastShotAt: number = -math.huge
     local function shootMurderer(murderer: Player): boolean
         if type(state.mm2FireSilentShot) ~= "function" then
@@ -4909,7 +4909,7 @@ function Module.init(_runtime: any): any
         -- A previously stranded Safe Zone still owns its one protective pad.
         -- Do not start farming from the void or forget its return destination.
         if leaveSafeZone and not leaveSafeZone(false) then
-            setStatus("Auto Farm: waiting in Safe Zone for the original map")
+            setStatus("AutoFarm: waiting in Safe Zone for the original map")
             -- Keep ON meaningful if the user re-enables while the old map is
             -- temporarily unavailable: retry quietly, then start a fresh farm
             -- generation only after a safe return or a server teleport.
@@ -4922,7 +4922,7 @@ function Module.init(_runtime: any): any
                 if leaveSafeZone and leaveSafeZone(false, true) then
                     toggleAutoFarm(true)
                 end
-            end, nil, "MM2 Auto Farm Safe Zone Retry")
+            end, nil, "MM2 AutoFarm Safe Zone Retry")
             return
         end
         leaveSafeZone = nil
@@ -5437,7 +5437,7 @@ function Module.init(_runtime: any): any
                         return
                     end
                     -- Return the character to the exact last position
-                    -- it had right before Auto Farm started (homeCFrame),
+                    -- it had right before AutoFarm started (homeCFrame),
                     -- never to a random spawn point, and during active
                     -- farming strictly only when the player has 50 coins.
                     -- Once that 50-coin teleport has cleanly happened once,
@@ -5531,7 +5531,7 @@ function Module.init(_runtime: any): any
             if not okMap or not parkedMap or map ~= parkedMap or not parkedMap.Parent or not root then
                 -- The old map is gone; leave the floor in place rather than
                 -- teleport to a stale location or drop the player into void.
-                if not quiet then notify("Auto Farm: waiting in Safe Zone; the original map is unavailable.") end
+                if not quiet then notify("AutoFarm: waiting in Safe Zone; the original map is unavailable.") end
                 return false
             end
             local destination: CFrame = parkedReturn :: CFrame
@@ -5577,7 +5577,7 @@ function Module.init(_runtime: any): any
             teleportedHomeThisRound = false
             homeCFrame = nil
             homeCharacter = nil
-            -- scanCache can be Coin ESP's shared list: do not mutate it.
+            -- scanCache can be CoinESP's shared list: do not mutate it.
             scanCache = {}
             scanAt = 0
             table.clear(retryAt)
@@ -5999,7 +5999,7 @@ function Module.init(_runtime: any): any
                 if not isCurrent() then return end
                 -- Everything in this sequence happens ONLY when the
                 -- bag is full (50): Kill All, return to the character's
-                -- last position before Auto Farm started (homeCFrame),
+                -- last position before AutoFarm started (homeCFrame),
                 -- gun grab + continuous shooting, reset, and flings.
                 -- None of it runs during ordinary farming.
                 if settings.killAllOnFull then
@@ -6051,7 +6051,7 @@ function Module.init(_runtime: any): any
                 end
             end)
             if not ok then
-                warn("Auto Farm full-bag sequence failed: " .. tostring(err))
+                warn("AutoFarm full-bag sequence failed: " .. tostring(err))
             end
         end
 
@@ -6082,7 +6082,7 @@ function Module.init(_runtime: any): any
             task.spawn(function(): ()
                 local ok: boolean, err: any = pcall(action, isCurrent)
                 if not ok then
-                    warn("Auto Farm sequence failed: " .. tostring(err))
+                    warn("AutoFarm sequence failed: " .. tostring(err))
                 end
                 if farmGeneration == enableGeneration and roundGeneration == sequenceRound then
                     if isCurrent() then
@@ -6091,7 +6091,7 @@ function Module.init(_runtime: any): any
                         local _, _, root: BasePart? = characterParts()
                         local inLobby: boolean = isNearLobby(root, busyLobbyPart)
                         clearRound()
-                        setStatus(if inLobby then "Auto Farm: waiting in lobby" else "Auto Farm: waiting for round")
+                        setStatus(if inLobby then "AutoFarm: waiting in lobby" else "AutoFarm: waiting for round")
                     end
                 end
             end)
@@ -6252,7 +6252,7 @@ function Module.init(_runtime: any): any
                     end
                     if isNearLobby(root, busyLobbyPart) then
                         clearRound()
-                        setStatus("Auto Farm: waiting in lobby")
+                        setStatus("AutoFarm: waiting in lobby")
                     end
                     return
                 end
@@ -6261,14 +6261,14 @@ function Module.init(_runtime: any): any
                 -- missing, keep the floor and retry until a safe exit exists.
                 if stillParked() and not settings.safeZone and leaveSafeZone then
                     if not leaveSafeZone(false, true) then
-                        setStatus("Auto Farm: waiting in Safe Zone for the original map")
+                        setStatus("AutoFarm: waiting in Safe Zone for the original map")
                         return
                     end
                 end
                 -- Strict lobby & non-round guard: NEVER activate, move,
                 -- or farm in the lobby or outside an active round on a map.
                 if stillParked() and parkedMap ~= map then
-                    setStatus("Auto Farm: waiting for the round teleport")
+                    setStatus("AutoFarm: waiting for the round teleport")
                     return
                 end
                 local inActiveRound: boolean = map ~= nil and isCharacterInActiveRound(root, map)
@@ -6285,11 +6285,11 @@ function Module.init(_runtime: any): any
                             endedMap = nil
                         end
                     end
-                    setStatus("Auto Farm: waiting in lobby")
+                    setStatus("AutoFarm: waiting in lobby")
                     return
                 end
                 if waitingForNextRound and map == endedMap then
-                    setStatus("Auto Farm: waiting for next round")
+                    setStatus("AutoFarm: waiting for next round")
                     return
                 end
                 if waitingForNextRound then
@@ -6321,7 +6321,7 @@ function Module.init(_runtime: any): any
                         end)
                     else
                         setStatus(string.format(
-                            "Auto Farm: full bag (%d/%d) - stopped at start position",
+                            "AutoFarm: full bag (%d/%d) - stopped at start position",
                             bagAmount, targetLimit
                         ))
                     end
@@ -6342,12 +6342,12 @@ function Module.init(_runtime: any): any
                 if root.Position.Y <= voidThreshold then
                     recoverFromVoid(character, humanoid, root)
                     setStatus(
-                        "Auto Farm: recovered from the void - back inside the map"
+                        "AutoFarm: recovered from the void - back inside the map"
                     )
                     return
                 end
 
-                -- Nearest pickup, from Coin ESP's own detection.
+                -- Nearest pickup, from CoinESP's own detection.
                 local now: number = os.clock()
                 local scanInterval: number = if #scanCache == 0 then 0.12 else 0.35
                 if now - scanAt > scanInterval then
@@ -6426,7 +6426,7 @@ function Module.init(_runtime: any): any
                         holdAltitude(root)
                     end
                     setStatus(string.format(
-                        "Auto Farm (%s): waiting for coin - bag %d/%d - speed %d u/s - ping %dms",
+                        "AutoFarm (%s): waiting for coin - bag %d/%d - speed %d u/s - ping %dms",
                         settings.mode, bagAmount, targetLimit,
                         math.round(math.clamp(settings.speed, 5, 60)),
                         pingMillis()
@@ -6519,7 +6519,7 @@ function Module.init(_runtime: any): any
                     stuckPart = nil
                 end
                 setStatus(string.format(
-                    "Auto Farm (%s): %d coins - bag %d/%d - speed %d u/s - ping %dms",
+                    "AutoFarm (%s): %d coins - bag %d/%d - speed %d u/s - ping %dms",
                     settings.mode, #scanCache, bagAmount, targetLimit,
                     math.round(math.clamp(settings.speed, 5, 60)),
                     pingMillis()
@@ -6536,11 +6536,11 @@ function Module.init(_runtime: any): any
                 retryTickAt = now + 0.25
                 if now >= warnTickAt then
                     warnTickAt = now + 5
-                    warn("Auto Farm tick failed; retrying: " .. tostring(err))
-                    setStatus("Auto Farm: retrying after a temporary error")
+                    warn("AutoFarm tick failed; retrying: " .. tostring(err))
+                    setStatus("AutoFarm: retrying after a temporary error")
                 end
             end
-        end, nil, "Auto Farm tick")
+        end, nil, "AutoFarm tick")
 
         -- Turning the feature off runs this through
         -- disconnectFeatureConnection above: full restore, and the
@@ -6554,7 +6554,7 @@ function Module.init(_runtime: any): any
     end
 
     local AutoFarmFeature: any = createUniversalFeature(
-        "Auto Farm",
+        "AutoFarm",
         "Coin farming in Walk or Below (Hitbox) mode with full-bag actions.",
         6,
         toggleAutoFarm,
@@ -6590,7 +6590,7 @@ function Module.init(_runtime: any): any
         function(value: boolean): ()
             settings.safeZone = value == true
             if not settings.safeZone and leaveSafeZone then leaveSafeZone(true) end
-        end, "After 50 coins, use a safe platform. Turning this option or Auto Farm off returns the same character to the current map.")
+        end, "After 50 coins, use a safe platform. Turning this option or AutoFarm off returns the same character to the current map.")
     addToggleOption(AutoFarmFeature, "Reset When Full Coin Bag", true,
         function(value: boolean): ()
             settings.resetOnFull = value
@@ -6641,7 +6641,7 @@ return Module
 
 ]],
         ["src/games/MM2/Other/AutoUnbox.lua"] = [=[
--- MM2 Auto Unbox: opens the game's own mystery boxes through the same remote
+-- MM2 AutoUnbox: opens the game's own mystery boxes through the same remote
 -- the shop uses, with the box and the currency chosen in the menu.
 --
 -- What the place dump says a box is. The box catalogue lives in
@@ -6669,7 +6669,7 @@ return Module
 -- `isChristmas`, `IsSummer`, `IsEaster` and `isValentines`. Auto maps that
 -- family onto the currencies the chosen box accepts.
 local Module = {
-    Name = "MM2 Auto Unbox",
+    Name = "AutoUnbox",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -6750,7 +6750,7 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Auto Unbox requires the MM2 core module")
+    assert(type(core) == "table", "MM2 AutoUnbox requires the MM2 core module")
     Module.Runtime = runtime
 
     local settings = {
@@ -7295,14 +7295,14 @@ function Module.init(runtime: any): any
         if not entry then
             session.finished = true
             openingBusy = false
-            stop("Auto Unbox: no box catalogue found.")
+            stop("AutoUnbox: no box catalogue found.")
             return false
         end
         local currency: string?, forced: boolean = resolveCurrency(entry)
         if not currency then
             session.finished = true
             openingBusy = false
-            stop("Auto Unbox: " .. entry.name .. " has no known price currency.")
+            stop("AutoUnbox: " .. entry.name .. " has no known price currency.")
             return false
         end
         -- Verify the player actually has enough currency BEFORE calling
@@ -7350,7 +7350,7 @@ function Module.init(runtime: any): any
             return true
         end
         -- Not enough currency or server rejected the open: do nothing, do not
-        -- play any reveal animation, and keep Auto Unbox active so it
+        -- play any reveal animation, and keep AutoUnbox active so it
         -- automatically opens boxes as soon as farming collects enough coins.
         clearStuckUnboxOverlays()
         session.failures += 1
@@ -7376,7 +7376,7 @@ function Module.init(runtime: any): any
     end
 
     local AutoUnboxFeature: any = createUniversalFeature(
-        "Auto Unbox",
+        "AutoUnbox",
         "Opens any mystery box or egg of the game through its own OpenCrate remote, paying with the currency you choose or the coin the server is giving.",
         4,
         function(enabled: boolean): ()
@@ -7395,7 +7395,7 @@ function Module.init(runtime: any): any
             session.nextAt = math.max(os.clock(), revealUntil)
             session.finished = false
             report(summary())
-            featureConnections.MM2AutoUnbox = TaskManager:Connect(tick, nil, "MM2 Auto Unbox")
+            featureConnections.MM2AutoUnbox = TaskManager:Connect(tick, nil, "MM2 AutoUnbox")
         end,
         {
             categoryName = "Utilities",
@@ -7529,7 +7529,7 @@ return Module
 ]=],
         ["src/games/MM2/Other/AutoVote.lua"] = [[
 local Module = {
-    Name = "MM2 Auto Vote",
+    Name = "AutoVote",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -7542,7 +7542,7 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Auto Vote requires the MM2 core module")
+    assert(type(core) == "table", "MM2 AutoVote requires the MM2 core module")
     Module.Runtime = runtime
 
     local TICK_INTERVAL: number = 0.10
@@ -8244,7 +8244,7 @@ function Module.init(runtime: any): any
             end
         end
 
-        featureConnections.MM2AutoVote = TaskManager:Connect(autoVoteTick, nil, "MM2 Auto Vote")
+        featureConnections.MM2AutoVote = TaskManager:Connect(autoVoteTick, nil, "MM2 AutoVote")
         autoVoteTick()
     end
 
@@ -8262,7 +8262,7 @@ function Module.init(runtime: any): any
     pcall(refreshMapChoices, true)
 
     AutoVoteFeature = createUniversalFeature(
-        "Auto Vote",
+        "AutoVote",
         "Detects the 3 maps on the lobby voting billboard, votes on the wooden floor pad for your selected map, and resets repeatedly to stack votes until voting intermission ends.",
         7,
         toggleAutoVote,
@@ -8296,7 +8296,7 @@ function Module.init(runtime: any): any
     )
 
     -- Refresh the 3 billboard map names right BEFORE the dropdown opens
-    -- and keep the label synced with the lobby boards even while Auto Vote is OFF.
+    -- and keep the label synced with the lobby boards even while AutoVote is OFF.
     pcall(function(): ()
         local control: any = state.valueControls
             and state.valueControls[selectMapOptionKey]
@@ -8316,7 +8316,7 @@ function Module.init(runtime: any): any
         end
         lastBgSyncAt = now
         refreshMapChoices(false)
-    end, nil, "Auto Vote sync")
+    end, nil, "AutoVote sync")
 
     activeCleanup = function(): ()
         disconnectFeatureConnection("MM2AutoVoteMapSync")
@@ -8343,7 +8343,7 @@ return Module
 ]],
         ["src/games/MM2/Other/AutoWin.lua"] = [[
 local Module = {
-    Name = "MM2 Auto Win",
+    Name = "AutoWin",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -8356,7 +8356,7 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Auto Win requires the MM2 core module")
+    assert(type(core) == "table", "MM2 AutoWin requires the MM2 core module")
     local prediction: any = state.mm2Prediction
     Module.Runtime = runtime
 
@@ -9136,7 +9136,7 @@ function Module.init(runtime: any): any
                 roundSawMurderer = false
                 roundCountedWin = false
                 flungMurderThisDeath = false
-                setStatus("Auto Win: waiting for map")
+                setStatus("AutoWin: waiting for map")
                 return
             end
 
@@ -9153,7 +9153,7 @@ function Module.init(runtime: any): any
                 flungMurderThisDeath = true
                 if type(state.mm2PerformFling) == "function" then
                     flingBusy = true
-                    setStatus("Auto Win: Flinging Murderer (killed us)")
+                    setStatus("AutoWin: Flinging Murderer (killed us)")
                     task.spawn(function(): ()
                         pcall(state.mm2PerformFling, activeMurderer, {
                             silent = true,
@@ -9166,7 +9166,7 @@ function Module.init(runtime: any): any
                 end
             end
 
-            setStatus("Auto Win: waiting in lobby")
+            setStatus("AutoWin: waiting in lobby")
             return
         end
 
@@ -9192,10 +9192,10 @@ function Module.init(runtime: any): any
             roundMyRole = "Murderer"
             if settings.instaKillMurder then
                 runInstaKillAsMurder(character, humanoid, root, knife)
-                setStatus("Auto Win: Insta Kill as Murder")
+                setStatus("AutoWin: Insta Kill as Murder")
             else
                 holdAboveMap(character, humanoid, root)
-                setStatus("Auto Win: safe above map (Murderer)")
+                setStatus("AutoWin: safe above map (Murderer)")
             end
             return
         end
@@ -9209,10 +9209,10 @@ function Module.init(runtime: any): any
             roundMyRole = "Sheriff"
             if settings.instaKillSheriff then
                 runInstaKillAsSheriff(character, humanoid, root, gun)
-                setStatus("Auto Win: Insta Kill As Sheriff (CFrame)")
+                setStatus("AutoWin: Insta Kill As Sheriff (CFrame)")
             else
                 holdAboveMap(character, humanoid, root)
-                setStatus("Auto Win: safe above map (Gun ready)")
+                setStatus("AutoWin: safe above map (Gun ready)")
             end
             return
         end
@@ -9246,7 +9246,7 @@ function Module.init(runtime: any): any
                     root,
                     drop
                 )
-                setStatus("Auto Win: touching dropped gun")
+                setStatus("AutoWin: touching dropped gun")
                 if grabbed then
                     roundMyRole = "Sheriff"
                     local freshGun: Tool? = findLocalTool("Gun")
@@ -9266,7 +9266,7 @@ function Module.init(runtime: any): any
             local mapElapsed: number = nowClock - mapEnteredAt
             if mapElapsed < MAP_FLING_WARMUP_SECONDS then
                 holdAboveMap(character, humanoid, root)
-                setStatus("Auto Win: loading map before fling...")
+                setStatus("AutoWin: loading map before fling...")
                 return
             end
             local sheriff: Player? = findActiveSheriffOrHero()
@@ -9278,11 +9278,11 @@ function Module.init(runtime: any): any
                 end
                 if nowClock - sheriffFirstSeenAt < SHERIFF_READY_DELAY_SECONDS then
                     holdAboveMap(character, humanoid, root)
-                    setStatus("Auto Win: waiting for Sheriff to settle...")
+                    setStatus("AutoWin: waiting for Sheriff to settle...")
                     return
                 end
                 if flingSheriffStep(character, humanoid, root, sheriff) then
-                    setStatus("Auto Win: flinging Sheriff for gun")
+                    setStatus("AutoWin: flinging Sheriff for gun")
                     return
                 end
             else
@@ -9293,7 +9293,7 @@ function Module.init(runtime: any): any
         -- 5) Default on map (including pre-round before weapons are given):
         --    Stay safely high above the map where nobody can kill us.
         holdAboveMap(character, humanoid, root)
-        setStatus("Auto Win: safe above map")
+        setStatus("AutoWin: safe above map")
     end
 
     local function clearToolConnections(): ()
@@ -9372,12 +9372,12 @@ function Module.init(runtime: any): any
             return
         end
         setupInstantWeaponWatchers()
-        featureConnections.MM2AutoWin = TaskManager:Connect(autoWinTick, nil, "MM2 Auto Win")
+        featureConnections.MM2AutoWin = TaskManager:Connect(autoWinTick, nil, "MM2 AutoWin")
         autoWinTick()
     end
 
     AutoWinFeature = createUniversalFeature(
-        "Auto Win",
+        "AutoWin",
         "Keeps your character safely above the map as soon as you enter the map (even before the round starts) so nobody can kill you, with Insta Kill as Murder, Insta Kill As Sheriff (AutoShoot CFrame), Fling Sheriff and Get Gun, and Fling Murder if Dead.",
         8,
         toggleAutoWin,
@@ -9445,9 +9445,9 @@ end
 return Module
 
 ]],
-        ["src/games/MM2/Other/CoinsAura.lua"] = [[
+        ["src/games/MM2/Other/CoinAura.lua"] = [[
 local Module = {
-    Name = "MM2 Coins Aura",
+    Name = "CoinAura",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -9460,7 +9460,7 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Coins Aura requires the MM2 core module")
+    assert(type(core) == "table", "MM2 CoinAura requires the MM2 core module")
     Module.Runtime = runtime
 
     -- Maximum coin pickup distance accepted by the MM2 server (~15 studs).
@@ -9558,15 +9558,15 @@ function Module.init(runtime: any): any
         end
     end
 
-    local CoinsAuraFeature: any = nil
+    local CoinAuraFeature: any = nil
 
     local function toggleCoinsAura(enabled: boolean): ()
         disconnectFeatureConnection("MM2CoinsAura")
         restoreAllCoins()
 
         if not enabled then
-            if CoinsAuraFeature then
-                CoinsAuraFeature:SetStatus(nil)
+            if CoinAuraFeature then
+                CoinAuraFeature:SetStatus(nil)
             end
             return
         end
@@ -9575,8 +9575,8 @@ function Module.init(runtime: any): any
         local lastCacheAt: number = -math.huge
         local lastTickAt: number = -math.huge
 
-        if CoinsAuraFeature then
-            CoinsAuraFeature:SetStatus("Max reach")
+        if CoinAuraFeature then
+            CoinAuraFeature:SetStatus("Max reach")
         end
 
         local function refreshCoins(now: number): ()
@@ -9698,12 +9698,12 @@ function Module.init(runtime: any): any
             end
         end
 
-        featureConnections.MM2CoinsAura = TaskManager:Connect(auraTick, nil, "MM2 Coins Aura")
+        featureConnections.MM2CoinsAura = TaskManager:Connect(auraTick, nil, "MM2 CoinAura")
         auraTick()
     end
 
-    CoinsAuraFeature = createUniversalFeature(
-        "Coins Aura",
+    CoinAuraFeature = createUniversalFeature(
+        "CoinAura",
         "Automatically collects nearby coins at the maximum reach allowed by the MM2 server with minimal CPU usage.",
         7,
         toggleCoinsAura,
@@ -9711,9 +9711,10 @@ function Module.init(runtime: any): any
             categoryName = "Utilities",
             parent = MM2Scroll,
             registry = mm2Features,
+            configKey = "MM2.CoinsAura", -- the card's old name; keeps saved settings
         }
     )
-    state.mm2CoinsAuraFeature = CoinsAuraFeature
+    state.mm2CoinAuraFeature = CoinAuraFeature
 
     activeCleanup = function(): ()
         toggleCoinsAura(false)
@@ -9727,6 +9728,438 @@ function Module.destroy(): ()
     if not Module.Initialized then
         return
     end
+    Module.Initialized = false
+    pcall(activeCleanup)
+    activeCleanup = function(): () end
+    Module.Events = {}
+    Module.Runtime = nil
+end
+
+return Module
+
+]],
+        ["src/games/MM2/Other/EmoteUnlocker.lua"] = [[
+local Module = {
+    Name = "EmoteUnlocker",
+    Events = {} :: {[string]: any},
+    Initialized = false,
+    Runtime = nil :: any,
+}
+
+local activeCleanup: () -> () = function(): () end
+
+function Module.init(runtime: any): any
+    if Module.Initialized then
+        return Module
+    end
+    local core: any = state.mm2Core
+    assert(type(core) == "table", "MM2 EmoteUnlocker requires the MM2 core module")
+    Module.Runtime = runtime
+
+    type EmoteDef = {
+        id: string,
+        label: string,
+        command: string,
+        animationId: string,
+        looped: boolean?,
+    }
+
+    -- The five shop animations plus the two event animations the player asked
+    -- to keep. These are a fallback from the captured MM2 Database.Sync.Emotes;
+    -- the live catalog can contribute other playable non-default emotes too.
+    local EMOTES: {EmoteDef} = {
+        { id = "sit", label = "Sit", command = "sit2", animationId = "rbxassetid://2431845940", looped = true },
+        { id = "ninja", label = "Ninja Rest", command = "ninja", animationId = "rbxassetid://2431864798", looped = true },
+        { id = "zen", label = "Zen", command = "zen", animationId = "rbxassetid://2431812646", looped = true },
+        { id = "dab", label = "Dab", command = "dab", animationId = "rbxassetid://2445521505" },
+        { id = "floss", label = "Floss", command = "floss", animationId = "rbxassetid://2452938820", looped = true },
+        { id = "zombie", label = "Zombie", command = "zombie", animationId = "rbxassetid://2513692312", looped = true },
+        { id = "headless", label = "Headless", command = "headless", animationId = "rbxassetid://2513664073" },
+    }
+    local LABELS: {string} = {}
+    local ID_BY_LABEL: {[string]: string} = {}
+    local KNOWN_IDS: {[string]: boolean} = {}
+    local DEFAULT_IDS: {[string]: boolean} = {
+        back = true, wave = true, cheer = true, laugh = true, point = true,
+        dance = true, dance1 = true, dance2 = true, dance3 = true,
+    }
+    for _, def: EmoteDef in ipairs(EMOTES) do
+        table.insert(LABELS, def.label)
+        ID_BY_LABEL[def.label] = def.id
+        KNOWN_IDS[def.id] = true
+    end
+
+    local selectedLabel: string = "Floss"
+    local selectionTouched: boolean = false
+    local activeTrack: any = nil
+    local feature: any = nil
+    local generation: number = 0
+    local grantInFlight: boolean = false
+    local catalogInFlight: boolean = false
+    local activated: boolean = false
+
+    local function stopActiveTrack(): ()
+        if activeTrack then
+            pcall(function(): () activeTrack:Stop(0.1) end)
+            activeTrack = nil
+        end
+    end
+
+    local function animationUri(value: any): string?
+        if type(value) == "number" and value > 0 and value < math.huge then
+            return "rbxassetid://" .. string.format("%.0f", value)
+        end
+        if type(value) == "string" and value ~= "" then
+            return string.match(value, "^%d+$") and ("rbxassetid://" .. value) or value
+        end
+        return nil
+    end
+
+    -- New MM2 animations should not be silently excluded just because the
+    -- captured catalog is older. Admit only playable catalog entries, never
+    -- the known Roblox defaults or the non-emote Back row. This runs in the
+    -- asynchronous grant path, since require may wait for game data.
+    local function discoverLiveEmotes(ticket: number): ()
+        local rs: Instance = game:GetService("ReplicatedStorage")
+        local db: Instance? = rs:FindFirstChild("Database")
+        local sync: Instance? = db and db:FindFirstChild("Sync")
+        local emotesModule: Instance? = sync and sync:FindFirstChild("Emotes")
+        if not emotesModule then return end
+        local ok: boolean, catalog: any = pcall(require, emotesModule)
+        if ticket ~= generation or not Module.Initialized
+            or not ok or type(catalog) ~= "table" then
+            return
+        end
+        local extra: {string} = {}
+        for id: any, live: any in pairs(catalog) do
+            if type(id) == "string" and not KNOWN_IDS[id]
+                and not DEFAULT_IDS[string.lower(id)] and type(live) == "table"
+                and type(live.Command) == "string" and live.Command ~= ""
+                and not DEFAULT_IDS[string.lower(live.Command)]
+                and animationUri(live.AnimationID) then
+                table.insert(extra, id)
+            end
+        end
+        table.sort(extra)
+        for _, id: string in ipairs(extra) do
+            local live: any = catalog[id]
+            local label: string = type(live.Name) == "string" and live.Name ~= "" and live.Name or id
+            if ID_BY_LABEL[label] then label ..= " (" .. id .. ")" end
+            local def: EmoteDef = {
+                id = id,
+                label = label,
+                command = live.Command,
+                animationId = animationUri(live.AnimationID) :: string,
+                looped = live.Loop == true,
+            }
+            table.insert(EMOTES, def)
+            table.insert(LABELS, label)
+            ID_BY_LABEL[label] = id
+            KNOWN_IDS[id] = true
+        end
+        -- A saved selection for a newly discovered emote was not available
+        -- when the cycle was built. Restore it silently unless the user has
+        -- already chosen another value during this session.
+        local values: any = type(configData) == "table" and configData.values or nil
+        local saved: any = type(values) == "table" and values["MM2.GetAllEmotes.SelectEmote"] or nil
+        local index: number? = type(saved) == "string" and table.find(LABELS, saved) or nil
+        if not selectionTouched and index and ID_BY_LABEL[saved] then
+            selectedLabel = saved
+            local control: any = state.valueControls and state.valueControls["MM2.GetAllEmotes.SelectEmote"]
+            if control and type(control.setIndex) == "function" then
+                control.setIndex(index)
+            end
+        end
+    end
+
+    local function emoteDefinition(id: string): EmoteDef?
+        local result: EmoteDef? = nil
+        for _, def: EmoteDef in ipairs(EMOTES) do
+            if def.id == id then
+                result = table.clone(def)
+                break
+            end
+        end
+        if not result then
+            return nil
+        end
+        pcall(function(): ()
+            local rs: Instance = game:GetService("ReplicatedStorage")
+            local db: Instance? = rs:FindFirstChild("Database")
+            local sync: Instance? = db and db:FindFirstChild("Sync")
+            local emotesModule: Instance? = sync and sync:FindFirstChild("Emotes")
+            if not emotesModule then return end
+            local ok: boolean, catalog: any = pcall(require, emotesModule)
+            local live: any = ok and type(catalog) == "table" and catalog[id] or nil
+            if type(live) ~= "table" then return end
+            local def: EmoteDef = result :: EmoteDef
+            if type(live.Command) == "string" and live.Command ~= "" then
+                def.command = live.Command
+            end
+            local asset: string? = animationUri(live.AnimationID)
+            if asset then def.animationId = asset end
+            def.looped = live.Loop == true
+        end)
+        return result
+    end
+
+    -- The old menu has a separate GenerateEmotes method. The current
+    -- CrossPlatform GUI does not: it listens to InventoryDataChanged instead.
+    -- Never require the old EmoteModule without its controller/GUI: that module
+    -- waits indefinitely for _G.EmoteController in the newer interface.
+    local function refreshLegacyGui(rs: Instance, owned: {string}): boolean
+        local globals: any = _G :: any
+        local gui: any = globals and globals.EmoteFrame
+        if not gui or type(globals.EmoteController) ~= "table" then return false end
+        local valid: boolean, pages: any = pcall(function(): any
+            return gui:FindFirstChild("EmotePages")
+        end)
+        if not valid or not pages then return false end
+        local modules: Instance? = rs:FindFirstChild("Modules")
+        local scriptModule: Instance? = modules and modules:FindFirstChild("EmoteModule")
+        if not scriptModule then return false end
+        local ok: boolean, emoteModule: any = pcall(require, scriptModule)
+        if not ok or type(emoteModule) ~= "table"
+            or type(emoteModule.GenerateEmotes) ~= "function" then
+            return false
+        end
+        emoteModule.EmoteGUI = gui
+        return pcall(emoteModule.GenerateEmotes, owned, gui)
+    end
+
+    -- Modifying ProfileData is client-side only. The native BindableEvent must
+    -- be fired on the instance itself: .Event is an RBXScriptSignal and has no
+    -- Fire method. Both old and CrossPlatform controllers listen to .Event.
+    local function grantShopEmotes(ticket: number): (boolean, number, boolean)
+        if ticket ~= generation or not Module.Initialized then return false, 0, false end
+        local ok: boolean, ready: any, added: any, refreshed: any = pcall(function(): (boolean, number, boolean)
+            local rs: Instance = game:GetService("ReplicatedStorage")
+            local modules: Instance? = rs:FindFirstChild("Modules")
+            local profileModule: Instance? = modules and modules:FindFirstChild("ProfileData")
+            if not profileModule then return false, 0, false end
+            local profileOk: boolean, profile: any = pcall(require, profileModule)
+            if ticket ~= generation or not Module.Initialized then return false, 0, false end
+            if not profileOk or type(profile) ~= "table"
+                or type(profile.Emotes) ~= "table"
+                or type(profile.Emotes.Owned) ~= "table" then
+                return false, 0, false
+            end
+            local owned: {string} = profile.Emotes.Owned
+            local known: {[string]: boolean} = {}
+            for _, existing: any in ipairs(owned) do
+                if type(existing) == "string" then known[existing] = true end
+            end
+            local newIds: {string} = {}
+            for _, def: EmoteDef in ipairs(EMOTES) do
+                if not known[def.id] then
+                    table.insert(owned, def.id)
+                    known[def.id] = true
+                    table.insert(newIds, def.id)
+                end
+            end
+
+            local remotes: Instance? = rs:FindFirstChild("Remotes")
+            local inventory: Instance? = remotes and remotes:FindFirstChild("Inventory")
+            local changed: any = inventory and inventory:FindFirstChild("InventoryDataChanged")
+            local signalled: boolean = false
+            if changed then
+                -- Incremental inventory listeners need each new ID. An
+                -- idempotent repeat still wakes the emote window once.
+                local wakeIds: {string} = #newIds > 0 and newIds or { EMOTES[1].id }
+                for _, id: string in ipairs(wakeIds) do
+                    local fired: boolean = pcall(function(): ()
+                        changed:Fire("Emotes", id, 1)
+                    end)
+                    signalled = signalled or fired
+                end
+            end
+            if not signalled then
+                signalled = refreshLegacyGui(rs, owned)
+            end
+            return true, #newIds, signalled
+        end)
+        if not ok then return false, 0, false end
+        return ready == true, tonumber(added) or 0, refreshed == true
+    end
+
+    local function requestGrant(showNotification: boolean): ()
+        if grantInFlight then
+            if showNotification and type(notify) == "function" then
+                pcall(notify, "EmoteUnlocker: waiting for the MM2 profile.")
+            end
+            return
+        end
+        grantInFlight = true
+        local ticket: number = generation
+        -- ProfileData's require can yield while the game loads; keep the menu
+        -- responsive and ignore the result if this instance was destroyed.
+        task.spawn(function(): ()
+            local ready: boolean, added: number, refreshed: boolean = grantShopEmotes(ticket)
+            if ticket ~= generation or not Module.Initialized then return end
+            grantInFlight = false
+            if not ready then
+                if feature then feature:SetStatus("profile not ready") end
+                if showNotification and type(notify) == "function" then
+                    pcall(notify, "EmoteUnlocker: MM2 profile unavailable or not ready; try again after the game loads.")
+                end
+                return
+            end
+            local count: number = #EMOTES
+            if feature then
+                feature:SetStatus(refreshed and (tostring(count) .. " local emotes")
+                    or (tostring(count) .. " local · UI not refreshed"))
+            end
+            if showNotification and type(notify) == "function" then
+                local suffix: string = refreshed
+                    and "The emote UI was notified."
+                    or "The MM2 emote UI could not be notified; try again after it loads."
+                pcall(notify, string.format(
+                    "EmoteUnlocker: %d local entries (%d new). %s Server ownership is not verified.",
+                    count, added, suffix
+                ))
+            end
+            -- Do not let a slow/hung catalog require block the seven known
+            -- entries. If it finds extras later, add and signal them in a
+            -- second pass; at most one discovery may be waiting at a time.
+            if not catalogInFlight then
+                catalogInFlight = true
+                task.spawn(function(): ()
+                    if ticket ~= generation or not Module.Initialized then
+                        catalogInFlight = false
+                        return
+                    end
+                    local previous: number = #EMOTES
+                    pcall(discoverLiveEmotes, ticket)
+                    catalogInFlight = false
+                    if ticket == generation and Module.Initialized and #EMOTES > previous then
+                        requestGrant(false)
+                    end
+                end)
+            end
+        end)
+    end
+
+    local function activate(): ()
+        activated = true
+        if featureConnections.MM2GetAllEmotesRespawn or not (LocalPlayer and LocalPlayer.CharacterAdded) then
+            return
+        end
+        featureConnections.MM2GetAllEmotesRespawn = LocalPlayer.CharacterAdded:Connect(function(): ()
+            local ticket: number = generation
+            task.delay(0.5, function(): ()
+                if ticket == generation and Module.Initialized and activated then
+                    requestGrant(false)
+                end
+            end)
+        end)
+    end
+
+    -- A successful :Fire is just a request, not confirmation of playback or
+    -- replication. Fall back to the local Animator only when no native event
+    -- could be fired; doing both would play two tracks at once.
+    local function requestEmotePlayback(id: string): boolean
+        stopActiveTrack()
+        local def: EmoteDef? = emoteDefinition(id)
+        if not def then return false end
+        local fired: boolean = false
+        pcall(function(): ()
+            local rs: Instance = game:GetService("ReplicatedStorage")
+            local remotes: Instance? = rs:FindFirstChild("Remotes")
+            local misc: Instance? = remotes and remotes:FindFirstChild("Misc")
+            local event: any = misc and misc:FindFirstChild("PlayEmote")
+            if event then
+                fired = pcall(function(): () event:Fire(id) end)
+            end
+        end)
+        if fired then return true end
+        if def.animationId == "" then return false end
+
+        local played: boolean = false
+        pcall(function(): ()
+            local character: Model? = LocalPlayer and LocalPlayer.Character
+            local humanoid: Humanoid? = character and character:FindFirstChildOfClass("Humanoid")
+            if not humanoid or humanoid.Health <= 0 then return end
+            local anim: Animation = Instance.new("Animation")
+            anim.Name = def.command
+            anim.AnimationId = def.animationId
+            local animator: Animator? = humanoid:FindFirstChildOfClass("Animator")
+            local loaded: boolean, track: any = pcall(function(): any
+                return if animator then animator:LoadAnimation(anim)
+                    else (humanoid :: any):LoadAnimation(anim)
+            end)
+            if loaded and track then
+                activeTrack = track
+                played = pcall(function(): ()
+                    track.Looped = def.looped == true
+                    track:Play(0.1)
+                end)
+            end
+            anim:Destroy()
+        end)
+        return played
+    end
+
+    local function playSelected(): ()
+        activate()
+        requestGrant(false)
+        local id: string = ID_BY_LABEL[selectedLabel] or "floss"
+        if not requestEmotePlayback(id) and type(notify) == "function" then
+            pcall(notify, "Could not request that emote; check the character and animation permissions.")
+        end
+    end
+
+    feature = createUniversalFeature(
+        "EmoteUnlocker",
+        "Adds MM2's playable non-default emotes locally, including Sit, Ninja Rest, Zen, Dab, Floss, Zombie and Headless. "
+            .. "It does not grant server ownership; playback and replication depend on the game.",
+        11,
+        function(): ()
+            activate()
+            requestGrant(true)
+        end,
+        {
+            categoryName = "Utilities",
+            parent = MM2Scroll,
+            registry = mm2Features,
+            action = true,
+            noOptions = false,
+            configKey = "MM2.GetAllEmotes",
+        }
+    )
+    state.mm2EmoteUnlockerFeature = feature
+
+    -- Restoring the saved selection at boot must not play/grant anything.
+    local cycleRestored: boolean = false
+    addCycleOption(feature, "Select Emote", LABELS, 5, function(value: string): ()
+        selectedLabel = value
+        if not cycleRestored then
+            cycleRestored = true
+            return
+        end
+        selectionTouched = true
+        playSelected()
+    end, "Select and request an MM2 emote; server ownership is not changed.")
+    addActionOption(feature, "Play Emote", playSelected, "Request the selected emote again.")
+    addInformationOption(feature,
+        "MM2's playable emotes are added locally. Existing inventory is preserved; avatar defaults "
+            .. "are not added, and the server controls ownership and replication.")
+
+    activeCleanup = function(): ()
+        generation += 1
+        activated = false
+        disconnectFeatureConnection("MM2GetAllEmotesRespawn")
+        stopActiveTrack()
+        if state.mm2EmoteUnlockerFeature == feature then
+            state.mm2EmoteUnlockerFeature = nil
+        end
+    end
+    Module.Events = featureConnections
+    Module.Initialized = true
+    return Module
+end
+
+function Module.destroy(): ()
+    if not Module.Initialized then return end
     Module.Initialized = false
     pcall(activeCleanup)
     activeCleanup = function(): () end
@@ -9759,7 +10192,7 @@ return Module
 -- AntiFling cancels the contact a fling needs, so every path here refuses with
 -- a notice while it is ON (MM2 only, as the player asked).
 local Module = {
-    Name = "MM2 Fling",
+    Name = "Fling",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -10392,14 +10825,14 @@ return Module
 ]],
         ["src/games/MM2/Other/FlingEngine.lua"] = [[
 local Module = {
-    Name = "MM2 Fling Engine",
+    Name = "FlingEngine",
     Events = {} :: {[string]: any},
     Initialized = false,
 }
 
 local activeCleanup: (() -> ())? = nil
 
--- Internal MM2 engine only. Auto Farm and Auto Win keep their explicit fling
+-- Internal MM2 engine only. AutoFarm and AutoWin keep their explicit fling
 -- actions, while no Fling card or target action is installed in Universal.
 function Module.init(runtime: any): any
     if Module.Initialized then return Module end
@@ -10766,7 +11199,7 @@ function Module.init(runtime: any): any
         if pin then pin:Destroy() end
     end
 
-    -- Per-frame caller (Auto Win's Fling Sheriff). Same FPos pose, with a pin
+    -- Per-frame caller (AutoWin's Fling Sheriff). Same FPos pose, with a pin
     -- that is cleaned up 0.5 s after the last call so the local body is never
     -- left with an infinite-force catapult attached.
     local function flingSingleStep(
@@ -10851,8 +11284,8 @@ function Module.init(runtime: any): any
         local function shouldStop(): boolean
             return not engineActive or (requestedStop ~= nil and requestedStop())
         end
-        -- Auto Farm opts out of returning to an old round after cancellation.
-        -- Other callers (including Auto Win) retain their existing return policy.
+        -- AutoFarm opts out of returning to an old round after cancellation.
+        -- Other callers (including AutoWin) retain their existing return policy.
         local skipReturnOnStop: boolean = type(options) == "table" and options.skipReturnOnStop == true
         local returnCFrame: CFrame? = type(options) == "table"
             and typeof(options.returnCFrame) == "CFrame"
@@ -10860,7 +11293,7 @@ function Module.init(runtime: any): any
             or nil
         -- v190: the MM2 Fling card passes its Power/Retries rows through
         -- options instead of the engine keeping global state. Callers that send
-        -- nothing (Auto Farm, Auto Win) keep the documented defaults.
+        -- nothing (AutoFarm, AutoWin) keep the documented defaults.
         local requestedPower: number? = nil
         local requestedRetries: number? = nil
         if type(options) == "table" then
@@ -11183,441 +11616,9 @@ end
 return Module
 
 ]],
-        ["src/games/MM2/Other/GetAllEmotes.lua"] = [[
-local Module = {
-    Name = "MM2 Get All Emotes",
-    Events = {} :: {[string]: any},
-    Initialized = false,
-    Runtime = nil :: any,
-}
-
-local activeCleanup: () -> () = function(): () end
-
-function Module.init(runtime: any): any
-    if Module.Initialized then
-        return Module
-    end
-    local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Get All Emotes requires the MM2 core module")
-    Module.Runtime = runtime
-
-    type EmoteDef = {
-        id: string,
-        label: string,
-        command: string,
-        animationId: string,
-        looped: boolean?,
-    }
-
-    -- The five shop animations plus the two event animations the player asked
-    -- to keep. These are a fallback from the captured MM2 Database.Sync.Emotes;
-    -- the live catalog can contribute other playable non-default emotes too.
-    local EMOTES: {EmoteDef} = {
-        { id = "sit", label = "Sit", command = "sit2", animationId = "rbxassetid://2431845940", looped = true },
-        { id = "ninja", label = "Ninja Rest", command = "ninja", animationId = "rbxassetid://2431864798", looped = true },
-        { id = "zen", label = "Zen", command = "zen", animationId = "rbxassetid://2431812646", looped = true },
-        { id = "dab", label = "Dab", command = "dab", animationId = "rbxassetid://2445521505" },
-        { id = "floss", label = "Floss", command = "floss", animationId = "rbxassetid://2452938820", looped = true },
-        { id = "zombie", label = "Zombie", command = "zombie", animationId = "rbxassetid://2513692312", looped = true },
-        { id = "headless", label = "Headless", command = "headless", animationId = "rbxassetid://2513664073" },
-    }
-    local LABELS: {string} = {}
-    local ID_BY_LABEL: {[string]: string} = {}
-    local KNOWN_IDS: {[string]: boolean} = {}
-    local DEFAULT_IDS: {[string]: boolean} = {
-        back = true, wave = true, cheer = true, laugh = true, point = true,
-        dance = true, dance1 = true, dance2 = true, dance3 = true,
-    }
-    for _, def: EmoteDef in ipairs(EMOTES) do
-        table.insert(LABELS, def.label)
-        ID_BY_LABEL[def.label] = def.id
-        KNOWN_IDS[def.id] = true
-    end
-
-    local selectedLabel: string = "Floss"
-    local selectionTouched: boolean = false
-    local activeTrack: any = nil
-    local feature: any = nil
-    local generation: number = 0
-    local grantInFlight: boolean = false
-    local catalogInFlight: boolean = false
-    local activated: boolean = false
-
-    local function stopActiveTrack(): ()
-        if activeTrack then
-            pcall(function(): () activeTrack:Stop(0.1) end)
-            activeTrack = nil
-        end
-    end
-
-    local function animationUri(value: any): string?
-        if type(value) == "number" and value > 0 and value < math.huge then
-            return "rbxassetid://" .. string.format("%.0f", value)
-        end
-        if type(value) == "string" and value ~= "" then
-            return string.match(value, "^%d+$") and ("rbxassetid://" .. value) or value
-        end
-        return nil
-    end
-
-    -- New MM2 animations should not be silently excluded just because the
-    -- captured catalog is older. Admit only playable catalog entries, never
-    -- the known Roblox defaults or the non-emote Back row. This runs in the
-    -- asynchronous grant path, since require may wait for game data.
-    local function discoverLiveEmotes(ticket: number): ()
-        local rs: Instance = game:GetService("ReplicatedStorage")
-        local db: Instance? = rs:FindFirstChild("Database")
-        local sync: Instance? = db and db:FindFirstChild("Sync")
-        local emotesModule: Instance? = sync and sync:FindFirstChild("Emotes")
-        if not emotesModule then return end
-        local ok: boolean, catalog: any = pcall(require, emotesModule)
-        if ticket ~= generation or not Module.Initialized
-            or not ok or type(catalog) ~= "table" then
-            return
-        end
-        local extra: {string} = {}
-        for id: any, live: any in pairs(catalog) do
-            if type(id) == "string" and not KNOWN_IDS[id]
-                and not DEFAULT_IDS[string.lower(id)] and type(live) == "table"
-                and type(live.Command) == "string" and live.Command ~= ""
-                and not DEFAULT_IDS[string.lower(live.Command)]
-                and animationUri(live.AnimationID) then
-                table.insert(extra, id)
-            end
-        end
-        table.sort(extra)
-        for _, id: string in ipairs(extra) do
-            local live: any = catalog[id]
-            local label: string = type(live.Name) == "string" and live.Name ~= "" and live.Name or id
-            if ID_BY_LABEL[label] then label ..= " (" .. id .. ")" end
-            local def: EmoteDef = {
-                id = id,
-                label = label,
-                command = live.Command,
-                animationId = animationUri(live.AnimationID) :: string,
-                looped = live.Loop == true,
-            }
-            table.insert(EMOTES, def)
-            table.insert(LABELS, label)
-            ID_BY_LABEL[label] = id
-            KNOWN_IDS[id] = true
-        end
-        -- A saved selection for a newly discovered emote was not available
-        -- when the cycle was built. Restore it silently unless the user has
-        -- already chosen another value during this session.
-        local values: any = type(configData) == "table" and configData.values or nil
-        local saved: any = type(values) == "table" and values["MM2.GetAllEmotes.SelectEmote"] or nil
-        local index: number? = type(saved) == "string" and table.find(LABELS, saved) or nil
-        if not selectionTouched and index and ID_BY_LABEL[saved] then
-            selectedLabel = saved
-            local control: any = state.valueControls and state.valueControls["MM2.GetAllEmotes.SelectEmote"]
-            if control and type(control.setIndex) == "function" then
-                control.setIndex(index)
-            end
-        end
-    end
-
-    local function emoteDefinition(id: string): EmoteDef?
-        local result: EmoteDef? = nil
-        for _, def: EmoteDef in ipairs(EMOTES) do
-            if def.id == id then
-                result = table.clone(def)
-                break
-            end
-        end
-        if not result then
-            return nil
-        end
-        pcall(function(): ()
-            local rs: Instance = game:GetService("ReplicatedStorage")
-            local db: Instance? = rs:FindFirstChild("Database")
-            local sync: Instance? = db and db:FindFirstChild("Sync")
-            local emotesModule: Instance? = sync and sync:FindFirstChild("Emotes")
-            if not emotesModule then return end
-            local ok: boolean, catalog: any = pcall(require, emotesModule)
-            local live: any = ok and type(catalog) == "table" and catalog[id] or nil
-            if type(live) ~= "table" then return end
-            local def: EmoteDef = result :: EmoteDef
-            if type(live.Command) == "string" and live.Command ~= "" then
-                def.command = live.Command
-            end
-            local asset: string? = animationUri(live.AnimationID)
-            if asset then def.animationId = asset end
-            def.looped = live.Loop == true
-        end)
-        return result
-    end
-
-    -- The old menu has a separate GenerateEmotes method. The current
-    -- CrossPlatform GUI does not: it listens to InventoryDataChanged instead.
-    -- Never require the old EmoteModule without its controller/GUI: that module
-    -- waits indefinitely for _G.EmoteController in the newer interface.
-    local function refreshLegacyGui(rs: Instance, owned: {string}): boolean
-        local globals: any = _G :: any
-        local gui: any = globals and globals.EmoteFrame
-        if not gui or type(globals.EmoteController) ~= "table" then return false end
-        local valid: boolean, pages: any = pcall(function(): any
-            return gui:FindFirstChild("EmotePages")
-        end)
-        if not valid or not pages then return false end
-        local modules: Instance? = rs:FindFirstChild("Modules")
-        local scriptModule: Instance? = modules and modules:FindFirstChild("EmoteModule")
-        if not scriptModule then return false end
-        local ok: boolean, emoteModule: any = pcall(require, scriptModule)
-        if not ok or type(emoteModule) ~= "table"
-            or type(emoteModule.GenerateEmotes) ~= "function" then
-            return false
-        end
-        emoteModule.EmoteGUI = gui
-        return pcall(emoteModule.GenerateEmotes, owned, gui)
-    end
-
-    -- Modifying ProfileData is client-side only. The native BindableEvent must
-    -- be fired on the instance itself: .Event is an RBXScriptSignal and has no
-    -- Fire method. Both old and CrossPlatform controllers listen to .Event.
-    local function grantShopEmotes(ticket: number): (boolean, number, boolean)
-        if ticket ~= generation or not Module.Initialized then return false, 0, false end
-        local ok: boolean, ready: any, added: any, refreshed: any = pcall(function(): (boolean, number, boolean)
-            local rs: Instance = game:GetService("ReplicatedStorage")
-            local modules: Instance? = rs:FindFirstChild("Modules")
-            local profileModule: Instance? = modules and modules:FindFirstChild("ProfileData")
-            if not profileModule then return false, 0, false end
-            local profileOk: boolean, profile: any = pcall(require, profileModule)
-            if ticket ~= generation or not Module.Initialized then return false, 0, false end
-            if not profileOk or type(profile) ~= "table"
-                or type(profile.Emotes) ~= "table"
-                or type(profile.Emotes.Owned) ~= "table" then
-                return false, 0, false
-            end
-            local owned: {string} = profile.Emotes.Owned
-            local known: {[string]: boolean} = {}
-            for _, existing: any in ipairs(owned) do
-                if type(existing) == "string" then known[existing] = true end
-            end
-            local newIds: {string} = {}
-            for _, def: EmoteDef in ipairs(EMOTES) do
-                if not known[def.id] then
-                    table.insert(owned, def.id)
-                    known[def.id] = true
-                    table.insert(newIds, def.id)
-                end
-            end
-
-            local remotes: Instance? = rs:FindFirstChild("Remotes")
-            local inventory: Instance? = remotes and remotes:FindFirstChild("Inventory")
-            local changed: any = inventory and inventory:FindFirstChild("InventoryDataChanged")
-            local signalled: boolean = false
-            if changed then
-                -- Incremental inventory listeners need each new ID. An
-                -- idempotent repeat still wakes the emote window once.
-                local wakeIds: {string} = #newIds > 0 and newIds or { EMOTES[1].id }
-                for _, id: string in ipairs(wakeIds) do
-                    local fired: boolean = pcall(function(): ()
-                        changed:Fire("Emotes", id, 1)
-                    end)
-                    signalled = signalled or fired
-                end
-            end
-            if not signalled then
-                signalled = refreshLegacyGui(rs, owned)
-            end
-            return true, #newIds, signalled
-        end)
-        if not ok then return false, 0, false end
-        return ready == true, tonumber(added) or 0, refreshed == true
-    end
-
-    local function requestGrant(showNotification: boolean): ()
-        if grantInFlight then
-            if showNotification and type(notify) == "function" then
-                pcall(notify, "Get All Emotes: waiting for the MM2 profile.")
-            end
-            return
-        end
-        grantInFlight = true
-        local ticket: number = generation
-        -- ProfileData's require can yield while the game loads; keep the menu
-        -- responsive and ignore the result if this instance was destroyed.
-        task.spawn(function(): ()
-            local ready: boolean, added: number, refreshed: boolean = grantShopEmotes(ticket)
-            if ticket ~= generation or not Module.Initialized then return end
-            grantInFlight = false
-            if not ready then
-                if feature then feature:SetStatus("profile not ready") end
-                if showNotification and type(notify) == "function" then
-                    pcall(notify, "Get All Emotes: MM2 profile unavailable or not ready; try again after the game loads.")
-                end
-                return
-            end
-            local count: number = #EMOTES
-            if feature then
-                feature:SetStatus(refreshed and (tostring(count) .. " local emotes")
-                    or (tostring(count) .. " local · UI not refreshed"))
-            end
-            if showNotification and type(notify) == "function" then
-                local suffix: string = refreshed
-                    and "The emote UI was notified."
-                    or "The MM2 emote UI could not be notified; try again after it loads."
-                pcall(notify, string.format(
-                    "Get All Emotes: %d local entries (%d new). %s Server ownership is not verified.",
-                    count, added, suffix
-                ))
-            end
-            -- Do not let a slow/hung catalog require block the seven known
-            -- entries. If it finds extras later, add and signal them in a
-            -- second pass; at most one discovery may be waiting at a time.
-            if not catalogInFlight then
-                catalogInFlight = true
-                task.spawn(function(): ()
-                    if ticket ~= generation or not Module.Initialized then
-                        catalogInFlight = false
-                        return
-                    end
-                    local previous: number = #EMOTES
-                    pcall(discoverLiveEmotes, ticket)
-                    catalogInFlight = false
-                    if ticket == generation and Module.Initialized and #EMOTES > previous then
-                        requestGrant(false)
-                    end
-                end)
-            end
-        end)
-    end
-
-    local function activate(): ()
-        activated = true
-        if featureConnections.MM2GetAllEmotesRespawn or not (LocalPlayer and LocalPlayer.CharacterAdded) then
-            return
-        end
-        featureConnections.MM2GetAllEmotesRespawn = LocalPlayer.CharacterAdded:Connect(function(): ()
-            local ticket: number = generation
-            task.delay(0.5, function(): ()
-                if ticket == generation and Module.Initialized and activated then
-                    requestGrant(false)
-                end
-            end)
-        end)
-    end
-
-    -- A successful :Fire is just a request, not confirmation of playback or
-    -- replication. Fall back to the local Animator only when no native event
-    -- could be fired; doing both would play two tracks at once.
-    local function requestEmotePlayback(id: string): boolean
-        stopActiveTrack()
-        local def: EmoteDef? = emoteDefinition(id)
-        if not def then return false end
-        local fired: boolean = false
-        pcall(function(): ()
-            local rs: Instance = game:GetService("ReplicatedStorage")
-            local remotes: Instance? = rs:FindFirstChild("Remotes")
-            local misc: Instance? = remotes and remotes:FindFirstChild("Misc")
-            local event: any = misc and misc:FindFirstChild("PlayEmote")
-            if event then
-                fired = pcall(function(): () event:Fire(id) end)
-            end
-        end)
-        if fired then return true end
-        if def.animationId == "" then return false end
-
-        local played: boolean = false
-        pcall(function(): ()
-            local character: Model? = LocalPlayer and LocalPlayer.Character
-            local humanoid: Humanoid? = character and character:FindFirstChildOfClass("Humanoid")
-            if not humanoid or humanoid.Health <= 0 then return end
-            local anim: Animation = Instance.new("Animation")
-            anim.Name = def.command
-            anim.AnimationId = def.animationId
-            local animator: Animator? = humanoid:FindFirstChildOfClass("Animator")
-            local loaded: boolean, track: any = pcall(function(): any
-                return if animator then animator:LoadAnimation(anim)
-                    else (humanoid :: any):LoadAnimation(anim)
-            end)
-            if loaded and track then
-                activeTrack = track
-                played = pcall(function(): ()
-                    track.Looped = def.looped == true
-                    track:Play(0.1)
-                end)
-            end
-            anim:Destroy()
-        end)
-        return played
-    end
-
-    local function playSelected(): ()
-        activate()
-        requestGrant(false)
-        local id: string = ID_BY_LABEL[selectedLabel] or "floss"
-        if not requestEmotePlayback(id) and type(notify) == "function" then
-            pcall(notify, "Could not request that emote; check the character and animation permissions.")
-        end
-    end
-
-    feature = createUniversalFeature(
-        "Get All Emotes",
-        "Adds MM2's playable non-default emotes locally, including Sit, Ninja Rest, Zen, Dab, Floss, Zombie and Headless. "
-            .. "It does not grant server ownership; playback and replication depend on the game.",
-        11,
-        function(): ()
-            activate()
-            requestGrant(true)
-        end,
-        {
-            categoryName = "Utilities",
-            parent = MM2Scroll,
-            registry = mm2Features,
-            action = true,
-            noOptions = false,
-            configKey = "MM2.GetAllEmotes",
-        }
-    )
-    state.mm2GetAllEmotesFeature = feature
-
-    -- Restoring the saved selection at boot must not play/grant anything.
-    local cycleRestored: boolean = false
-    addCycleOption(feature, "Select Emote", LABELS, 5, function(value: string): ()
-        selectedLabel = value
-        if not cycleRestored then
-            cycleRestored = true
-            return
-        end
-        selectionTouched = true
-        playSelected()
-    end, "Select and request an MM2 emote; server ownership is not changed.")
-    addActionOption(feature, "Play Emote", playSelected, "Request the selected emote again.")
-    addInformationOption(feature,
-        "MM2's playable emotes are added locally. Existing inventory is preserved; avatar defaults "
-            .. "are not added, and the server controls ownership and replication.")
-
-    activeCleanup = function(): ()
-        generation += 1
-        activated = false
-        disconnectFeatureConnection("MM2GetAllEmotesRespawn")
-        stopActiveTrack()
-        if state.mm2GetAllEmotesFeature == feature then
-            state.mm2GetAllEmotesFeature = nil
-        end
-    end
-    Module.Events = featureConnections
-    Module.Initialized = true
-    return Module
-end
-
-function Module.destroy(): ()
-    if not Module.Initialized then return end
-    Module.Initialized = false
-    pcall(activeCleanup)
-    activeCleanup = function(): () end
-    Module.Events = {}
-    Module.Runtime = nil
-end
-
-return Module
-
-]],
         ["src/games/MM2/Other/GunAura.lua"] = [[
 local Module = {
-    Name = "MM2 Gun Aura",
+    Name = "GunAura",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -11630,7 +11631,7 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Gun Aura requires the MM2 core module")
+    assert(type(core) == "table", "MM2 GunAura requires the MM2 core module")
     Module.Runtime = runtime
 
     local settings = {
@@ -12033,12 +12034,12 @@ function Module.init(runtime: any): any
 
         setStatus(tostring(math.round(settings.studs)) .. " studs")
         featureConnections.MM2GunAura =
-            TaskManager:Connect(gunAuraTick, nil, "MM2 Gun Aura")
+            TaskManager:Connect(gunAuraTick, nil, "MM2 GunAura")
         gunAuraTick()
     end
 
     GunAuraFeature = createUniversalFeature(
-        "Gun Aura",
+        "GunAura",
         "Detects dropped guns in the map with event-driven tracking, draws a white aura box around them, and automatically grabs the gun within Studs range.",
         7,
         toggleGunAura,
@@ -12089,9 +12090,9 @@ end
 return Module
 
 ]],
-        ["src/games/MM2/Other/Notifications.lua"] = [[
+        ["src/games/MM2/Other/RoundAlerts.lua"] = [[
 local Module = {
-    Name = "MM2 Notifications",
+    Name = "RoundAlerts",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -12102,10 +12103,10 @@ local activeCleanup: () -> () = function(): () end
 function Module.init(runtime: any): any
     if Module.Initialized then return Module end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Notifications requires the MM2 core")
+    assert(type(core) == "table", "MM2 RoundAlerts requires the MM2 core")
     Module.Runtime = runtime
 
-    -- Instant Roles used to be an independent Blurt Roles checkbox. Preserve
+    -- Instant Roles used to be an independent BlurtRoles checkbox. Preserve
     -- both its value and its old independent-on behavior, without overriding a
     -- newer Notifications master setting on subsequent boots.
     if type(configData) == "table" and type(configData.states) == "table" then
@@ -12354,7 +12355,7 @@ function Module.init(runtime: any): any
             local ok: boolean, err: any = pcall(sample)
             if not ok and os.clock() >= nextWarningAt then
                 nextWarningAt = os.clock() + 5
-                warn("MM2 Notifications: " .. tostring(err))
+                warn("MM2 RoundAlerts: " .. tostring(err))
             end
             if not sampleAgain or not enabled then break end
         end
@@ -12392,13 +12393,18 @@ function Module.init(runtime: any): any
             if elapsed < 0.25 then return end
             elapsed = 0
             trySample()
-        end, nil, "MM2 Notifications")
+        end, nil, "MM2 RoundAlerts")
     end
 
     local feature: any = createUniversalFeature(
-        "Notifications", "Private MM2 alerts for roles, the gun, nearby danger and rounds.",
+        "RoundAlerts", "Private MM2 alerts for roles, the gun, nearby danger and rounds.",
         4, toggleNotifications,
-        {categoryName = "Utilities", parent = MM2Scroll, registry = mm2Features}
+        {
+            categoryName = "Utilities",
+            parent = MM2Scroll,
+            registry = mm2Features,
+            configKey = "MM2.Notifications", -- the card's old name; keeps saved settings
+        }
     )
     addToggleOption(feature, "Instant Roles", false, function(value: boolean): ()
         settings.instantRoles = value
@@ -12444,7 +12450,7 @@ function Module.init(runtime: any): any
         settings.murderDefeated = value
         if enabled and value then trySample() end
     end, "Warns only when the known Murderer is confirmed dead.")
-    addInformationOption(feature, "These alerts are private. Blurt Roles is the separate public-chat feature.")
+    addInformationOption(feature, "These alerts are private. BlurtRoles is the separate public-chat feature.")
 
     activeCleanup = function(): ()
         toggleNotifications(false)
@@ -12471,7 +12477,7 @@ return Module
 ]],
         ["src/games/MM2/Prediction.lua"] = [=[
 local Module = {
-    Name = "MM2 Prediction",
+    Name = "Prediction",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -14543,8 +14549,8 @@ end
 return Module
 
 ]=],
-        ["src/games/MM2/Render/CoinEsp.lua"] = [[
--- MM2 Coin ESP: highlights ONLY the real pickups the game itself spawns.
+        ["src/games/MM2/Render/CoinESP.lua"] = [[
+-- MM2 CoinESP: highlights ONLY the real pickups the game itself spawns.
 --
 -- A real pickup carries three exact signatures from the game's own code,
 -- and this module accepts a part when ANY of them matches -- never a
@@ -14575,7 +14581,7 @@ return Module
 -- comes from the Remotes/Gameplay/CoinsStarted bag table (Coin, Candy,
 -- SnowToken, BeachBall, Egg) and the Workspace event attributes.
 local Module = {
-    Name = "MM2 Coin ESP",
+    Name = "CoinESP",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -14673,7 +14679,7 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Coin ESP requires the MM2 core module")
+    assert(type(core) == "table", "MM2 CoinESP requires the MM2 core module")
     Module.Runtime = runtime
     local CoinEffects: any = core.CoinEffects
     local clearEffects: any = core.clearEffects
@@ -14828,7 +14834,7 @@ function Module.init(runtime: any): any
     -- parts -- and in the live game the ESP stopped reporting coins
     -- entirely; the mock suite passed, the game did not. The full
     -- scan below is the behaviour that demonstrably works in game.
-    -- The cost is kept down elsewhere: Auto Farm's polls are cached
+    -- The cost is kept down elsewhere: AutoFarm's polls are cached
     -- (1.5 s), the family classification is cached, and the ancestor
     -- walk inside passesFilters is cached per part.)
     local filterCache: {[Instance]: boolean} = {}
@@ -14920,7 +14926,7 @@ function Module.init(runtime: any): any
         return table.concat(parts, " · ")
     end
 
-    -- Shared with Auto Farm: the pickup parts of the family in use.
+    -- Shared with AutoFarm: the pickup parts of the family in use.
     -- CACHED: this used to run a full collectAll() per call, and Auto
     -- Farm polls every 0.4 s -- each poll re-scanned every descendant
     -- of Workspace and hitch-spiked the frame. The cache refreshes on
@@ -15185,11 +15191,11 @@ function Module.init(runtime: any): any
                 elapsed = 0
                 refresh()
             end
-        , nil, "Coin ESP")
+        , nil, "CoinESP")
     end
 
     local CoinFeature: any = createUniversalFeature(
-        "Coin ESP",
+        "CoinESP",
         "Draws one small box, exactly the size of the coin, candy, snow token, beach ball or egg mesh, on every real pickup and reports how many of each family exist.",
         3,
         toggleCoinEsp,
@@ -15267,9 +15273,9 @@ end
 return Module
 
 ]],
-        ["src/games/MM2/Render/RoundEsp.lua"] = [[
+        ["src/games/MM2/Render/GunTrapESP.lua"] = [[
 local Module = {
-    Name = "MM2 Round ESP",
+    Name = "GunTrapESP",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -15282,7 +15288,7 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Round ESP requires the MM2 core module")
+    assert(type(core) == "table", "MM2 GunTrapESP requires the MM2 core module")
     Module.Runtime = runtime
     local GunEffects: any = core.GunEffects
     local TrapEffects: any = core.TrapEffects
@@ -15400,7 +15406,7 @@ function Module.init(runtime: any): any
 
     local unregister = {}
     local itemEsp = services and services.itemEsp
-    assert(itemEsp and type(itemEsp.register) == "function", "MM2 item ESP requires the provider service")
+    assert(itemEsp and type(itemEsp.register) == "function", "MM2 GunTrapESP requires the provider service")
     for _, provider in ipairs({
         {name = "Gun ESP", tooltip = "Highlights the dropped MM2 gun while ItemESP is ON.", setEnabled = toggleGunEsp},
         {name = "Trap ESP", tooltip = "Highlights existing and newly placed MM2 traps while ItemESP is ON.", setEnabled = toggleTrapEsp},
@@ -48283,14 +48289,27 @@ function Module.init(context: any): Framework
         ["Aim Assist"] = "Aimbot",
         ["Animations"] = "AnimationPlayer",
         ["Arrows"] = "PlayerArrows",
+        ["Auto Farm"] = "AutoFarm",
+        ["Auto Shoot"] = "AutoShoot",
+        ["Auto Unbox"] = "AutoUnbox",
+        ["Auto Vote"] = "AutoVote",
+        ["Auto Win"] = "AutoWin",
+        ["Blurt Roles"] = "BlurtRoles",
+        ["Coin ESP"] = "CoinESP",
+        ["Coins Aura"] = "CoinAura",
         ["ESP"] = "PlayerESP",
         ["FOV"] = "FieldOfView",
         ["Freeze Animations"] = "MotionFreeze",
+        ["Get All Emotes"] = "EmoteUnlocker",
+        ["Gun Aimbot"] = "GunAimbot",
+        ["Gun Aura"] = "GunAura",
         ["HP"] = "HealthBars",
         ["Improve FPS"] = "Optimizer",
         ["Jump"] = "JumpControl",
         ["Jump Settings"] = "JumpControl",
+        ["Knife Throw"] = "KnifeThrow",
         ["Markers"] = "Waypoints",
+        ["Notifications"] = "RoundAlerts",
         ["Player Pointers"] = "PlayerArrows",
         ["Server Settings"] = "ServerTools",
         ["Speed"] = "SpeedControl",
@@ -49170,36 +49189,36 @@ local Manifest: Manifest = {
     cards = {
         -- <arandommenu:cards> managed by tools/card.py
         ["Aimbot"] = "Exploits",
+        ["AnimationPlayer"] = "World",
         ["AntiAFK"] = "World",
         ["AntiFling"] = "Utilities",
-        ["Auto Shoot"] = "Utilities",
-        ["Blurt Roles"] = "World",
-        ["AnimationPlayer"] = "World",
+        ["AutoShoot"] = "Utilities",
+        ["BlurtRoles"] = "World",
+        ["CameraZoom"] = "Render",
         ["Disguise"] = "World",
         ["FieldOfView"] = "Render",
         ["Fling"] = "Exploits",
         ["Fly"] = "Exploits",
-        ["MotionFreeze"] = "Utilities",
         ["Fullbright"] = "Render",
         ["Gravity"] = "World",
-        ["Gun Aimbot"] = "Exploits",
-        ["Optimizer"] = "World",
+        ["GunAimbot"] = "Exploits",
         ["Invisibility"] = "Utilities",
         ["JumpControl"] = "Exploits",
         ["KillAura"] = "Exploits",
         ["KnifeStab"] = "Exploits",
-        ["Knife Throw"] = "Exploits",
+        ["KnifeThrow"] = "Exploits",
+        ["MotionFreeze"] = "Utilities",
         ["Noclip"] = "Exploits",
-        ["Notifications"] = "Utilities",
+        ["Optimizer"] = "World",
         ["ProximityPrompts"] = "Exploits",
         ["RejoinServer"] = "Other",
+        ["RoundAlerts"] = "Utilities",
         ["ServerTools"] = "Utilities",
         ["SpeedControl"] = "Exploits",
         ["Spider"] = "Exploits",
         ["Teleport"] = "Utilities",
         ["Time Changer"] = "Render",
         ["XRay"] = "Render",
-        ["CameraZoom"] = "Render",
         -- </arandommenu:cards>
     },
 
@@ -49279,25 +49298,25 @@ local Manifest: Manifest = {
         MM2 = {
             "src/games/MM2/base.lua",
             "src/games/MM2/Prediction.lua",
-            "src/games/MM2/Blatant/Shoot.lua",
-            "src/games/MM2/Blatant/KnifeAura.lua",
+            "src/games/MM2/Blatant/GunAimbot.lua",
+            "src/games/MM2/Blatant/KnifeStab.lua",
             "src/games/MM2/Combat/AutoShoot.lua",
             "src/games/MM2/Combat/KnifeThrow.lua",
-            "src/games/MM2/Render/RoundEsp.lua",
-            "src/games/MM2/Render/CoinEsp.lua",
+            "src/games/MM2/Render/GunTrapESP.lua",
+            "src/games/MM2/Render/CoinESP.lua",
             "src/games/MM2/Movement/Sprint.lua",
-            "src/games/MM2/Movement/Teleport.lua",
+            "src/games/MM2/Movement/MapTeleport.lua",
             "src/games/MM2/Fun/BlurtRoles.lua",
-            "src/games/MM2/Other/Notifications.lua",
+            "src/games/MM2/Other/RoundAlerts.lua",
             "src/games/MM2/Other/AutoUnbox.lua",
             "src/games/MM2/Other/FlingEngine.lua",
             "src/games/MM2/Other/Fling.lua",
             "src/games/MM2/Other/AutoFarm.lua",
             "src/games/MM2/Other/AutoVote.lua",
-            "src/games/MM2/Other/CoinsAura.lua",
+            "src/games/MM2/Other/CoinAura.lua",
             "src/games/MM2/Other/GunAura.lua",
             "src/games/MM2/Other/AutoWin.lua",
-            "src/games/MM2/Other/GetAllEmotes.lua",
+            "src/games/MM2/Other/EmoteUnlocker.lua",
         },
     },
 }

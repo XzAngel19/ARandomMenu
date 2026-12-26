@@ -6,7 +6,7 @@ from test_mm2_precision import PRELUDE, section
 
 ROOT = Path(__file__).resolve().parents[1]
 WIDGETS = (ROOT / 'src/guis/Wurst/Code/Widgets.lua').read_text()
-SHOOT = (ROOT / 'src/games/MM2/Blatant/Shoot.lua').read_text()
+SHOOT = (ROOT / 'src/games/MM2/Blatant/GunAimbot.lua').read_text()
 KNIFE = (ROOT / 'src/games/MM2/Combat/KnifeThrow.lua').read_text()
 FREEZE = (ROOT / 'src/games/universal/Movement/MotionFreeze.lua').read_text()
 
@@ -69,28 +69,28 @@ with tempfile.TemporaryDirectory(prefix='option-headers-') as tmp:
     path.write_text(script)
     subprocess.run([os.environ.get('LUAU', 'luau'), str(path)], check=True)
 
-# SilentAIM: one card, Gun section. Auto Shoot is now independent.
+# SilentAIM: one card, Gun section. AutoShoot is now independent.
 gun = SHOOT.index('addSectionOption(ShootFeature, "Gun")')
-# Auto Shoot is now an independent module, not in Shoot.lua
-assert 'addToggleOption(ShootFeature, "Auto Shoot"' not in SHOOT, 'Auto Shoot moved to independent module'
+# AutoShoot is now an independent module, not in Shoot.lua
+assert 'addToggleOption(ShootFeature, "AutoShoot"' not in SHOOT, 'AutoShoot moved to independent module'
 
-# Knife Throw is also independent now
-assert 'addToggleOption(feature, "Knife Throw"' not in KNIFE, 'Knife Throw moved to independent module'
+# KnifeThrow is also independent now
+assert 'addToggleOption(feature, "KnifeThrow"' not in KNIFE, 'KnifeThrow moved to independent module'
 
 # Verify independent modules exist
 AUTO_SHOOT = (ROOT / 'src/games/MM2/Combat/AutoShoot.lua').read_text()
 assert 'createUniversalFeature' in AUTO_SHOOT
-assert '"Auto Shoot"' in AUTO_SHOOT
+assert '"AutoShoot"' in AUTO_SHOOT
 
 INDEPENDENT_KNIFE = (ROOT / 'src/games/MM2/Combat/KnifeThrow.lua').read_text()
 assert 'createUniversalFeature' in INDEPENDENT_KNIFE
-assert '"Knife Throw"' in INDEPENDENT_KNIFE
+assert '"KnifeThrow"' in INDEPENDENT_KNIFE
 
 assert 'Throw with button' not in KNIFE, 'the button trigger option was removed'
 assert 'Lanzar con el boton' not in KNIFE, 'the menu is English'
 assert 'table.insert(feature.optionRows, 2, row)' not in KNIFE, \
     'headers replace the old row-reordering hack'
-print("PASS headers: Auto Shoot and Knife Throw are independent Utilities/Exploits modules")
+print("PASS headers: AutoShoot and KnifeThrow are independent Utilities/Exploits modules")
 
 # The header widget renders its own caption, so cards must not draw another.
 assert 'makeTextLabel(heading' not in FREEZE

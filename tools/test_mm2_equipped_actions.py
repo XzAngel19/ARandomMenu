@@ -8,13 +8,13 @@ from test_mm2_precision import PRELUDE, section
 ROOT=Path(__file__).resolve().parents[1]
 # KnifeThrow is now independent module in Combat, not Blatant
 # Old equipped-only logic is no longer relevant since new module uses Remote directly
-S=(ROOT/'src/games/MM2/Blatant/Shoot.lua').read_text()
-A=(ROOT/'src/games/MM2/Blatant/KnifeAura.lua').read_text()
+S=(ROOT/'src/games/MM2/Blatant/GunAimbot.lua').read_text()
+A=(ROOT/'src/games/MM2/Blatant/KnifeStab.lua').read_text()
 NEW_KNIFE=(ROOT/'src/games/MM2/Combat/KnifeThrow.lua').read_text()
 
 # Verify new independent KnifeThrow module structure
 assert 'createUniversalFeature' in NEW_KNIFE
-assert '"Knife Throw"' in NEW_KNIFE
+assert '"KnifeThrow"' in NEW_KNIFE
 assert '"WallCheck"' in NEW_KNIFE
 assert '"Delay"' in NEW_KNIFE
 
@@ -43,7 +43,7 @@ autoShootTick();assert(sent==2,'no extra fire delay after an attempt')
 now+=0.01;autoShootTick();assert(sent==3)
 gun.Parent={};now+=1;autoShootTick();assert(sent==3)
 gun.Parent=character;shootFeatureActive=false;autoShootTick();assert(sent==3)
-pass('actual Auto Shoot tick: current frame attempts, held-only, master OFF, no interval/confidence/distance gate')
+pass('actual AutoShoot tick: current frame attempts, held-only, master OFF, no interval/confidence/distance gate')
 end
 
 do
@@ -134,4 +134,4 @@ with tempfile.TemporaryDirectory(prefix='equipped-actions-') as tmp:
     path=Path(tmp)/'actions.luau';path.write_text(script)
     subprocess.run([os.environ.get('LUAU','luau'),str(path)],check=True)
 
-print("PASS equipped actions: Auto Shoot tick, firing gate, manual shoot; independent KnifeThrow module verified")
+print("PASS equipped actions: AutoShoot tick, firing gate, manual shoot; independent KnifeThrow module verified")

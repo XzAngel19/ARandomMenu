@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Experimental Auto Shoot chooses one route; mocks do not prove hits."""
+"""Experimental AutoShoot chooses one route; mocks do not prove hits."""
 from pathlib import Path
 import os
 import subprocess
@@ -7,7 +7,7 @@ import tempfile
 from test_mm2_precision import PRELUDE, section
 
 ROOT = Path(__file__).resolve().parents[1]
-SHOOT = (ROOT / 'src/games/MM2/Blatant/Shoot.lua').read_text()
+SHOOT = (ROOT / 'src/games/MM2/Blatant/GunAimbot.lua').read_text()
 AUTO = (ROOT / 'src/games/MM2/Combat/AutoShoot.lua').read_text()
 MANIFEST = (ROOT / 'src/libraries/Manifest.lua').read_text()
 for path in ('src/games/universal/Movement/SafeWalk.lua',
@@ -89,7 +89,7 @@ autoShootActive = false
 now = 5
 autoShootTick()
 assert(#calls == 4, 'OFF must not dispatch')
-print('PASS experimental Auto Shoot: policy, independent options, one route, rejection, error pacing and OFF')
+print('PASS experimental AutoShoot: policy, independent options, one route, rejection, error pacing and OFF')
 '''
 
 with tempfile.TemporaryDirectory(prefix='mm2-experimental-') as directory:

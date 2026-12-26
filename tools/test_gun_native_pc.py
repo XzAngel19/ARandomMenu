@@ -11,7 +11,7 @@ from pathlib import Path
 from test_mm2_precision import section
 
 ROOT = Path(__file__).resolve().parents[1]
-shoot = (ROOT / 'src/games/MM2/Blatant/Shoot.lua').read_text()
+shoot = (ROOT / 'src/games/MM2/Blatant/GunAimbot.lua').read_text()
 infra = section(shoot, '    local observerGeneration: number = 0', '    local shotHookInstalled: boolean = false')
 block = section(shoot, '    local shotHookInstalled: boolean = false', '    local lastAutoStatus:')
 prelude = r'''
@@ -169,7 +169,7 @@ assert(args[1].id=='Silent(CFrame)-origin' and args[2].id=='Silent(CFrame)-end',
 throwsAfterFrames=false
 local solvedBefore=solved
 executorCaller=true;args=click(gunRemote,originalA,originalB)
-assert(args[1]==originalA and solved==solvedBefore,'Auto Shoot/Farm/executor packets are not redirected')
+assert(args[1]==originalA and solved==solvedBefore,'AutoShoot/Farm/executor packets are not redirected')
 executorCaller=false;args=click(knifeRemote,originalA,originalB)
 assert(args[1]==originalA and solved==solvedBefore,'Knife and unrelated remotes untouched')
 weaponLookupThrows=true;args=click(knifeRemote,originalA,originalB)

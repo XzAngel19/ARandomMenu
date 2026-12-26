@@ -1,5 +1,5 @@
 local Module = {
-    Name = "MM2 Gun Aura",
+    Name = "GunAura",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -12,7 +12,7 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Gun Aura requires the MM2 core module")
+    assert(type(core) == "table", "MM2 GunAura requires the MM2 core module")
     Module.Runtime = runtime
 
     local settings = {
@@ -415,12 +415,12 @@ function Module.init(runtime: any): any
 
         setStatus(tostring(math.round(settings.studs)) .. " studs")
         featureConnections.MM2GunAura =
-            TaskManager:Connect(gunAuraTick, nil, "MM2 Gun Aura")
+            TaskManager:Connect(gunAuraTick, nil, "MM2 GunAura")
         gunAuraTick()
     end
 
     GunAuraFeature = createUniversalFeature(
-        "Gun Aura",
+        "GunAura",
         "Detects dropped guns in the map with event-driven tracking, draws a white aura box around them, and automatically grabs the gun within Studs range.",
         7,
         toggleGunAura,

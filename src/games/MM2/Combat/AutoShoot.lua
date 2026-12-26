@@ -1,5 +1,5 @@
 local Module = {
-    Name = "MM2 Auto Shoot",
+    Name = "AutoShoot",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -12,9 +12,9 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Auto Shoot requires the MM2 core module")
+    assert(type(core) == "table", "MM2 AutoShoot requires the MM2 core module")
     local prediction: any = state.mm2Prediction
-    assert(type(prediction) == "table", "MM2 Auto Shoot requires MM2 Prediction")
+    assert(type(prediction) == "table", "MM2 AutoShoot requires MM2 Prediction")
     Module.Runtime = runtime
 
     local findMurderer: any = core.findMurderer
@@ -343,8 +343,8 @@ function Module.init(runtime: any): any
         return true
     end
 
-    -- Shared helper for Auto Win ("Insta Kill As Sheriff (Usa AutoShoot CFrame)")
-    -- and Auto Shoot CFrame mode: equips the gun the instant the player
+    -- Shared helper for AutoWin ("Insta Kill As Sheriff (Usa AutoShoot CFrame)")
+    -- and AutoShoot CFrame mode: equips the gun the instant the player
     -- receives it (whether as Sheriff, Hero, or Innocent who picked up GunDrop)
     -- and fires Silent AIM CFrame continuously until the Murderer is dead.
     local function executeAutoShootCFrameOnce(enforceProximity: boolean): boolean
@@ -394,7 +394,7 @@ function Module.init(runtime: any): any
             or settings.mode == "Cframe"
             or settings.mode == "Silent AIM"
         if settings.mode == "Experimental" then
-            -- Share Gun Aimbot's selector and safety path, but use this card's
+            -- Share GunAimbot's selector and safety path, but use this card's
             -- own WallCheck/Proximity. Never send both on an uncertain result.
             local mode: string = "Bullet"
             if type(state.mm2ChooseExperimentalAim) == "function" then
@@ -503,7 +503,7 @@ function Module.init(runtime: any): any
             featureConnections[CONNECTION_KEY] = TaskManager:Connect(
                 autoShootTick,
                 nil,
-                "Auto Shoot"
+                "AutoShoot"
             )
             autoShootTick()
         else
@@ -516,7 +516,7 @@ function Module.init(runtime: any): any
     end
 
     AutoShootFeature = createUniversalFeature(
-        "Auto Shoot",
+        "AutoShoot",
         "Automatically equips the Gun the instant you receive it (as Sheriff or Hero) and shoots the Murderer continuously using Bullet (respects WallCheck) or CFrame (Silent AIM). Optional Proximity radius filter.",
         4,
         toggleAutoShoot,

@@ -1,5 +1,5 @@
 local Module = {
-    Name = "MM2 Get All Emotes",
+    Name = "EmoteUnlocker",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -12,7 +12,7 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Get All Emotes requires the MM2 core module")
+    assert(type(core) == "table", "MM2 EmoteUnlocker requires the MM2 core module")
     Module.Runtime = runtime
 
     type EmoteDef = {
@@ -244,7 +244,7 @@ function Module.init(runtime: any): any
     local function requestGrant(showNotification: boolean): ()
         if grantInFlight then
             if showNotification and type(notify) == "function" then
-                pcall(notify, "Get All Emotes: waiting for the MM2 profile.")
+                pcall(notify, "EmoteUnlocker: waiting for the MM2 profile.")
             end
             return
         end
@@ -259,7 +259,7 @@ function Module.init(runtime: any): any
             if not ready then
                 if feature then feature:SetStatus("profile not ready") end
                 if showNotification and type(notify) == "function" then
-                    pcall(notify, "Get All Emotes: MM2 profile unavailable or not ready; try again after the game loads.")
+                    pcall(notify, "EmoteUnlocker: MM2 profile unavailable or not ready; try again after the game loads.")
                 end
                 return
             end
@@ -273,7 +273,7 @@ function Module.init(runtime: any): any
                     and "The emote UI was notified."
                     or "The MM2 emote UI could not be notified; try again after it loads."
                 pcall(notify, string.format(
-                    "Get All Emotes: %d local entries (%d new). %s Server ownership is not verified.",
+                    "EmoteUnlocker: %d local entries (%d new). %s Server ownership is not verified.",
                     count, added, suffix
                 ))
             end
@@ -368,7 +368,7 @@ function Module.init(runtime: any): any
     end
 
     feature = createUniversalFeature(
-        "Get All Emotes",
+        "EmoteUnlocker",
         "Adds MM2's playable non-default emotes locally, including Sit, Ninja Rest, Zen, Dab, Floss, Zombie and Headless. "
             .. "It does not grant server ownership; playback and replication depend on the game.",
         11,
@@ -385,7 +385,7 @@ function Module.init(runtime: any): any
             configKey = "MM2.GetAllEmotes",
         }
     )
-    state.mm2GetAllEmotesFeature = feature
+    state.mm2EmoteUnlockerFeature = feature
 
     -- Restoring the saved selection at boot must not play/grant anything.
     local cycleRestored: boolean = false
@@ -408,8 +408,8 @@ function Module.init(runtime: any): any
         activated = false
         disconnectFeatureConnection("MM2GetAllEmotesRespawn")
         stopActiveTrack()
-        if state.mm2GetAllEmotesFeature == feature then
-            state.mm2GetAllEmotesFeature = nil
+        if state.mm2EmoteUnlockerFeature == feature then
+            state.mm2EmoteUnlockerFeature = nil
         end
     end
     Module.Events = featureConnections

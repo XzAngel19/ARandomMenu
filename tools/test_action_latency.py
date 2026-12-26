@@ -23,7 +23,7 @@ def read(path: str) -> str:
 WURST = read("src/Wurst.lua")
 assert "RunService.Heartbeat:Connect" in WURST
 
-teleport = read("src/games/MM2/Movement/Teleport.lua")
+teleport = read("src/games/MM2/Movement/MapTeleport.lua")
 # Auto Get Gun used to poll twice a second (up to 500 ms late) and the
 # dropped-gun lookup cached a miss for 0.4 s (another ~400 ms). Both
 # are gone: per-frame checks, an immediate tick on enable, and a
@@ -39,7 +39,7 @@ assert "autoGetGunDelay" not in base
 assert "droppedGunCache.at < 0.05" in base
 assert "droppedGunCache.at < 0.4" not in base
 
-# Auto Farm: the full-bag sequence waits for conditions (equip landed,
+# AutoFarm: the full-bag sequence waits for conditions (equip landed,
 # respawn arrived) per frame instead of sleeping fixed amounts.
 farm = read("src/games/MM2/Other/AutoFarm.lua")
 assert "equipDeadline" in farm
@@ -52,12 +52,12 @@ assert "task.wait" not in gun_touch, "farm gun touch has no fixed pickup delay"
 # Deliberate delays stay. Removing these would not make anything
 # faster in reality -- it would desync the knife animation, re-open
 # the v105 lost-echo failure, spam the server past its swing rate,
-# or bring back the Auto Unbox grey screen the user asked to avoid.
-shoot = read("src/games/MM2/Blatant/Shoot.lua")
+# or bring back the AutoUnbox grey screen the user asked to avoid.
+shoot = read("src/games/MM2/Blatant/GunAimbot.lua")
 assert "SHOT_CONFIRM_WINDOW: number = 1.5" in shoot
 knife_throw = read("src/games/MM2/Combat/KnifeThrow.lua")
 assert '"Delay"' in knife_throw  # Independent module with user-controlled delay
-knife_aura = read("src/games/MM2/Blatant/KnifeAura.lua")
+knife_aura = read("src/games/MM2/Blatant/KnifeStab.lua")
 # The measured swing cycle (0.86 s) is still the AUTOMATIC aura's gate; v191
 # added "Hold Mouse", whose click path uses the knife's own cooldown (0.3 s)
 # instead, so the number now travels in `swingInterval`.
@@ -71,5 +71,5 @@ kill_aura = read("src/games/universal/Combat/KillAura.lua")
 assert '"Swings per second"' in kill_aura
 
 print("PASS action latency: per-frame reactions, immediate Auto Get Gun, "
-      "frame-checked Auto Farm waits; deliberate server/animation/user "
+      "frame-checked AutoFarm waits; deliberate server/animation/user "
       "gates documented and intact")

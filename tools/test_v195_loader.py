@@ -56,7 +56,7 @@ branch = runtime.group(1)
 # The branch this file ships on. The
 # loader URL is built from it, so a rename here is a loader regression, not a
 # cosmetic edit. Update it here and in loader/main.lua.
-EXPECTED_BRANCH = "cleanup/v199-tidy"
+EXPECTED_BRANCH = "cleanup/mm2-tidy"
 check(branch == EXPECTED_BRANCH,
       f"RUNTIME_BRANCH is this session's branch (got {branch})")
 

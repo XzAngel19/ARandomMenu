@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise Auto Shoot's real proximity filter and the real visibility helper.
+"""Exercise AutoShoot's real proximity filter and the real visibility helper.
 
 The GUI is mocked; these checks do not simulate a Roblox server or damage.
 """
@@ -68,7 +68,7 @@ settings.proximity=true; refreshProximityOption()
 assert(options.Visible and auraSlider.Visible, 'ON must show Aura without hiding the other options')
 settings.proximity=false; refreshProximityOption()
 assert(options.Visible and not auraSlider.Visible and updates==3, 'repeat toggles must preserve the settings window')
-print('PASS Auto Shoot: Proximity gates radius only when ON; Aura row alone is hidden and restored')
+print('PASS AutoShoot: Proximity gates radius only when ON; Aura row alone is hidden and restored')
 '''
 
 with tempfile.TemporaryDirectory(prefix='mm2-proximity-') as tmp:

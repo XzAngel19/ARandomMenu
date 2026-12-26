@@ -46,7 +46,7 @@ do
         and cfg.states['MM2.AutoShoot.WallCheck'] == false
         and cfg.states['MM2.AutoShoot.Proximity'] == true
         and cfg.values['MM2.AutoShoot.Aura'] == 88,
-        'Auto Shoot CFrame settings were overwritten during startup')
+        'AutoShoot CFrame settings were overwritten during startup')
     local aim = ex.state.valueControls['MM2.Shoot.Aimmethod']
     aim.apply(mobile and 'Normal(Bullet)' or 'Bullet')
     assert(mm.shootWallCheck == true and mm.shootMode == 'Murder', 'saved Bullet state was lost')
@@ -61,10 +61,10 @@ do
     end
     local mode = ex.state.valueControls['MM2.AutoShoot.Mode']
     mode.apply('Bullet')
-    assert(cfg.states['MM2.AutoShoot.WallCheck'] == true, 'Auto Shoot Bullet default did not restore')
+    assert(cfg.states['MM2.AutoShoot.WallCheck'] == true, 'AutoShoot Bullet default did not restore')
     mode.apply('CFrame')
     assert(cfg.states['MM2.AutoShoot.WallCheck'] == false and cfg.values['MM2.AutoShoot.Aura'] == 88,
-        'saved Auto Shoot CFrame options did not restore')
+        'saved AutoShoot CFrame options did not restore')
     print('PASS saved per-mode MM2 options')
 end
 '''
@@ -82,4 +82,4 @@ with tempfile.TemporaryDirectory(prefix='mm2-mode-persist-') as directory:
         if result.returncode:
             raise SystemExit(f'{mobile=}:\n'+result.stdout[-5000:]+result.stderr)
         assert 'PASS saved per-mode MM2 options' in result.stdout
-print('PASS saved MM2 options: PC two modes, mobile Experimental, Auto Shoot settings')
+print('PASS saved MM2 options: PC two modes, mobile Experimental, AutoShoot settings')

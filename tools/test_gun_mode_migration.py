@@ -52,7 +52,7 @@ aim.apply("{bullet_label}")
 assert(not mm.silentAim and not mm.experimentalAim and mm.shootWallCheck,
     'Bullet settings must remain independent')
 local shoot
-for _,f in ipairs(ex.allFeatures) do if f.name=='Gun Aimbot' then shoot=f end end
+for _,f in ipairs(ex.allFeatures) do if f.name=='GunAimbot' then shoot=f end end
 assert(shoot and state.shortcutBindings['MM2.Shoot'].key==Enum.KeyCode.G,'old shortcut is preserved; got '..tostring(state.shortcutBindings['MM2.Shoot'].key and state.shortcutBindings['MM2.Shoot'].key.Name)..' cfg '..tostring(cfg.values['Shortcut.MM2Shoot']))
 '''
             if mobile:
@@ -84,7 +84,7 @@ local gun=newInst('Tool');gun.Name='Gun';gun.Parent=bag
 local humanoid=LocalPlayer.Character:FindFirstChildOfClass('Humanoid')
 local equips=0
 humanoid.EquipTool=function(_,tool) equips+=1;tool.Parent=LocalPlayer.Character end
-assert(not shoot.enabled,'Gun Aimbot starts OFF')
+assert(not shoot.enabled,'GunAimbot starts OFF')
 binding.assign(Enum.KeyCode.H)
 UserInputService.InputBegan:Fire({UserInputType=Enum.UserInputType.Keyboard,KeyCode=Enum.KeyCode.H},false)
 assert(equips==1 and gun.Parent==LocalPlayer.Character,'Bullet shortcut equips the Gun while OFF')
@@ -104,4 +104,4 @@ assert(equips==2 and gun.Parent==LocalPlayer.Character,'the same shortcut works 
             if result.returncode:
                 raise SystemExit(f'{mobile=} {field} {saved}:\n{result.stdout[-2000:]}\n{result.stderr}')
             assert 'PASS migrated mode' in result.stdout
-print('PASS Gun Aimbot: PC two-mode migration and one shared key; mobile keeps its three modes')
+print('PASS GunAimbot: PC two-mode migration and one shared key; mobile keeps its three modes')

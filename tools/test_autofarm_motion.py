@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Behavioural harness for MM2 Auto Farm's motion layer.
+"""Behavioural harness for MM2 AutoFarm's motion layer.
 
 The user's report was physical, not cosmetic: the farm "moves but falls into the
 void" and Walk "does nothing". Static string tests cannot catch that, so this
@@ -387,7 +387,7 @@ disconnectFeatureConnection = function(key)
 end
 
 local optionCallbacks = {}
-local feature = {name = "Auto Farm", status = nil}
+local feature = {name = "AutoFarm", status = nil}
 function feature:SetStatus(text) self.status = text end
 
 createUniversalFeature = function(name, _description, _order, onToggle, _configuration)
@@ -466,7 +466,7 @@ end
 
 SCRIPT = PRELUDE + "\nlocal Module = (function()\n" + SOURCE + "\nend)()\n" + r'''
 Module.init(nil)
-assert(feature.onToggle, "Auto Farm must build its card")
+assert(feature.onToggle, "AutoFarm must build its card")
 -- Prior movement/transition suites do not exercise the optional safe platform.
 optionCallbacks["Safe Zone"](false)
 local function setMode(value) optionCallbacks["Farm Mode"](value) end
@@ -720,7 +720,7 @@ feature.onToggle(false)
 role, lifecycleActive = "Innocent", true
 pass("RoundEnd releases a held body safely inside the same map")
 
--- 7) Reproduce the round-transition stall without toggling Auto Farm.
+-- 7) Reproduce the round-transition stall without toggling AutoFarm.
 -- The old tick returned before its lobby reset if the character was missing.
 -- If a new map arrived before the next valid tick, the old 50/50 bag survived.
 resetBody()
@@ -811,7 +811,7 @@ feature.onToggle(true)
 frames(30)
 assert(rootProps.Position.X == 0 and rootProps.CanCollide and not humanoid.PlatformStand,
     "no map: never move, noclip or engage the body")
-assert(feature.status == "Auto Farm: waiting in lobby")
+assert(feature.status == "AutoFarm: waiting in lobby")
 pass("lobby remains untouched during the transition")
 
 -- The old map can still be loaded when the server teleports the SAME body
@@ -835,7 +835,7 @@ frames(1)
 assert(rootProps.Position.X == 1000 and rootProps.CanCollide and not humanoid.PlatformStand,
     "the same body is released before physics in the lobby and not moved home")
 frames(10)
-assert(rootProps.Position.X == 1000 and feature.status == "Auto Farm: waiting in lobby")
+assert(rootProps.Position.X == 1000 and feature.status == "AutoFarm: waiting in lobby")
 feature.onToggle(false)
 simulatedLobby = nil
 setMode("Walk")
@@ -854,7 +854,7 @@ local flingCalls = 0
 murdererTarget = {Name = "Murderer"}
 state.mm2PerformFling = function(_target, options)
     assert(options.skipReturnOnStop == true and type(options.shouldStop) == "function",
-        "Auto Farm must request safe cancellation from the real Fling")
+        "AutoFarm must request safe cancellation from the real Fling")
     assert(not options.shouldStop(), "normal same-round fling remains enabled")
     flingCalls += 1
 end
@@ -909,7 +909,7 @@ frames(20)
 asyncMode = false
 assert(flingCalls == 0 and rootProps.Position.X == 1000,
     "a busy old-map sequence must cancel when the new body appears in lobby")
-assert(feature.status == "Auto Farm: waiting in lobby")
+assert(feature.status == "AutoFarm: waiting in lobby")
 feature.onToggle(false)
 
 -- Also cover the reverse ordering: Heartbeat sees lobby while the worker is
@@ -927,7 +927,7 @@ LocalPlayer.Character = table.clone(character)
 humanoid.Health = 100
 rootProps.Position = Vector3.new(1000, 12, 0)
 frames(1)
-assert(feature.status == "Auto Farm: waiting in lobby")
+assert(feature.status == "AutoFarm: waiting in lobby")
 resumeTasks()
 resumeTasks()
 asyncMode = false
@@ -1155,7 +1155,7 @@ assert(rootProps.Position.Z > 5, "the farm actually progresses to the next coin"
 feature.onToggle(false)
 pass("stalled approach retargets an unreachable nearest coin")
 
--- An empty Coin ESP cache cannot suppress a real, newly streamed pickup.
+-- An empty CoinESP cache cannot suppress a real, newly streamed pickup.
 -- Idle fallback scans stay bounded and a DescendantAdded wakes the cache.
 resetBody()
 table.clear(coins)
@@ -1170,7 +1170,7 @@ assert(humanoid.movedDirection and humanoid.movedDirection.Z > 0.9,
     "a new pickup wakes an empty provider cache on the next tick")
 feature.onToggle(false)
 state.mm2CoinPickups = nil
-pass("empty Coin ESP cache falls back with bounded scans and immediate wakeup")
+pass("empty CoinESP cache falls back with bounded scans and immediate wakeup")
 
 -- The local fallback should scan the active map, not all workspace descendants.
 resetBody()
@@ -1194,7 +1194,7 @@ mapModel.GetDescendants = nil
 state.mm2CoinPickups = nil
 pass("fallback scans the active map rather than the whole workspace")
 
--- Coin ESP scans the whole workspace. A nonempty result with only stale
+-- CoinESP scans the whole workspace. A nonempty result with only stale
 -- items must not hide a real pickup in the current map.
 resetBody()
 table.clear(coins)
@@ -1225,7 +1225,7 @@ feature.onToggle(false)
 state.mm2CoinPickups = nil
 pass("collected nonempty provider list cannot hide live pickups")
 
--- Coin ESP returns CoinVisual: its own Collected flag can change before the
+-- CoinESP returns CoinVisual: its own Collected flag can change before the
 -- server part's flag. Do not chase it just because the parent looks alive.
 resetBody()
 table.clear(coins)
@@ -1286,20 +1286,20 @@ end
 local pad=parkForSafeZone()
 feature.onToggle(false)
 assert(math.abs(rootProps.Position.X)<10 and rootProps.Position.Y<30,
-    'Auto Farm OFF returns the parked body to the map')
+    'AutoFarm OFF returns the parked body to the map')
 assert(pad.Parent==nil and rootProps.AssemblyLinearVelocity.Magnitude==0,
     'successful return removes the platform and stops residual velocity')
 assert(humanoid.Health==100 and flingCalls==0, 'OFF cannot reset or initiate a fling')
-pass('Auto Farm OFF returns from Safe Zone and does no other action')
+pass('AutoFarm OFF returns from Safe Zone and does no other action')
 resetBody();pad=parkForSafeZone()
 optionCallbacks["Safe Zone"](false)
 assert(math.abs(rootProps.Position.X)<10 and rootProps.Position.Y<30 and pad.Parent==nil,
-    'Safe Zone OFF returns to map without switching off Auto Farm')
+    'Safe Zone OFF returns to map without switching off AutoFarm')
 local returnedX=rootProps.Position.X
 frames(2)
 assert(math.abs(rootProps.Position.X-returnedX)<1,'full bag must not send the body back to Safe Zone')
 feature.onToggle(false)
-pass('Safe Zone OFF returns to map while Auto Farm stays enabled')
+pass('Safe Zone OFF returns to map while AutoFarm stays enabled')
 resetBody();pad=parkForSafeZone()
 activeMap=nil
 local before=rootProps.Position
@@ -1345,7 +1345,7 @@ assert(pad.Parent==nil and rootProps.Position.X<100 and humanoid.Health==100 and
 feature.onToggle(false)
 pass('Safe Zone OFF retries a temporarily unavailable map')
 
-print("PASS " .. passed .. " Auto Farm motion suites")
+print("PASS " .. passed .. " AutoFarm motion suites")
 '''
 
 with tempfile.TemporaryDirectory() as tmp:

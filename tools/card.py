@@ -21,7 +21,7 @@ door to that catalog:
 
     # which window a card shows up in (only needed when the card does not pass
     # categoryName itself)
-    python3 tools/card.py window "Coin ESP" Render
+    python3 tools/card.py window "CoinESP" Render
 
     # remove it again
     python3 tools/card.py remove "Combat Logger" --delete-file

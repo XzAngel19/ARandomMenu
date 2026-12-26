@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Execute real MM2 Blurt Roles scheduling against delayed OFF/ON and round changes."""
+"""Execute real MM2 BlurtRoles scheduling against delayed OFF/ON and round changes."""
 import os
 import subprocess
 import tempfile
@@ -91,7 +91,7 @@ active=true;advance(25);feature:Run();assert(#sent==3 and sent[3].kind=='text')
 failText=true;feature:Run();assert(#sent==4 and sent[4].kind=='legacy', 'legacy chat fallback remains')
 Module.destroy();assert(unsubscribed and not featureConnections.MM2BlurtRoles)
 advance(100);assert(#sent==4, 'no delayed messages after unload')
-print('PASS MM2 Blurt Roles: instant card click, auto-blurt option, OFF/ON and round cancellation, full delay, chat fallback, cleanup')
+print('PASS MM2 BlurtRoles: instant card click, auto-blurt option, OFF/ON and round cancellation, full delay, chat fallback, cleanup')
 '''
 with tempfile.TemporaryDirectory(prefix='mm2-blurt-') as tmp:
     path=Path(tmp)/'test.luau';path.write_text(script)

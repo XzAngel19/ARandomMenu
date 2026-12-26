@@ -1,5 +1,5 @@
 local Module = {
-    Name = "MM2 Knife Throw",
+    Name = "KnifeThrow",
     PlaceId = 142823291,
     Events = {} :: {[string]: any},
     Initialized = false,
@@ -13,7 +13,7 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Knife Throw requires the MM2 core module")
+    assert(type(core) == "table", "MM2 KnifeThrow requires the MM2 core module")
     Module.Runtime = runtime
 
     local findMurderer: any = core.findMurderer
@@ -1034,12 +1034,12 @@ function Module.init(runtime: any): any
 
         installWeaponServiceRedirect()
         featureConnections.MM2KnifeThrow =
-            TaskManager:Connect(knifeThrowLoop, nil, "MM2 Knife Throw")
+            TaskManager:Connect(knifeThrowLoop, nil, "MM2 KnifeThrow")
     end
 
     -- Create the feature in Combat category
     KnifeThrowFeature = createUniversalFeature(
-        "Knife Throw",
+        "KnifeThrow",
         "Redirects PC & Mobile knife throws to the Knife Predictor's aim point, with optional Auto Knife Throw and Knife Tracer.",
         15,
         toggleKnifeThrow,

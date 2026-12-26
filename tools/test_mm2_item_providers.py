@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-SOURCE=(ROOT/'src/games/MM2/Render/RoundEsp.lua').read_text()
+SOURCE=(ROOT/'src/games/MM2/Render/GunTrapESP.lua').read_text()
 script=r'''
 local gunMarks,trapMarks={},{}
 local gun={Parent=true}

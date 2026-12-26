@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Execute Notifications migration, private role/gun/danger alerts and lifecycle."""
+"""Execute RoundAlerts migration, private role/gun/danger alerts and lifecycle."""
 import os
 import subprocess
 import tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-SOURCE=(ROOT/'src/games/MM2/Other/Notifications.lua').read_text()
+SOURCE=(ROOT/'src/games/MM2/Other/RoundAlerts.lua').read_text()
 BLURT=(ROOT/'src/games/MM2/Fun/BlurtRoles.lua').read_text()
 assert 'Instant Roles' not in BLURT and 'sendPublicChat' in BLURT
 assert 'SendAsync' not in SOURCE and 'FireServer' not in SOURCE
@@ -73,7 +73,7 @@ local TaskManager={Connect=function(_,fn)
 end}
 local feature,options
 local function createUniversalFeature(name,_,_,toggle,config)
-    assert(name=='Notifications' and config.categoryName=='Utilities')
+    assert(name=='RoundAlerts' and config.categoryName=='Utilities')
     feature={onToggle=toggle};options={};return feature
 end
 local function addToggleOption(_,name,default,callback)
@@ -101,14 +101,14 @@ assert(configData.states['MM2.BlurtRoles.InstantRoles']==nil
     and configData.states['MM2.Notifications']==true and saves==1,
     'legacy independent Instant Roles is migrated and its master enabled')
 for _,name in ipairs({'Instant Roles','Gun Notification','Murder Close','Your Role','Round Events','Murderer Defeated'}) do
-    assert(options[name], 'missing Notifications option '..name)
+    assert(options[name], 'missing RoundAlerts option '..name)
 end
 feature.onToggle(true);assert(tick and #messages==0, 'lobby stays quiet')
 active=true;phase('map','teleport')
 assert(count('round starting')==1 and count('Your role: Innocent')==1)
 selectedMurderer=murderer
 -- A core role-index rebuild can emit onRoundRoles synchronously inside a
--- lookup. It must not recurse through the Notifications sampler.
+-- lookup. It must not recurse through the RoundAlerts sampler.
 local originalFind=core.findMurderer
 local depth=0;local reenter=true
 core.findMurderer=function()
@@ -171,7 +171,7 @@ Module.init({})
 assert(configData.states['MM2.Notifications.InstantRoles']==false
     and configData.states['MM2.Notifications']==false and configData.states['MM2.BlurtRoles.InstantRoles']==nil)
 Module.destroy()
-print('PASS Notifications: migration, private partial roles, gun drop/pickup, 30-stud cooldown, round/role/death alerts, OFF and cleanup')
+print('PASS RoundAlerts: migration, private partial roles, gun drop/pickup, 30-stud cooldown, round/role/death alerts, OFF and cleanup')
 '''
 with tempfile.TemporaryDirectory(prefix='mm2-notifications-') as tmp:
     p=Path(tmp)/'test.luau';p.write_text(script)

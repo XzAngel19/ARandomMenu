@@ -1,5 +1,5 @@
 local Module = {
-    Name = "MM2 Shoot",
+    Name = "GunAimbot",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -12,9 +12,9 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Shoot requires the MM2 core module")
+    assert(type(core) == "table", "MM2 GunAimbot requires the MM2 core module")
     local prediction: any = state.mm2Prediction
-    assert(type(prediction) == "table", "MM2 Shoot requires MM2 Prediction")
+    assert(type(prediction) == "table", "MM2 GunAimbot requires MM2 Prediction")
     local trajectoryCalibration: any = core.trajectoryCalibration
     Module.Runtime = runtime
     local connectGunFiredSignal: any = core.connectGunFiredSignal
@@ -285,7 +285,7 @@ function Module.init(runtime: any): any
 
     -- The ghost probe is a preference, not a gate, so it is allowed to be
     -- stale: what is cached is which body part was clean, never a position.
-    -- v162: Auto Shoot calls the aim path every frame; probing there cost up
+    -- v162: AutoShoot calls the aim path every frame; probing there cost up
     -- to 13 raycasts per frame. Now it costs at most 5 every 0.15 s and the
     -- cached answer is one FindFirstChild plus the same lead arithmetic.
     local GHOST_PROBE_INTERVAL: number = 0.15
@@ -405,11 +405,11 @@ function Module.init(runtime: any): any
             origin = opts.nativeOrigin
         end
 
-        -- v160: the two cheap gates move ABOVE the aim solve. Auto Shoot runs
+        -- v160: the two cheap gates move ABOVE the aim solve. AutoShoot runs
         -- this function every frame; during the 1.5 s confirmation window it
         -- used to pay for the predictor plus wall rays and then
         -- reject at the very end. Refusing before the work leaves the firing
-        -- instant unchanged (the gate is time based) and makes an Auto Shoot
+        -- instant unchanged (the gate is time based) and makes an AutoShoot
         -- that is holding fire cost almost nothing per frame.
         local pendingShot: any = state.mm2ShotFeedback.pending
         if not continuous and not nativeRedirect
@@ -447,11 +447,11 @@ function Module.init(runtime: any): any
             end
         end
 
-        -- Raw mode or continuous Auto Shoot / Auto Win: when gunAim has no
+        -- Raw mode or continuous AutoShoot / AutoWin: when gunAim has no
         -- samples yet on the first frame, fall back immediately to the
         -- target's current root position (+ short velocity lead) so the shot
         -- fires without waiting even a single second.
-        -- v186: an explicit manual press (the Gun Aimbot keybind) is the same
+        -- v186: an explicit manual press (the GunAimbot keybind) is the same
         -- kind of user act as the intercepted native click, so it gets the
         -- same validated first-sample fallback. Without it the press died
         -- silently whenever the predictor had no fresh sample yet (round
@@ -542,8 +542,8 @@ function Module.init(runtime: any): any
             return reject(message)
         end
 
-        -- One authored request at a time (v106). Continuous Auto Shoot /
-        -- Auto Win bypasses the 1.5s confirmation gate so it never stops
+        -- One authored request at a time (v106). Continuous AutoShoot /
+        -- AutoWin bypasses the 1.5s confirmation gate so it never stops
         -- firing while the Murderer is still alive. The gate itself is
         -- checked above, before any aim or raycast work.
         local function safeToSend(
@@ -558,11 +558,11 @@ function Module.init(runtime: any): any
             end
             -- v139.4: "raw" means "do not wait for the near-target origin
             -- guard", NOT "do not look at walls". Raw/continuous Silent AIM
-            -- used to return true here, so Auto Shoot and Auto Win (which call
+            -- used to return true here, so AutoShoot and AutoWin (which call
             -- this path with continuous=true) fired with no wall check at all:
             -- the only geometry they ever saw was the near-target pass, never
             -- the gun's own line. When WallCheck is enabled, check the muzzle
-            -- line too; Auto Farm explicitly opts out of that filter.
+            -- line too; AutoFarm explicitly opts out of that filter.
             if useRaw then
                 if not useWallCheck or not isWeaponPathClear then
                     return true
@@ -982,7 +982,7 @@ function Module.init(runtime: any): any
             end
             local okCaller: boolean, fromExecutor: any = pcall(checkCaller)
             if not okCaller or fromExecutor ~= false then
-                -- Auto Shoot, Auto Farm, the overlay and our own deferred
+                -- AutoShoot, AutoFarm, the overlay and our own deferred
                 -- re-fire arrive with the executor identity: they keep their
                 -- own settings and never enter this hook.
                 return predecessor(remote, ...)
@@ -1033,7 +1033,7 @@ function Module.init(runtime: any): any
     local manualShotPending: boolean = false
     local function triggerManualShot(): ()
         if state.isMobile and not shootFeatureActive then
-            notify("Enable Gun Aimbot first.")
+            notify("Enable GunAimbot first.")
             return
         end
         if manualShotPending then return end
@@ -1129,7 +1129,7 @@ function Module.init(runtime: any): any
         -- One attempt per current frame, with no range/confidence/fire-delay
         -- timer. No cached aim or visibility survives into the next attempt.
         featureConnections.MM2AutoShoot =
-            TaskManager:Connect(autoShootTick, nil, "MM2 Auto Shoot")
+            TaskManager:Connect(autoShootTick, nil, "MM2 AutoShoot")
         autoShootTick()
     end
 
@@ -1162,9 +1162,9 @@ function Module.init(runtime: any): any
         configData.values["MM2.Shoot.Aimmethod"] = configData.values["MM2.Shoot.Mode"]
     end
     ShootFeature = createUniversalFeature(
-        "Gun Aimbot",
+        "GunAimbot",
         state.isMobile
-            and "Gun Aimbot with Normal(Bullet), Silent(Cframe), and Experimental modes. The assigned action fires/equips Gun; WallCheck is configurable per mode."
+            and "GunAimbot with Normal(Bullet), Silent(Cframe), and Experimental modes. The assigned action fires/equips Gun; WallCheck is configurable per mode."
             or "Redirect native clicks with Bullet or Silent(CFrame). One optional keybind fires even while the module is off.",
         4,
         toggleShootMurderer,
@@ -1175,12 +1175,12 @@ function Module.init(runtime: any): any
             registry = mm2Features,
         }
     )
-    state.mm2SilentAimFeature = ShootFeature
+    state.mm2GunAimbotFeature = ShootFeature
     state.mm2ChooseExperimentalAim = chooseExperimentalGunMode
-    -- Other modules (Auto Shoot, Auto Farm's full-bag grab, Auto Win) fire
-    -- through the exact Gun Aimbot path instead of hand-rolling their own shot.
+    -- Other modules (AutoShoot, AutoFarm's full-bag grab, AutoWin) fire
+    -- through the exact GunAimbot path instead of hand-rolling their own shot.
     -- v139.4: the shared constructor accepts the caller's options. Without
-    -- them Auto Shoot's own WallCheck setting was dropped on the floor: the
+    -- them AutoShoot's own WallCheck setting was dropped on the floor: the
     -- wrapper hardcoded continuous=true, which is exactly the mode that used
     -- to skip the geometry check.
     state.mm2FireSilentShot = function(target: Player?, shotOpts: any): boolean
@@ -1308,7 +1308,7 @@ function Module.init(runtime: any): any
         if binding then binding.feedback = nil end
         if type(state.addFeatureShortcutOption) == "function" then
             state.addFeatureShortcutOption(ShootFeature, "Keybind",
-                "Optional: click the box and press a key. It fires in either mode, even when Gun Aimbot is off.")
+                "Optional: click the box and press a key. It fires in either mode, even when GunAimbot is off.")
         end
     end
     addToggleOption(ShootFeature, "WallCheck", true, function(value: boolean): ()
@@ -1350,7 +1350,7 @@ function Module.init(runtime: any): any
         transientShotGeneration += 1
         transientShotActive = false
         toggleShootMurderer(false)
-        state.mm2SilentAimFeature = nil
+        state.mm2GunAimbotFeature = nil
         state.mm2FireSilentShot = nil
         state.mm2FireGunShot = nil
         state.mm2ChooseExperimentalAim = nil

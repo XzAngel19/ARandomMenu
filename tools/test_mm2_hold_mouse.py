@@ -23,10 +23,10 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = (ROOT / "src/games/MM2/Blatant/KnifeAura.lua").read_text(encoding="utf-8")
+SOURCE = (ROOT / "src/games/MM2/Blatant/KnifeStab.lua").read_text(encoding="utf-8")
 MANIFEST = (ROOT / "src/libraries/Manifest.lua").read_text(encoding="utf-8")
 
-assert '"src/games/MM2/Blatant/KnifeAura.lua"' in MANIFEST, "KnifeStab must stay in the MM2 load list"
+assert '"src/games/MM2/Blatant/KnifeStab.lua"' in MANIFEST, "KnifeStab must stay in the MM2 load list"
 assert 'Name = "Hold Mouse"' in SOURCE, "the option exists"
 
 script = r'''

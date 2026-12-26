@@ -1,5 +1,5 @@
 local Module = {
-    Name = "MM2 Auto Win",
+    Name = "AutoWin",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -12,7 +12,7 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Auto Win requires the MM2 core module")
+    assert(type(core) == "table", "MM2 AutoWin requires the MM2 core module")
     local prediction: any = state.mm2Prediction
     Module.Runtime = runtime
 
@@ -792,7 +792,7 @@ function Module.init(runtime: any): any
                 roundSawMurderer = false
                 roundCountedWin = false
                 flungMurderThisDeath = false
-                setStatus("Auto Win: waiting for map")
+                setStatus("AutoWin: waiting for map")
                 return
             end
 
@@ -809,7 +809,7 @@ function Module.init(runtime: any): any
                 flungMurderThisDeath = true
                 if type(state.mm2PerformFling) == "function" then
                     flingBusy = true
-                    setStatus("Auto Win: Flinging Murderer (killed us)")
+                    setStatus("AutoWin: Flinging Murderer (killed us)")
                     task.spawn(function(): ()
                         pcall(state.mm2PerformFling, activeMurderer, {
                             silent = true,
@@ -822,7 +822,7 @@ function Module.init(runtime: any): any
                 end
             end
 
-            setStatus("Auto Win: waiting in lobby")
+            setStatus("AutoWin: waiting in lobby")
             return
         end
 
@@ -848,10 +848,10 @@ function Module.init(runtime: any): any
             roundMyRole = "Murderer"
             if settings.instaKillMurder then
                 runInstaKillAsMurder(character, humanoid, root, knife)
-                setStatus("Auto Win: Insta Kill as Murder")
+                setStatus("AutoWin: Insta Kill as Murder")
             else
                 holdAboveMap(character, humanoid, root)
-                setStatus("Auto Win: safe above map (Murderer)")
+                setStatus("AutoWin: safe above map (Murderer)")
             end
             return
         end
@@ -865,10 +865,10 @@ function Module.init(runtime: any): any
             roundMyRole = "Sheriff"
             if settings.instaKillSheriff then
                 runInstaKillAsSheriff(character, humanoid, root, gun)
-                setStatus("Auto Win: Insta Kill As Sheriff (CFrame)")
+                setStatus("AutoWin: Insta Kill As Sheriff (CFrame)")
             else
                 holdAboveMap(character, humanoid, root)
-                setStatus("Auto Win: safe above map (Gun ready)")
+                setStatus("AutoWin: safe above map (Gun ready)")
             end
             return
         end
@@ -902,7 +902,7 @@ function Module.init(runtime: any): any
                     root,
                     drop
                 )
-                setStatus("Auto Win: touching dropped gun")
+                setStatus("AutoWin: touching dropped gun")
                 if grabbed then
                     roundMyRole = "Sheriff"
                     local freshGun: Tool? = findLocalTool("Gun")
@@ -922,7 +922,7 @@ function Module.init(runtime: any): any
             local mapElapsed: number = nowClock - mapEnteredAt
             if mapElapsed < MAP_FLING_WARMUP_SECONDS then
                 holdAboveMap(character, humanoid, root)
-                setStatus("Auto Win: loading map before fling...")
+                setStatus("AutoWin: loading map before fling...")
                 return
             end
             local sheriff: Player? = findActiveSheriffOrHero()
@@ -934,11 +934,11 @@ function Module.init(runtime: any): any
                 end
                 if nowClock - sheriffFirstSeenAt < SHERIFF_READY_DELAY_SECONDS then
                     holdAboveMap(character, humanoid, root)
-                    setStatus("Auto Win: waiting for Sheriff to settle...")
+                    setStatus("AutoWin: waiting for Sheriff to settle...")
                     return
                 end
                 if flingSheriffStep(character, humanoid, root, sheriff) then
-                    setStatus("Auto Win: flinging Sheriff for gun")
+                    setStatus("AutoWin: flinging Sheriff for gun")
                     return
                 end
             else
@@ -949,7 +949,7 @@ function Module.init(runtime: any): any
         -- 5) Default on map (including pre-round before weapons are given):
         --    Stay safely high above the map where nobody can kill us.
         holdAboveMap(character, humanoid, root)
-        setStatus("Auto Win: safe above map")
+        setStatus("AutoWin: safe above map")
     end
 
     local function clearToolConnections(): ()
@@ -1028,12 +1028,12 @@ function Module.init(runtime: any): any
             return
         end
         setupInstantWeaponWatchers()
-        featureConnections.MM2AutoWin = TaskManager:Connect(autoWinTick, nil, "MM2 Auto Win")
+        featureConnections.MM2AutoWin = TaskManager:Connect(autoWinTick, nil, "MM2 AutoWin")
         autoWinTick()
     end
 
     AutoWinFeature = createUniversalFeature(
-        "Auto Win",
+        "AutoWin",
         "Keeps your character safely above the map as soon as you enter the map (even before the round starts) so nobody can kill you, with Insta Kill as Murder, Insta Kill As Sheriff (AutoShoot CFrame), Fling Sheriff and Get Gun, and Fling Murder if Dead.",
         8,
         toggleAutoWin,

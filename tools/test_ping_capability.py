@@ -56,7 +56,7 @@ overlay = (SRC / "guis/Wurst/Code/FloatingWindows.lua").read_text(encoding="utf-
 assert "Data Ping" not in overlay, "the overlay must not read Data Ping"
 assert "GetNetworkPing" in overlay, "the overlay reads the engine ping"
 
-shoot = (SRC / "games/MM2/Blatant/Shoot.lua").read_text(encoding="utf-8")
+shoot = (SRC / "games/MM2/Blatant/GunAimbot.lua").read_text(encoding="utf-8")
 start = shoot.index("local function installNativeGunHook")
 end = shoot.index("local function uninstallNativeGunHook")
 hook = shoot[start:end]

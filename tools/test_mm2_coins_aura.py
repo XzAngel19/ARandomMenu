@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Execute the real MM2 Coins Aura, Gun Aura, and Auto Vote modules against mocked workspace.
+"""Execute the real MM2 CoinAura, GunAura, and AutoVote modules against mocked workspace.
 
 Verifies:
-- Coins Aura:
+- CoinAura:
   - Has no Range slider; collects automatically at max server reach (15 studs).
   - Picks the single nearest coin within 15 studs and detaches CoinVisual WeldConstraint.
   - Restores Coin_Server CFrame when out of range or toggled OFF.
-- Gun Aura:
+- GunAura:
   - Event-driven + top-level GunDrop detection with zero recursive GetDescendants lag.
   - Creates upright WurstGunAuraHitbox and grabs GunDrop within Studs.
-- Auto Vote:
+- AutoVote:
   - Exposes Select Map option populated from RegularLobby.VotePad1..3 billboards.
   - Votes via Detector1..3 and VotePad1..3.Pad firetouchinterest without teleporting root.
   - Resets character repeatedly while voting intermission is active.
@@ -21,17 +21,17 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-COINS_SOURCE = (ROOT / "src/games/MM2/Other/CoinsAura.lua").read_text(encoding="utf-8")
+COINS_SOURCE = (ROOT / "src/games/MM2/Other/CoinAura.lua").read_text(encoding="utf-8")
 GUN_SOURCE = (ROOT / "src/games/MM2/Other/GunAura.lua").read_text(encoding="utf-8")
 VOTE_SOURCE = (ROOT / "src/games/MM2/Other/AutoVote.lua").read_text(encoding="utf-8")
 
-assert '"Coins Aura"' in COINS_SOURCE
-assert "addNumberOption" not in COINS_SOURCE, "Coins Aura must not have a Range slider"
-assert "WurstCoinsAuraHitbox" not in COINS_SOURCE, "Coins Aura must not have a hitbox square"
-assert '"Gun Aura"' in GUN_SOURCE
+assert '"CoinAura"' in COINS_SOURCE
+assert "addNumberOption" not in COINS_SOURCE, "CoinAura must not have a Range slider"
+assert "WurstCoinsAuraHitbox" not in COINS_SOURCE, "CoinAura must not have a hitbox square"
+assert '"GunAura"' in GUN_SOURCE
 assert '"Studs"' in GUN_SOURCE
 assert '"Show Hitbox"' in GUN_SOURCE
-assert '"Auto Vote"' in VOTE_SOURCE
+assert '"AutoVote"' in VOTE_SOURCE
 assert '"Select Map"' in VOTE_SOURCE
 
 script = r'''
@@ -316,15 +316,15 @@ function createUniversalFeature(name, desc, order, onToggle, opts)
 end
 
 function addNumberOption(feature, name, default, minVal, maxVal, callback, desc, step)
-    assert(feature.name == "Gun Aura", "Only Gun Aura should register a number option here")
+    assert(feature.name == "GunAura", "Only GunAura should register a number option here")
 end
 
 local coinsShowHitboxCallback = nil
 local gunShowHitboxCallback = nil
 function addToggleOption(feature, name, default, callback, desc)
-    if feature.name == "Coins Aura" and name == "Show Hitbox" then
+    if feature.name == "CoinAura" and name == "Show Hitbox" then
         coinsShowHitboxCallback = callback
-    elseif feature.name == "Gun Aura" and name == "Show Hitbox" then
+    elseif feature.name == "GunAura" and name == "Show Hitbox" then
         gunShowHitboxCallback = callback
     end
 end
@@ -332,8 +332,8 @@ end
 local selectMapChoices = nil
 local selectMapCallback = nil
 function addCycleOption(feature, name, choices, defaultIdx, callback, desc)
-    if feature.name == "Auto Vote" then
-        assert(name == "Select Map", "Auto Vote cycle option must be Select Map")
+    if feature.name == "AutoVote" then
+        assert(name == "Select Map", "AutoVote cycle option must be Select Map")
         selectMapChoices = choices
         selectMapCallback = callback
     end
@@ -352,10 +352,10 @@ local VoteModule = (function()
 ''' + VOTE_SOURCE + r'''
 end)()
 
--- 1. Test Coins Aura (no Range option, picks nearest coin at 6 studs, detaches weld)
+-- 1. Test CoinAura (no Range option, picks nearest coin at 6 studs, detaches weld)
 CoinsModule.init({ Menu = {}, TaskManager = TaskManager })
-local coinsCard = state.mm2CoinsAuraFeature
-assert(coinsCard ~= nil, "Coins Aura card must be registered")
+local coinsCard = state.mm2CoinAuraFeature
+assert(coinsCard ~= nil, "CoinAura card must be registered")
 
 coinsCard.enabled = true
 coinsCard.onToggle(true)
@@ -367,27 +367,27 @@ coinsCard.enabled = false
 coinsCard.onToggle(false)
 assert(coinServer6.CFrame.Position.X == 6, "Coin_Server CFrame must restore on OFF")
 
--- 2. Test Gun Aura
+-- 2. Test GunAura
 GunModule.init({ Menu = {}, TaskManager = TaskManager })
 local gunCard = state.mm2GunAuraFeature
 touched = {}
 clockNow = 200
 gunCard.enabled = true
 gunCard.onToggle(true)
-assert(string.find(tostring(gunCard.status), "Gun detected", 1, true) ~= nil, "Gun Aura must detect GunDrop")
-assert(#touched == 2 and touched[1].part == gunDrop, "Gun Aura must touch GunDrop")
+assert(string.find(tostring(gunCard.status), "Gun detected", 1, true) ~= nil, "GunAura must detect GunDrop")
+assert(#touched == 2 and touched[1].part == gunDrop, "GunAura must touch GunDrop")
 gunCard.enabled = false
 gunCard.onToggle(false)
 assert(gunDrop.CFrame.Position.Z == 20, "GunDrop CFrame must restore on OFF")
 
--- 3. Test Auto Vote in lobby during active voting intermission
+-- 3. Test AutoVote in lobby during active voting intermission
 currentMap = nil
 roundActive = false
 VoteModule.init({ Menu = {}, TaskManager = TaskManager })
 local voteCard = state.mm2AutoVoteFeature
-assert(voteCard ~= nil, "Auto Vote card must be registered")
+assert(voteCard ~= nil, "AutoVote card must be registered")
 assert(selectMapChoices[1] == "Police Station" and selectMapChoices[2] == "House 2" and selectMapChoices[3] == "Bio Lab",
-    "Auto Vote must detect the 3 maps on the lobby billboard")
+    "AutoVote must detect the 3 maps on the lobby billboard")
 
 -- Select "House 2" (slot 2)
 selectMapCallback("House 2")
@@ -400,14 +400,14 @@ voteCard.enabled = true
 voteCard.onToggle(true)
 
 -- First tick steps onto the wooden pad (X=13.9) and pulses Detector2 and VotePad2.Pad
-assert(math.abs(rootPart.CFrame.Position.X - 13.9) < 0.2, "Auto Vote must step onto the wooden pad")
-assert(#touched >= 2, "Auto Vote must firetouchinterest on VotePad2 detector parts")
+assert(math.abs(rootPart.CFrame.Position.X - 13.9) < 0.2, "AutoVote must step onto the wooden pad")
+assert(#touched >= 2, "AutoVote must firetouchinterest on VotePad2 detector parts")
 assert(humanoid.Health == 100, "Character stays alive during initial vote hold window")
 
 -- Advance clock past VOTE_HOLD_Before_RESET (0.22s) while voting is still active -> resets character!
 clockNow = 300.30
 connections[#connections]()
-assert(humanoid.Health == 0, "Auto Vote must reset character after casting vote during active intermission")
+assert(humanoid.Health == 0, "AutoVote must reset character after casting vote during active intermission")
 assert(detector2.CFrame.Position.X > 13, "Detector2 CFrame must restore before reset")
 
 -- Respawn character and end voting intermission (VoteInfoGui.Enabled = false) -> MUST NOT RESET!
@@ -428,10 +428,10 @@ clockNow = 301.0
 connections[#connections]()
 clockNow = 301.5
 connections[#connections]()
-assert(#touched == 0, "Auto Vote must not touch pads after voting intermission ends")
-assert(newHumanoid.Health == 100, "Auto Vote must NEVER reset character after voting intermission ends!")
+assert(#touched == 0, "AutoVote must not touch pads after voting intermission ends")
+assert(newHumanoid.Health == 100, "AutoVote must NEVER reset character after voting intermission ends!")
 
--- Test enabling Auto Vote mid-intermission when SurfaceGui.Enabled is false on client
+-- Test enabling AutoVote mid-intermission when SurfaceGui.Enabled is false on client
 -- (like in live MM2 place file) while player is near lobby pads and board has map names
 voteCard.enabled = false
 voteCard.onToggle(false)
@@ -441,14 +441,14 @@ rootPart.Position = Vector3.new(10, 506, 40)
 rootPart.CFrame = CFrame.new(rootPart.Position)
 voteCard.enabled = true
 voteCard.onToggle(true)
-assert(#touched >= 2, "Auto Vote enabled mid-intermission must immediately detect lobby intermission and vote")
+assert(#touched >= 2, "AutoVote enabled mid-intermission must immediately detect lobby intermission and vote")
 
 voteCard.enabled = false
 voteCard.onToggle(false)
 CoinsModule.destroy()
 GunModule.destroy()
 VoteModule.destroy()
-print("PASS MM2 Coins Aura (no slider, low CPU), Gun Aura (low CPU), and Auto Vote (3-map billboard detection, mid-intermission enable, intermission-only reset)")
+print("PASS MM2 CoinAura (no slider, low CPU), GunAura (low CPU), and AutoVote (3-map billboard detection, mid-intermission enable, intermission-only reset)")
 '''
 
 luau = os.environ.get("LUAU", str(ROOT / "tools/luau/bin/luau"))

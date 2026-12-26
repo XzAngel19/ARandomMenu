@@ -19,7 +19,7 @@
 -- AntiFling cancels the contact a fling needs, so every path here refuses with
 -- a notice while it is ON (MM2 only, as the player asked).
 local Module = {
-    Name = "MM2 Fling",
+    Name = "Fling",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,

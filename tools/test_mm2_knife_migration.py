@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory(prefix='knife-migration-') as tmp:
         {values} ["MM2.Knife.AuraRange"] = 22, ["Shortcut.MM2Knife"] = "G" }},
     ui = {{ unboundKeyDefaultsVersion = 1 }},'''
         probe = f'''
-local card=ex.state.mm2KnifeAuraModule;local feature=ex.state.mm2KnifeFeature
+local card=ex.state.mm2KnifeAuraModule;local feature=ex.state.mm2KnifeStabFeature
 local binding=ex.state.shortcutBindings['Universal.KillAura']
 assert(card and feature and feature.name=='KnifeStab' and feature.configKey=='Universal.KillAura')
 assert(card.Enabled=={enabled} and feature.enabled=={enabled} and ex.state.mm2KnifeRuntime.masterEnabled=={enabled}, 'state/UI mismatch: {name}')

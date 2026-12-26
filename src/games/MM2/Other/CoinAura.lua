@@ -1,5 +1,5 @@
 local Module = {
-    Name = "MM2 Coins Aura",
+    Name = "CoinAura",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -12,7 +12,7 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Coins Aura requires the MM2 core module")
+    assert(type(core) == "table", "MM2 CoinAura requires the MM2 core module")
     Module.Runtime = runtime
 
     -- Maximum coin pickup distance accepted by the MM2 server (~15 studs).
@@ -110,15 +110,15 @@ function Module.init(runtime: any): any
         end
     end
 
-    local CoinsAuraFeature: any = nil
+    local CoinAuraFeature: any = nil
 
     local function toggleCoinsAura(enabled: boolean): ()
         disconnectFeatureConnection("MM2CoinsAura")
         restoreAllCoins()
 
         if not enabled then
-            if CoinsAuraFeature then
-                CoinsAuraFeature:SetStatus(nil)
+            if CoinAuraFeature then
+                CoinAuraFeature:SetStatus(nil)
             end
             return
         end
@@ -127,8 +127,8 @@ function Module.init(runtime: any): any
         local lastCacheAt: number = -math.huge
         local lastTickAt: number = -math.huge
 
-        if CoinsAuraFeature then
-            CoinsAuraFeature:SetStatus("Max reach")
+        if CoinAuraFeature then
+            CoinAuraFeature:SetStatus("Max reach")
         end
 
         local function refreshCoins(now: number): ()
@@ -250,12 +250,12 @@ function Module.init(runtime: any): any
             end
         end
 
-        featureConnections.MM2CoinsAura = TaskManager:Connect(auraTick, nil, "MM2 Coins Aura")
+        featureConnections.MM2CoinsAura = TaskManager:Connect(auraTick, nil, "MM2 CoinAura")
         auraTick()
     end
 
-    CoinsAuraFeature = createUniversalFeature(
-        "Coins Aura",
+    CoinAuraFeature = createUniversalFeature(
+        "CoinAura",
         "Automatically collects nearby coins at the maximum reach allowed by the MM2 server with minimal CPU usage.",
         7,
         toggleCoinsAura,
@@ -263,9 +263,10 @@ function Module.init(runtime: any): any
             categoryName = "Utilities",
             parent = MM2Scroll,
             registry = mm2Features,
+            configKey = "MM2.CoinsAura", -- the card's old name; keeps saved settings
         }
     )
-    state.mm2CoinsAuraFeature = CoinsAuraFeature
+    state.mm2CoinAuraFeature = CoinAuraFeature
 
     activeCleanup = function(): ()
         toggleCoinsAura(false)

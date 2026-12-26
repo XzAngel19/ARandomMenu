@@ -1,5 +1,5 @@
 local Module = {
-    Name = "MM2 Knife Aura",
+    Name = "KnifeStab",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -12,7 +12,7 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Knife Aura requires the MM2 core module")
+    assert(type(core) == "table", "MM2 KnifeStab requires the MM2 core module")
     Module.Runtime = runtime
     local getPlayerRole: any = core.getPlayerRole
     local getPlayerWeapon: any = core.getPlayerWeapon
@@ -261,7 +261,7 @@ function Module.init(runtime: any): any
                 if elapsed + 1e-9 < interval then return end
                 elapsed = elapsed % interval
                 processKnifeAura()
-            end, nil, "MM2 Knife Aura")
+            end, nil, "MM2 KnifeStab")
     end
 
     local function toggleKnifeAura(enabled: boolean): ()
@@ -425,7 +425,7 @@ function Module.init(runtime: any): any
     end
 
     local aura: any = state.framework and state.framework:GetModule("KillAura")
-    assert(aura, "MM2 Knife requires the existing KillAura module")
+    assert(aura, "MM2 KnifeStab requires the existing KillAura module")
     local wasEnabled: boolean = aura.Enabled
     local migratedShortcut: any = nil
     if type(configData) == "table" and not configData.values["MM2.Knife.MigratedToKillAura"] then
@@ -486,7 +486,7 @@ function Module.init(runtime: any): any
     end
     aura:RefreshVisibility()
     state.mm2KnifeAuraModule = aura
-    state.mm2KnifeFeature = KnifeFeature
+    state.mm2KnifeStabFeature = KnifeFeature
 
     aura:CreateToggle({Name = "Knife Aura", Default = true, Function = toggleKnifeAura,
         Tooltip = "MM2 stabs with your equipped knife while KnifeStab is ON."})
@@ -579,7 +579,7 @@ function Module.init(runtime: any): any
         toggleKnifeAura(false)
         table.clear(killedCharacterByPlayer)
         state.mm2KnifeRuntime.masterEnabled = false
-        state.mm2KnifeFeature = nil
+        state.mm2KnifeStabFeature = nil
         state.mm2KnifeAuraModule = nil
         aura.CombatAdapter = nil
         KnifeFeature.description = originalDescription

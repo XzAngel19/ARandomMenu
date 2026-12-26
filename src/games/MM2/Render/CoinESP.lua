@@ -1,4 +1,4 @@
--- MM2 Coin ESP: highlights ONLY the real pickups the game itself spawns.
+-- MM2 CoinESP: highlights ONLY the real pickups the game itself spawns.
 --
 -- A real pickup carries three exact signatures from the game's own code,
 -- and this module accepts a part when ANY of them matches -- never a
@@ -29,7 +29,7 @@
 -- comes from the Remotes/Gameplay/CoinsStarted bag table (Coin, Candy,
 -- SnowToken, BeachBall, Egg) and the Workspace event attributes.
 local Module = {
-    Name = "MM2 Coin ESP",
+    Name = "CoinESP",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -127,7 +127,7 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Coin ESP requires the MM2 core module")
+    assert(type(core) == "table", "MM2 CoinESP requires the MM2 core module")
     Module.Runtime = runtime
     local CoinEffects: any = core.CoinEffects
     local clearEffects: any = core.clearEffects
@@ -282,7 +282,7 @@ function Module.init(runtime: any): any
     -- parts -- and in the live game the ESP stopped reporting coins
     -- entirely; the mock suite passed, the game did not. The full
     -- scan below is the behaviour that demonstrably works in game.
-    -- The cost is kept down elsewhere: Auto Farm's polls are cached
+    -- The cost is kept down elsewhere: AutoFarm's polls are cached
     -- (1.5 s), the family classification is cached, and the ancestor
     -- walk inside passesFilters is cached per part.)
     local filterCache: {[Instance]: boolean} = {}
@@ -374,7 +374,7 @@ function Module.init(runtime: any): any
         return table.concat(parts, " · ")
     end
 
-    -- Shared with Auto Farm: the pickup parts of the family in use.
+    -- Shared with AutoFarm: the pickup parts of the family in use.
     -- CACHED: this used to run a full collectAll() per call, and Auto
     -- Farm polls every 0.4 s -- each poll re-scanned every descendant
     -- of Workspace and hitch-spiked the frame. The cache refreshes on
@@ -639,11 +639,11 @@ function Module.init(runtime: any): any
                 elapsed = 0
                 refresh()
             end
-        , nil, "Coin ESP")
+        , nil, "CoinESP")
     end
 
     local CoinFeature: any = createUniversalFeature(
-        "Coin ESP",
+        "CoinESP",
         "Draws one small box, exactly the size of the coin, candy, snow token, beach ball or egg mesh, on every real pickup and reports how many of each family exist.",
         3,
         toggleCoinEsp,

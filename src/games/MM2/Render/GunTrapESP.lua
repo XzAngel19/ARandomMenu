@@ -1,5 +1,5 @@
 local Module = {
-    Name = "MM2 Round ESP",
+    Name = "GunTrapESP",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -12,7 +12,7 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Round ESP requires the MM2 core module")
+    assert(type(core) == "table", "MM2 GunTrapESP requires the MM2 core module")
     Module.Runtime = runtime
     local GunEffects: any = core.GunEffects
     local TrapEffects: any = core.TrapEffects
@@ -130,7 +130,7 @@ function Module.init(runtime: any): any
 
     local unregister = {}
     local itemEsp = services and services.itemEsp
-    assert(itemEsp and type(itemEsp.register) == "function", "MM2 item ESP requires the provider service")
+    assert(itemEsp and type(itemEsp.register) == "function", "MM2 GunTrapESP requires the provider service")
     for _, provider in ipairs({
         {name = "Gun ESP", tooltip = "Highlights the dropped MM2 gun while ItemESP is ON.", setEnabled = toggleGunEsp},
         {name = "Trap ESP", tooltip = "Highlights existing and newly placed MM2 traps while ItemESP is ON.", setEnabled = toggleTrapEsp},

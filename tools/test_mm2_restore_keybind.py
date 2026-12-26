@@ -24,7 +24,7 @@ assert source.count('SOURCES = {\n') == 1
 source = source.replace('SOURCES = {\n', setup + '\nSOURCES = {\n', 1)
 anchor = '        gunAuraTick()\n    end\n\n    GunAuraFeature = createUniversalFeature('
 assert source.count(anchor) == 1
-source = source.replace(anchor, '        gunAuraTick()\n        if GENV.PAUSE_GUN_AURA then coroutine.yield("restoring Gun Aura") end\n    end\n\n    GunAuraFeature = createUniversalFeature(', 1)
+source = source.replace(anchor, '        gunAuraTick()\n        if GENV.PAUSE_GUN_AURA then coroutine.yield("restoring GunAura") end\n    end\n\n    GunAuraFeature = createUniversalFeature(', 1)
 probe = r'''
 local f=assert(ex.state.mm2GunAuraFeature);assert(ex.configData.states[f.configKey])
 assert(#PAUSED_RESTORE==1 and coroutine.status(PAUSED_RESTORE[1])=='suspended')

@@ -1,4 +1,4 @@
--- MM2 Auto Unbox: opens the game's own mystery boxes through the same remote
+-- MM2 AutoUnbox: opens the game's own mystery boxes through the same remote
 -- the shop uses, with the box and the currency chosen in the menu.
 --
 -- What the place dump says a box is. The box catalogue lives in
@@ -26,7 +26,7 @@
 -- `isChristmas`, `IsSummer`, `IsEaster` and `isValentines`. Auto maps that
 -- family onto the currencies the chosen box accepts.
 local Module = {
-    Name = "MM2 Auto Unbox",
+    Name = "AutoUnbox",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,
@@ -107,7 +107,7 @@ function Module.init(runtime: any): any
         return Module
     end
     local core: any = state.mm2Core
-    assert(type(core) == "table", "MM2 Auto Unbox requires the MM2 core module")
+    assert(type(core) == "table", "MM2 AutoUnbox requires the MM2 core module")
     Module.Runtime = runtime
 
     local settings = {
@@ -652,14 +652,14 @@ function Module.init(runtime: any): any
         if not entry then
             session.finished = true
             openingBusy = false
-            stop("Auto Unbox: no box catalogue found.")
+            stop("AutoUnbox: no box catalogue found.")
             return false
         end
         local currency: string?, forced: boolean = resolveCurrency(entry)
         if not currency then
             session.finished = true
             openingBusy = false
-            stop("Auto Unbox: " .. entry.name .. " has no known price currency.")
+            stop("AutoUnbox: " .. entry.name .. " has no known price currency.")
             return false
         end
         -- Verify the player actually has enough currency BEFORE calling
@@ -707,7 +707,7 @@ function Module.init(runtime: any): any
             return true
         end
         -- Not enough currency or server rejected the open: do nothing, do not
-        -- play any reveal animation, and keep Auto Unbox active so it
+        -- play any reveal animation, and keep AutoUnbox active so it
         -- automatically opens boxes as soon as farming collects enough coins.
         clearStuckUnboxOverlays()
         session.failures += 1
@@ -733,7 +733,7 @@ function Module.init(runtime: any): any
     end
 
     local AutoUnboxFeature: any = createUniversalFeature(
-        "Auto Unbox",
+        "AutoUnbox",
         "Opens any mystery box or egg of the game through its own OpenCrate remote, paying with the currency you choose or the coin the server is giving.",
         4,
         function(enabled: boolean): ()
@@ -752,7 +752,7 @@ function Module.init(runtime: any): any
             session.nextAt = math.max(os.clock(), revealUntil)
             session.finished = false
             report(summary())
-            featureConnections.MM2AutoUnbox = TaskManager:Connect(tick, nil, "MM2 Auto Unbox")
+            featureConnections.MM2AutoUnbox = TaskManager:Connect(tick, nil, "MM2 AutoUnbox")
         end,
         {
             categoryName = "Utilities",

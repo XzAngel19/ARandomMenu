@@ -1,5 +1,5 @@
 local Module = {
-    Name = "MM2 Sprint",
+    Name = "Sprint",
     Events = {} :: {[string]: any},
     Initialized = false,
     Runtime = nil :: any,

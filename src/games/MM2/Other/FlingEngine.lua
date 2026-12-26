@@ -1,12 +1,12 @@
 local Module = {
-    Name = "MM2 Fling Engine",
+    Name = "FlingEngine",
     Events = {} :: {[string]: any},
     Initialized = false,
 }
 
 local activeCleanup: (() -> ())? = nil
 
--- Internal MM2 engine only. Auto Farm and Auto Win keep their explicit fling
+-- Internal MM2 engine only. AutoFarm and AutoWin keep their explicit fling
 -- actions, while no Fling card or target action is installed in Universal.
 function Module.init(runtime: any): any
     if Module.Initialized then return Module end
@@ -373,7 +373,7 @@ function Module.init(runtime: any): any
         if pin then pin:Destroy() end
     end
 
-    -- Per-frame caller (Auto Win's Fling Sheriff). Same FPos pose, with a pin
+    -- Per-frame caller (AutoWin's Fling Sheriff). Same FPos pose, with a pin
     -- that is cleaned up 0.5 s after the last call so the local body is never
     -- left with an infinite-force catapult attached.
     local function flingSingleStep(
@@ -458,8 +458,8 @@ function Module.init(runtime: any): any
         local function shouldStop(): boolean
             return not engineActive or (requestedStop ~= nil and requestedStop())
         end
-        -- Auto Farm opts out of returning to an old round after cancellation.
-        -- Other callers (including Auto Win) retain their existing return policy.
+        -- AutoFarm opts out of returning to an old round after cancellation.
+        -- Other callers (including AutoWin) retain their existing return policy.
         local skipReturnOnStop: boolean = type(options) == "table" and options.skipReturnOnStop == true
         local returnCFrame: CFrame? = type(options) == "table"
             and typeof(options.returnCFrame) == "CFrame"
@@ -467,7 +467,7 @@ function Module.init(runtime: any): any
             or nil
         -- v190: the MM2 Fling card passes its Power/Retries rows through
         -- options instead of the engine keeping global state. Callers that send
-        -- nothing (Auto Farm, Auto Win) keep the documented defaults.
+        -- nothing (AutoFarm, AutoWin) keep the documented defaults.
         local requestedPower: number? = nil
         local requestedRetries: number? = nil
         if type(options) == "table" then

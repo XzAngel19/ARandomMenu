@@ -8,7 +8,7 @@ from pathlib import Path
 from test_mm2_precision import PRELUDE, section
 
 ROOT = Path(__file__).resolve().parents[1]
-MM2 = (ROOT / "src/games/MM2/Movement/Teleport.lua").read_text()
+MM2 = (ROOT / "src/games/MM2/Movement/MapTeleport.lua").read_text()
 UNIVERSAL = (ROOT / "src/games/universal/Movement/Teleport.lua").read_text()
 
 assert "Gun pickup delay" not in MM2

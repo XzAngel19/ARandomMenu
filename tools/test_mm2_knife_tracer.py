@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the actual Knife Throw loop, visual smoothing and throw separately.
+"""Exercise the actual KnifeThrow loop, visual smoothing and throw separately.
 
 Mocked objects and geometry test the lifecycle and operation counts, not FPS,
 Roblox rendering, server acceptance or hits. No per-frame raycast is needed for
