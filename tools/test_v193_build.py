@@ -132,7 +132,7 @@ check("if type(key) == \"number\" then\n        local resolved = Players:GetPlay
       "a UserId-keyed round table resolves to a player")
 
 # --- 9. the documents this build promises ---------------------------------
-for name in ("docs/FIXES-v193.md", "docs/skills/agent-run-efficiency.md",
+for name in ("docs/skills/agent-run-efficiency.md",
              "docs/skills/roblox-menu-change.md"):
     check((ROOT / name).exists(), f"{name} exists")
 

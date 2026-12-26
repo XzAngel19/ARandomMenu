@@ -20,3 +20,4 @@ tools/luau/definitions/.cache/
 
 # Python bytecode from the toolchain scripts
 tools/luau/definitions/__pycache__/
+*.mp4
