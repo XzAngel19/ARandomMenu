@@ -1,7 +1,7 @@
 local RUNTIME_COMPATIBILITY_MARKER: string =
     "Initialization error — check executor console"
 local RUNTIME_SAFETY_SOURCE_URL: string =
-    "https://raw.githubusercontent.com/XzAngel19/ARandomMenu/refs/heads/arena/7905a47c-arandommenu/src/Wurst.lua"
+    "https://raw.githubusercontent.com/XzAngel19/ARandomMenu/refs/heads/main/src/Wurst.lua"
 
 local DEFAULT_FEATURE_CATEGORY: string = "Utilities"
 
@@ -54,10 +54,10 @@ local FEATURE_CATEGORIES: {[string]: string} = {
 
     ["Teleport"] = "Utilities",
     ["Freeze Movements"] = "Utilities",
-    ["Anti-Fling"] = "Movement",
-    ["Anti-Void"] = "Movement",
+    ["Anti-Fling"] = "World",
+    ["Anti-Void"] = "World",
     ["Safe Walk"] = "World",
-    ["SafeWalk"] = "Movement",
+    ["SafeWalk"] = "World",
     ["Gravity"] = "World",
 
 
@@ -68,23 +68,23 @@ local FEATURE_CATEGORIES: {[string]: string} = {
     ["X-Ray"] = "Render",
     ["Zoom Unlocker"] = "Render",
 
-    ["Anti-AFK"] = "Other",
-    ["AntiAFK"] = "Other",
+    ["Anti-AFK"] = "Utilities",
+    ["AntiAFK"] = "Utilities",
     ["Disguise"] = "Utilities",
     ["Fling"] = "Exploits",
     ["Improve FPS"] = "World",
     ["Interact Extender"] = "Exploits",
     ["Lag Switch"] = "Exploits",
-    ["Rejoin Server"] = "Other",
-    ["Remote Logger"] = "Other",
+    ["Rejoin Server"] = "Utilities",
+    ["Remote Logger"] = "Utilities",
 
     ["Blurt Roles"] = "World",
     ["SilentAIM"] = "Combat",
-    ["Trajectory Calibration"] = "Other",
+    ["Trajectory Calibration"] = "Utilities",
 
     ["Auto Tackle"] = "Combat",
     ["Auto Dribble"] = "Combat",
-    ["Auto Pickup"] = "Other",
+    ["Auto Pickup"] = "Utilities",
     ["Pass Assist"] = "Combat",
     ["Shoot Assist"] = "Combat",
     ["Power Shot"] = "Combat",
@@ -94,21 +94,21 @@ local FEATURE_CATEGORIES: {[string]: string} = {
     ["Goalkeeper Assist"] = "Combat",
     ["Auto Header"] = "Combat",
 
-    ["Auto Generator"] = "Other",
-    ["Auto Parry / Auto Block"] = "Movement",
+    ["Auto Generator"] = "Utilities",
+    ["Auto Parry / Auto Block"] = "World",
     ["Killer Hit Aura"] = "Combat",
-    ["Fast Vault Optimizer"] = "Movement",
+    ["Fast Vault Optimizer"] = "World",
     ["Cooldown Modifier"] = "Exploits",
     ["Damage Boost"] = "Exploits",
     ["Noclip (Vaults & Pallets)"] = "Exploits",
     ["WalkSpeed Hack"] = "Exploits",
-    ["Silent Steps / Anti-Sound"] = "Movement",
+    ["Silent Steps / Anti-Sound"] = "World",
     ["Killer Proximity Visualizer"] = "Render",
     ["Line of Sight ESP"] = "Render",
     ["Locker & Hideout Detector"] = "Render",
     ["Killer Power Cooldowns"] = "Render",
     ["VD Field of View"] = "Render",
-    ["Optimize Blind / Flash Protection"] = "Movement",
+    ["Optimize Blind / Flash Protection"] = "World",
     ["VD Fullbright"] = "Render",
 
     ["Silent Aim"] = "Combat",
@@ -117,13 +117,13 @@ local FEATURE_CATEGORIES: {[string]: string} = {
     ["Round Info"] = "Render",
     ["Auto Swing"] = "Combat",
     ["Bed Nuker"] = "Combat",
-    ["Scaffold"] = "Movement",
+    ["Scaffold"] = "World",
     ["Anti Void"] = "Utilities",
     ["Server Aura"] = "Combat",
-    ["Server Scaffold"] = "Movement",
-    ["Server Miner"] = "Other",
-    ["Auto Buy"] = "Other",
-    ["Quick Actions"] = "Other",
+    ["Server Scaffold"] = "World",
+    ["Server Miner"] = "Utilities",
+    ["Auto Buy"] = "Utilities",
+    ["Quick Actions"] = "Utilities",
 }
 
 local UI_RADIUS: {[string]: number} = {
@@ -192,7 +192,7 @@ local function computeLayoutMetrics(
     }
 end
 
-local RUNTIME_BRANCH: string = "arena/7905a47c-arandommenu"
+local RUNTIME_BRANCH: string = "main"
 do
     local override: any = nil
     local okGenv, genv = pcall(function()
@@ -5835,6 +5835,7 @@ local fallbackManifest: any = {
         {path = "src/games/universal/Blatant/Spider.lua", name = "Spider", category = "Exploits"},
         {path = "src/games/universal/Blatant/Invisible.lua", name = "Ghost", category = "Utilities"},
         {path = "src/games/universal/Movement/SafeWalk.lua", name = "Safe Walk", category = "World"},
+        {path = "src/games/universal/Other/Disguise.lua", name = "Disguise", category = "Utilities"},
         {path = "src/games/universal/Render/FreeCam.lua", name = "FreeCam", category = "World"},
         {path = "src/games/universal/Render/Spectate.lua", name = "Spectate", category = "World"},
         {path = "src/games/universal/Render/Markers.lua", name = "Markers", category = "Render"},
