@@ -13893,13 +13893,13 @@ end
 -- ═══════════════════════════════════════════════════════════════════════════
 -- Instance Saver - a quiet Dex style dump.
 -- The saveinstance library is fetched when the button is pressed and called
--- with a fixed, neutral file name. Nothing that identifies the place (name,
--- id, thumbnail, scripts) is written, no status panel or debug log is shown,
--- and the hub's own AuraFX folder is ignored so the dump stays clean. The
--- companion button writes nothing but the remote paths and their classes.
+-- with a fixed, neutral file name. The dump carries the scripts too (decompiled),
+-- so the place name, id and thumbnail are never written, no status panel or debug
+-- log is shown, and the hub's own AuraFX folder is ignored so the dump stays
+-- clean. The companion button writes nothing but the remote paths and classes.
 -- ═══════════════════════════════════════════════════════════════════════════
 
-local SAVEINSTANCE_URL = "https://sirmemegithub.com/RealSlimShady2000/SaveInstance420Edition/raw/branch/main/saveinstance.luau"
+local SAVEINSTANCE_URL = "https://raw.githubusercontent.com/lollopanta/Cloning/main/saveinstance.luau"
 local SAVE_NAME_FALLBACK = "MenuDump"
 -- Only cross-client remotes; client local Bindable* objects are skipped.
 local SAVE_REMOTE_CLASSES = {
@@ -13946,9 +13946,9 @@ local function readSetting(name, fallback)
 end
 
 ---Build the option table handed to the saveinstance library.
----Documented names only (SaveInstance 420 v2), and everything that could show
----the dump for what it is turned off: no decompile, no README inside the file,
----no status panel, no debug log.
+---Documented names only (SaveInstance 420 v2). Scripts are decompiled, while
+---everything that could show the dump for what it is stays off: no README inside
+---the file, no status panel, no debug log, no place name.
 local function buildSaveOptions()
 	local mode = tostring(readSetting("Save Mode", "optimized"))
 	if mode ~= "optimized" and mode ~= "full" then
@@ -13965,8 +13965,8 @@ local function buildSaveOptions()
 		IsolateLocalPlayerCharacter = false,
 		IsolatePlayers = false,
 		SaveNotCreatable = false,
-		-- scripts: nunca
-		Decompile = false,
+		-- scripts: sí, el código completo
+		Decompile = true,
 		DecompilerFallback = false,
 		-- output: silencio total
 		ShowStatus = false,
