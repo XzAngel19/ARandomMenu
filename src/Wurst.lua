@@ -217,7 +217,7 @@ local RUNTIME_RAW_BASE: string =
         .. RUNTIME_BRANCH
         .. "/"
 
-local SOURCE_STAMP: string = "v50-20261017-points"
+local SOURCE_STAMP: string = "v51-20261227-dexautosave"
 
 local BOOT_STARTED_AT: number = os.clock()
 local BOOT_FINGERPRINT_SECONDS: number = 0
@@ -5847,6 +5847,7 @@ local fallbackManifest: any = {
         {path = "src/games/universal/Blatant/Noclip.lua", name = "Noclip", category = "Exploits"},
         {path = "src/games/universal/Other/AntiAfk.lua", name = "Anti AFK", category = "World"},
         {path = "src/games/universal/Other/ImproveFps.lua", name = "Improve FPS", category = "World"},
+        {path = "src/games/universal/Other/DexAutoSave.lua", name = "Dex AutoSave", category = "Utilities"},
         {path = "src/games/universal/Render/Fullbright.lua", name = "Fullbright", category = "Render"},
         {path = "src/games/universal/Movement/FreezeMovements.lua", name = "Freeze Movements", category = "Utilities"},
         {path = "src/games/universal/Movement/Speed.lua", name = "Speed", category = "Exploits"},

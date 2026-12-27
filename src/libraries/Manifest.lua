@@ -188,6 +188,11 @@ local Manifest: Manifest = {
             name = "Improve FPS",
             category = "World",
         },
+        {
+            path = "src/games/universal/Other/DexAutoSave.lua",
+            name = "Dex AutoSave",
+            category = "Utilities",
+        },
     },
 }
 
