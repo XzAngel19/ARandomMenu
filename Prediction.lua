@@ -26,6 +26,8 @@ local config = {
 	range = 250,
 	history = 0.35, -- seconds of samples used for the velocity fit
 	extraLead = 0, -- manual lead in milliseconds
+	horizonGain = 0.75, -- how much of the network round trip to lead (measured: RTT overshoots)
+	ballistic = true, -- drop the aim point while the target is airborne
 	marker = true,
 	trace = true,
 }
@@ -178,11 +180,41 @@ local function networkHorizon()
 end
 
 ---Where and when to meet the body, from `origin`.
+local function isAirborne(player)
+	local character = player and player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not humanoid then
+		return false
+	end
+	local ok, floor = pcall(function()
+		return humanoid.FloorMaterial
+	end)
+	if not ok or floor == nil then
+		return false
+	end
+	return floor == Enum.Material.Air
+end
+
+local function gravityDrop(travel)
+	local gravity = 196.2
+	local ok, value = pcall(function()
+		return workspace.Gravity
+	end)
+	if ok and typeof(value) == "number" and value > 0 then
+		gravity = value
+	end
+	return Vector3.new(0, -0.5 * gravity * travel * travel, 0)
+end
+
 local function leadPoint(origin, player, part)
 	local velocity = velocityOf(player, part)
 	if config.path == "Hitscan" then
-		local travel = networkHorizon()
-		return part.Position + velocity * travel, travel, velocity
+		local travel = networkHorizon() * config.horizonGain
+		local point = part.Position + velocity * travel
+		if config.ballistic and isAirborne(player) then
+			point += gravityDrop(travel)
+		end
+		return point, travel, velocity
 	end
 	local travel = interceptTime(origin, config.speed, part.Position, velocity) or 0
 	travel += math.max(0, config.extraLead) / 1000
