@@ -12641,17 +12641,18 @@ end
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
--- Aura FX - cosmetic layer that lives inside the hub (Visuals > Aura FX).
--- Ground aura with vortex rings, a colour cycling glow, sparkles, a light,
--- orbiting orbs, a motion trail, footstep puffs, a magic circle on jump, a
--- shock wave on landing, an animated crosshair and a kill burst (screen text,
--- world lightning and a synthesised tin bell). Everything is built under
--- workspace.AuraFX plus a ScreenGui and is torn down when toggled off.
+-- Aura FX v2 (AURAFX) integrado al hub: aura/anillos en el piso, brillo,
+-- destellos, luz, orbes, estela, pisadas, círculo al saltar, onda al aterrizar,
+-- mira animada y efecto de kill (texto KILL xN, rayos y campana "tin").
+-- El código es el del script original; solo se lee CONFIG desde el menú y se
+-- puede apagar/encender sin recargar. Todo vive en workspace.AuraFX.
 -- ═══════════════════════════════════════════════════════════════════════════
 
 local AURA_LABELS = {
 	AuraSize = "Aura Size",
 	AuraSpeed = "Aura Speed",
+	AuraColorA = "Aura Colour A",
+	AuraColorB = "Aura Colour B",
 	Glow = "Aura Glow",
 	Sparkles = "Aura Sparkles",
 	Light = "Aura Light",
@@ -12660,9 +12661,12 @@ local AURA_LABELS = {
 	Footsteps = "Aura Footsteps",
 	JumpCircle = "Aura Jump Circle",
 	JumpCircleSize = "Aura Jump Circle Size",
+	JumpCircleColor = "Aura Circle Colour",
 	LandingWave = "Aura Landing Wave",
 	KillEffect = "Aura Kill Effect",
 	KillVolume = "Aura Kill Volume",
+	KillColor = "Aura Kill Colour",
+	KillAccent = "Aura Kill Accent",
 	Crosshair = "Aura Crosshair",
 	Bloom = "Aura Bloom",
 	ScreenFlash = "Aura Flash",
@@ -12671,16 +12675,15 @@ local AURA_LABELS = {
 local AURA_BASE = {
 	Aura = true,
 	AuraSize = 11,
-	AuraColorA = Color3.fromRGB(120, 220, 255),
-	AuraColorB = Color3.fromRGB(185, 130, 255),
+	AuraColorA = Color3.fromRGB(255, 255, 255),
+	AuraColorB = Color3.fromRGB(150, 225, 255),
 	AuraSpeed = 1,
 	AuraBrightness = 2,
 	Glow = true,
 	GlowColors = {
-		Color3.fromRGB(120, 220, 255),
-		Color3.fromRGB(185, 130, 255),
-		Color3.fromRGB(255, 120, 200),
-		Color3.fromRGB(120, 255, 210),
+		Color3.fromRGB(255, 215, 90),
+		Color3.fromRGB(255, 120, 130),
+		Color3.fromRGB(110, 130, 255),
 	},
 	GlowSecondsPerColor = 4,
 	GlowTransparency = 0.45,
@@ -12691,11 +12694,11 @@ local AURA_BASE = {
 	Footsteps = true,
 	JumpCircle = true,
 	JumpCircleSize = 20,
-	JumpCircleColor = Color3.fromRGB(190, 140, 255),
+	JumpCircleColor = Color3.fromRGB(190, 110, 255),
 	LandingWave = true,
 	KillEffect = true,
-	KillColor = Color3.fromRGB(255, 90, 90),
-	KillAccent = Color3.fromRGB(255, 240, 170),
+	KillColor = Color3.fromRGB(255, 50, 80),
+	KillAccent = Color3.fromRGB(255, 215, 90),
 	KillLightning = true,
 	KillText = true,
 	KillVolume = 1,
@@ -12706,91 +12709,49 @@ local AURA_BASE = {
 	TestKey = Enum.KeyCode.K,
 	Crosshair = true,
 	CrosshairScale = 1,
-	CrosshairColorA = Color3.fromRGB(160, 235, 255),
-	CrosshairColorB = Color3.fromRGB(200, 140, 255),
-	CrosshairEnemyColor = Color3.fromRGB(255, 80, 80),
+	CrosshairColorA = Color3.fromRGB(120, 235, 255),
+	CrosshairColorB = Color3.fromRGB(190, 110, 255),
+	CrosshairEnemyColor = Color3.fromRGB(255, 60, 85),
 	CrosshairSpin = 110,
 	HideMouseIcon = true,
 	Bloom = true,
 	ScreenFlash = true,
 }
 
-local function auraNumber(value, fallback)
-	local number = tonumber(value)
-	if number == nil then
-		return fallback
-	end
-	return number
-end
-
-local function auraColor(value, fallback)
-	if typeof(value) == "Color3" then
-		return value
-	end
-	return fallback
-end
-
-local function auraLength(x, y, z)
-	return math.sqrt(x * x + y * y + z * z)
-end
-
-local function auraDistance(a, b)
-	if type(a) ~= "table" or type(b) ~= "table" then
-		return math.huge
-	end
-	return auraLength((a.X or 0) - (b.X or 0), (a.Y or 0) - (b.Y or 0), (a.Z or 0) - (b.Z or 0))
-end
-
-local function auraDot(a, b)
-	if type(a) ~= "table" or type(b) ~= "table" then
-		return 0
-	end
-	return (a.X or 0) * (b.X or 0) + (a.Y or 0) * (b.Y or 0) + (a.Z or 0) * (b.Z or 0)
-end
-
-local function auraUnit(vector)
-	if type(vector) ~= "table" then
-		return nil
-	end
-	local length = auraLength(vector.X or 0, vector.Y or 0, vector.Z or 0)
-	if length < 1e-5 then
-		return nil
-	end
-	return Vector3.new((vector.X or 0) / length, (vector.Y or 0) / length, (vector.Z or 0) / length)
-end
-
-local function auraApproach(current, target, speed, delta)
-	return current + (target - current) * (1 - math.exp(-speed * delta))
-end
-
----Build and run the whole Aura FX package. Returns a cleanup callback.
-local function startAuraFX(screenGui, config)
+---Arranca AuraFX y devuelve su función de apagado.
+local function startAuraFX(config)
+	local CONFIG = config
+	local Lighting = game:GetService("Lighting")
 	local Players = game:GetService("Players")
 	local RunService = game:GetService("RunService")
-	local UserInputService = game:GetService("UserInputService")
-	local Lighting = game:GetService("Lighting")
-	local TweenService = game:GetService("TweenService")
 	local SoundService = game:GetService("SoundService")
+	local TweenService = game:GetService("TweenService")
+	local UserInputService = game:GetService("UserInputService")
+	local CANVAS = 1024
+	local GROUND_RANGE = 14
+	local CENTER = Vector2.new(0.5, 0.5)
+	local MID = UDim2.fromScale(0.5, 0.5)
+	local WHITE = Color3.new(1, 1, 1)
+	local SPARK_TEXTURE = "rbxasset://textures/particles/sparkles_main.dds"
+	local VORTEX_TEXTURE = "rbxasset://textures/particles/forcefield_vortex_main.dds"
+
+	-- En celular se emiten la mitad de partículas
+	local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+	local density = if isMobile then 0.5 else 1
 
 	local player = Players.LocalPlayer
 	if not player then
 		return function() end
 	end
+	local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui")
+	local rng = Random.new()
 
-	local camera = workspace.CurrentCamera
-	local random = Random.new()
-	local function rand(minimum, maximum)
-		return minimum + random:NextNumber() * (maximum - minimum)
-	end
-
-	-- Leftovers from a previous run (the executor may have reloaded the hub).
-	local staleFolder = workspace:FindFirstChild("AuraFX")
-	if staleFolder then
-		pcall(function() staleFolder:Destroy() end)
-	end
-	local staleScreen = screenGui:FindFirstChild("AuraFX")
-	if staleScreen then
-		pcall(function() staleScreen:Destroy() end)
+	-- Si el script se vuelve a ejecutar, borra la versión anterior
+	for _, parent in { workspace :: Instance, playerGui } do
+		local old = parent:FindFirstChild("AuraFX")
+		if old then
+			old:Destroy()
+		end
 	end
 
 	local folder = Instance.new("Folder")
@@ -12800,1091 +12761,1080 @@ local function startAuraFX(screenGui, config)
 	local screen = Instance.new("ScreenGui")
 	screen.Name = "AuraFX"
 	screen.ResetOnSpawn = false
-	screen.IgnoreGuiInset = true
-	screen.DisplayOrder = 90
-	screen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	screen.Parent = screenGui
+	screen.ScreenInsets = Enum.ScreenInsets.None
+	screen.DisplayOrder = 1000
+	screen.Parent = playerGui
 
-	local connections = {}
-	local function bind(signal, handler)
-		if not signal or type(signal.Connect) ~= "function" then
-			return nil
-		end
-		local connection = signal:Connect(handler)
-		table.insert(connections, connection)
-		return connection
+	local connections: { RBXScriptConnection } = {}
+
+	---------------------------------------------------------------------
+	-- Constructores
+	---------------------------------------------------------------------
+	local function tween(instance: Instance, duration: number, style: Enum.EasingStyle, goal: { [string]: any }, wait: number?)
+		local info = TweenInfo.new(duration, style, Enum.EasingDirection.Out, 0, false, wait or 0)
+		TweenService:Create(instance, info, goal):Play()
 	end
 
-	local function tween(object, info, goals)
-		local ok, created = pcall(function()
-			return TweenService:Create(object, info, goals)
-		end)
-		if ok and created and type(created.Play) == "function" then
-			pcall(function() created:Play() end)
-		end
-		return created
-	end
-
-	local function cleanupLater(instance, seconds)
-		task.delay(seconds, function()
-			if instance and instance.Parent then
-				pcall(function() instance:Destroy() end)
-			end
-		end)
-	end
-
-	local originalMouseIcon = UserInputService.MouseIconEnabled
-
-	-- ── character helpers ───────────────────────────────────────────────────
-	local function getRoot()
-		local character = player.Character
-		if not character then
-			return nil
-		end
-		local root = character:FindFirstChild("HumanoidRootPart")
-		if root and root:IsA("BasePart") then
-			return root
-		end
-		return nil
-	end
-
-	local function getHumanoid()
-		local character = player.Character
-		if not character then
-			return nil
-		end
-		return character:FindFirstChildOfClass("Humanoid")
-	end
-
-	local function groundPosition()
-		local root = getRoot()
-		if not root then
-			return nil
-		end
-		local humanoid = getHumanoid()
-		local hip = 2
-		if humanoid then
-			hip = auraNumber(humanoid.HipHeight, hip)
-		end
-		local height = 5
-		local size = root.Size
-		if type(size) == "table" then
-			height = auraNumber(size.Y, height)
-		end
-		local position = root.Position
-		if type(position) ~= "table" then
-			return nil
-		end
-		return Vector3.new(position.X or 0, (position.Y or 0) - hip - height * 0.5, position.Z or 0)
-	end
-
-	-- ── ground discs (aura, magic circle, shock wave) ───────────────────────
-	local function makeRing(parent, name, thickness, colour)
-		local ring = Instance.new("Frame")
-		ring.Name = name
-		ring.AnchorPoint = Vector2.new(0.5, 0.5)
-		ring.Position = UDim2.fromScale(0.5, 0.5)
-		ring.Size = UDim2.fromScale(1, 1)
-		ring.BackgroundTransparency = 1
-		ring.BorderSizePixel = 0
-		ring.Parent = parent
-
-		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(1, 0)
-		corner.Parent = ring
-
-		local stroke = Instance.new("UIStroke")
-		stroke.Thickness = thickness
-		stroke.Color = colour
-		stroke.Transparency = 0.15
-		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		stroke.Parent = ring
-
-		return ring, stroke
-	end
-
-	local function makeDisc(name, colour, thickness)
+	local function newPart(name: string, size: Vector3): Part
 		local part = Instance.new("Part")
 		part.Name = name
+		part.Size = size
+		part.Transparency = 1
 		part.Anchored = true
 		part.CanCollide = false
-		part.CanTouch = false
 		part.CanQuery = false
+		part.CanTouch = false
 		part.CastShadow = false
-		part.Material = Enum.Material.SmoothPlastic
-		part.Transparency = 1
-		part.Size = Vector3.new(8, 0.05, 8)
-		part.CFrame = CFrame.new(Vector3.new(0, -300, 0))
 		part.Parent = folder
+		return part
+	end
 
+	local function newNeon(name: string, size: Vector3, color: Color3): Part
+		local part = newPart(name, size)
+		part.Material = Enum.Material.Neon
+		part.Color = color
+		part.Transparency = 0
+		return part
+	end
+
+	local function newDecal(name: string, diameter: number, brightness: number): (Part, SurfaceGui)
+		local part = newPart(name, Vector3.new(diameter, 0.05, diameter))
 		local surface = Instance.new("SurfaceGui")
-		surface.Name = "Rings"
 		surface.Face = Enum.NormalId.Top
+		surface.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+		surface.CanvasSize = Vector2.new(CANVAS, CANVAS)
 		surface.LightInfluence = 0
-		surface.AlwaysOnTop = false
-		surface.Enabled = false
+		surface.Brightness = brightness
 		surface.Parent = part
+		return part, surface
+	end
 
-		local outer, outerStroke = makeRing(surface, "Outer", thickness or 3, colour)
-		local middle, middleStroke = makeRing(surface, "Middle", math.max(1, (thickness or 3) - 1), colour)
-		middle.Size = UDim2.fromScale(0.74, 0.74)
-		local inner, innerStroke = makeRing(surface, "Inner", math.max(1, (thickness or 3) - 1), colour)
-		inner.Size = UDim2.fromScale(0.34, 0.34)
+	local function newFrame(parent: Instance, size: UDim2): Frame
+		local frame = Instance.new("Frame")
+		frame.AnchorPoint = CENTER
+		frame.Position = MID
+		frame.Size = size
+		frame.BackgroundTransparency = 1
+		frame.BorderSizePixel = 0
+		frame.Parent = parent
+		return frame
+	end
 
-		local spokes = {}
-		for index = 1, 6 do
-			local spoke = Instance.new("Frame")
-			spoke.Name = "Spoke" .. index
-			spoke.AnchorPoint = Vector2.new(0, 0.5)
-			spoke.Position = UDim2.fromScale(0.5, 0.5)
-			spoke.Size = UDim2.fromScale(0.46, 0.006)
-			spoke.Rotation = index * 60
-			spoke.BackgroundColor3 = colour
-			spoke.BackgroundTransparency = 0.35
-			spoke.BorderSizePixel = 0
-			spoke.Parent = surface
-			spokes[index] = spoke
-		end
+	local function newRing(parent: Instance, size: UDim2, thickness: number, color: Color3): (UIStroke, Frame)
+		local ring = newFrame(parent, size)
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0.5, 0)
+		corner.Parent = ring
+		local stroke = Instance.new("UIStroke")
+		stroke.Thickness = thickness
+		stroke.Color = color
+		stroke.Parent = ring
+		return stroke, ring
+	end
 
-		return {
-			part = part,
-			surface = surface,
-			outer = outer,
-			middle = middle,
-			inner = inner,
-			strokes = { outerStroke, middleStroke, innerStroke },
-			spokes = spokes,
-			state = nil,
+	local function newTrail(parent: BasePart, halfHeight: number, lifetime: number, color: Color3): Trail
+		local top = Instance.new("Attachment")
+		top.Position = Vector3.new(0, halfHeight, 0)
+		top.Parent = parent
+		local bottom = Instance.new("Attachment")
+		bottom.Position = Vector3.new(0, -halfHeight, 0)
+		bottom.Parent = parent
+		local trail = Instance.new("Trail")
+		trail.Attachment0 = top
+		trail.Attachment1 = bottom
+		trail.Color = ColorSequence.new(WHITE, color)
+		trail.Transparency = NumberSequence.new(0.35, 1)
+		trail.WidthScale = NumberSequence.new(1, 0)
+		trail.Lifetime = lifetime
+		trail.LightEmission = 1
+		trail.LightInfluence = 0
+		trail.FaceCamera = false
+		trail.Enabled = false
+		trail.Parent = parent
+		return trail
+	end
+
+	---------------------------------------------------------------------
+	-- Sonido "tin": campana sintetizada
+	---------------------------------------------------------------------
+	local function buildTinWav(): string
+		local rate = 44100
+		local count = math.floor(rate * 0.8)
+		-- frecuencia, volumen, caída: parciales de una barra metálica
+		local partials = {
+			{ 2093, 0.50, 7 },
+			{ 2099, 0.22, 6 }, -- casi igual a la primera: da el brillo ondulante
+			{ 5777, 0.20, 16 },
+			{ 11300, 0.08, 34 },
 		}
-	end
-
-	local function paintDisc(disc, colour)
-		for _, stroke in ipairs(disc.strokes) do
-			stroke.Color = colour
-		end
-		for _, spoke in ipairs(disc.spokes) do
-			spoke.BackgroundColor3 = colour
-		end
-	end
-
-	local function paintTransparency(disc, transparency)
-		for _, stroke in ipairs(disc.strokes) do
-			stroke.Transparency = transparency
-		end
-		for _, spoke in ipairs(disc.spokes) do
-			spoke.BackgroundTransparency = math.clamp(transparency + 0.15, 0, 1)
-		end
-	end
-
-	local function sizeDisc(disc, diameter)
-		disc.part.Size = Vector3.new(diameter, 0.05, diameter)
-	end
-
-	local aura = makeDisc("Aura", AURA_BASE.AuraColorA, 3)
-
-	local wavePool = {}
-	local function takeWave()
-		for _, disc in ipairs(wavePool) do
-			if not disc.state then
-				return disc
+		local wav = buffer.create(44 + count * 2)
+		buffer.writestring(wav, 0, "RIFF")
+		buffer.writeu32(wav, 4, 36 + count * 2)
+		buffer.writestring(wav, 8, "WAVEfmt ")
+		buffer.writeu32(wav, 16, 16)
+		buffer.writeu16(wav, 20, 1) -- PCM
+		buffer.writeu16(wav, 22, 1) -- mono
+		buffer.writeu32(wav, 24, rate)
+		buffer.writeu32(wav, 28, rate * 2)
+		buffer.writeu16(wav, 32, 2)
+		buffer.writeu16(wav, 34, 16)
+		buffer.writestring(wav, 36, "data")
+		buffer.writeu32(wav, 40, count * 2)
+		for i = 0, count - 1 do
+			local t = i / rate
+			local sample = 0
+			for _, partial in partials do
+				sample += math.sin(2 * math.pi * partial[1] * t) * partial[2] * math.exp(-partial[3] * t)
 			end
+			-- 1 ms de entrada y 20 ms de salida para que no haga "clic"
+			sample *= math.min(1, t / 0.001) * math.min(1, (count - i) / (rate * 0.02))
+			buffer.writei16(wav, 44 + i * 2, math.round(math.clamp(sample * 0.9, -1, 1) * 32767))
 		end
-		local disc = makeDisc("Wave" .. (#wavePool + 1), AURA_BASE.KillAccent, 3)
-		wavePool[#wavePool + 1] = disc
-		return disc
+		return buffer.tostring(wav)
 	end
 
-	local function playWave(colour, position, duration, baseSize, fromScale, toScale, spin)
-		if not position then
-			return
+	local function getKillSoundId(): string
+		if CONFIG.KillSoundId ~= "" then
+			return CONFIG.KillSoundId
 		end
-		local disc = takeWave()
-		sizeDisc(disc, baseSize * fromScale)
-		disc.part.CFrame = CFrame.new(Vector3.new(position.X or 0, (position.Y or 0) + 0.08, position.Z or 0))
-		disc.surface.Enabled = true
-		paintDisc(disc, colour)
-		paintTransparency(disc, 0)
-		disc.state = { time = 0, duration = duration, base = baseSize, from = fromScale, to = toScale, spin = spin or 0 }
-	end
-
-	local function updateWaves(delta)
-		for _, disc in ipairs(wavePool) do
-			local state = disc.state
-			if state then
-				state.time = state.time + delta
-				local alpha = math.clamp(state.time / math.max(0.05, state.duration), 0, 1)
-				local eased = 1 - (1 - alpha) * (1 - alpha)
-				sizeDisc(disc, state.base * (state.from + (state.to - state.from) * eased))
-				paintTransparency(disc, alpha)
-				disc.outer.Rotation = state.spin * alpha
-				disc.middle.Rotation = -state.spin * alpha * 1.4
-				disc.inner.Rotation = state.spin * alpha * 2
-				if alpha >= 1 then
-					disc.state = nil
-					disc.surface.Enabled = false
-				end
+		local env = getfenv() :: any
+		local writeFile: any = env.writefile
+		local getAsset: any = env.getcustomasset
+		if type(writeFile) == "function" and type(getAsset) == "function" then
+			local ok, id = pcall(function(): any
+				(writeFile :: any)("AuraFX_tin.wav", buildTinWav())
+				return (getAsset :: any)("AuraFX_tin.wav")
+			end)
+			if ok and type(id) == "string" then
+				return id
 			end
-		end
-	end
-
-	-- ── sparkles, light and orbs around the feet ────────────────────────────
-	local sparkles = Instance.new("ParticleEmitter")
-	sparkles.Name = "AuraSparkles"
-	sparkles.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-	sparkles.Rate = 16
-	sparkles.Lifetime = NumberRange.new(0.5, 1.1)
-	sparkles.Speed = NumberRange.new(1.4, 3.6)
-	sparkles.SpreadAngle = Vector2.new(24, 24)
-	sparkles.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 0) })
-	sparkles.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.25), NumberSequenceKeypoint.new(1, 1) })
-	sparkles.Color = ColorSequence.new(AURA_BASE.AuraColorA)
-	sparkles.LightEmission = 1
-	sparkles.EmissionDirection = Enum.NormalId.Top
-	sparkles.Enabled = false
-	sparkles.Parent = aura.part
-
-	local auraLight = Instance.new("PointLight")
-	auraLight.Name = "AuraLight"
-	auraLight.Brightness = 2.6
-	auraLight.Range = 16
-	auraLight.Color = AURA_BASE.AuraColorA
-	auraLight.Shadows = false
-	auraLight.Enabled = false
-	auraLight.Parent = aura.part
-
-	local orbs = {}
-	for index = 1, 6 do
-		local orb = Instance.new("Part")
-		orb.Name = "Orb" .. index
-		orb.Shape = Enum.PartType.Ball
-		orb.Anchored = true
-		orb.CanCollide = false
-		orb.CanTouch = false
-		orb.CanQuery = false
-		orb.CastShadow = false
-		orb.Material = Enum.Material.Neon
-		orb.Size = Vector3.new(0.45, 0.45, 0.45)
-		orb.Transparency = 0.2
-		orb.Color = AURA_BASE.AuraColorA
-		orb.CFrame = CFrame.new(Vector3.new(0, -300, 0))
-		orb.Parent = folder
-		orbs[index] = orb
-	end
-
-	-- ── motion trail on the torso ───────────────────────────────────────────
-	local trailPart = Instance.new("Part")
-	trailPart.Name = "AuraTrail"
-	trailPart.Anchored = true
-	trailPart.CanCollide = false
-	trailPart.CanTouch = false
-	trailPart.CanQuery = false
-	trailPart.CastShadow = false
-	trailPart.Transparency = 1
-	trailPart.Size = Vector3.new(0.1, 0.1, 0.1)
-	trailPart.CFrame = CFrame.new(Vector3.new(0, -300, 0))
-	trailPart.Parent = folder
-
-	local attachA = Instance.new("Attachment")
-	attachA.Name = "TrailA"
-	attachA.Position = Vector3.new(-0.75, 0, 0)
-	attachA.Parent = trailPart
-	local attachB = Instance.new("Attachment")
-	attachB.Name = "TrailB"
-	attachB.Position = Vector3.new(0.75, 0, 0)
-	attachB.Parent = trailPart
-
-	local trail = Instance.new("Trail")
-	trail.Name = "AuraTrail"
-	trail.Attachment0 = attachA
-	trail.Attachment1 = attachB
-	trail.Lifetime = 0.4
-	trail.MinLength = 0.1
-	trail.FaceCamera = true
-	trail.LightEmission = 1
-	trail.WidthScale = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0) })
-	trail.Color = ColorSequence.new(AURA_BASE.AuraColorA, AURA_BASE.AuraColorB)
-	trail.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(1, 1) })
-	trail.Enabled = false
-	trail.Parent = trailPart
-
-	-- ── lighting extras ────────────────────────────────────────────────────
-	local bloom = Instance.new("BloomEffect")
-	bloom.Name = "AuraBloom"
-	bloom.Intensity = 1.1
-	bloom.Size = 24
-	bloom.Threshold = 0.9
-	bloom.Enabled = false
-	bloom.Parent = Lighting
-
-	local colourGrade = Instance.new("ColorCorrectionEffect")
-	colourGrade.Name = "AuraFlash"
-	colourGrade.Brightness = 0
-	colourGrade.Contrast = 0
-	colourGrade.Saturation = 0
-	colourGrade.TintColor = Color3.fromRGB(255, 255, 255)
-	colourGrade.Enabled = false
-	colourGrade.Parent = Lighting
-
-	local flashFrame = Instance.new("Frame")
-	flashFrame.Name = "AuraFlash"
-	flashFrame.Size = UDim2.fromScale(1, 1)
-	flashFrame.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	flashFrame.BackgroundTransparency = 1
-	flashFrame.BorderSizePixel = 0
-	flashFrame.ZIndex = 90
-	flashFrame.Parent = screen
-
-	-- ── crosshair ──────────────────────────────────────────────────────────
-	local crossRoot = Instance.new("Frame")
-	crossRoot.Name = "Crosshair"
-	crossRoot.AnchorPoint = Vector2.new(0.5, 0.5)
-	crossRoot.Position = UDim2.fromScale(0.5, 0.5)
-	crossRoot.Size = UDim2.fromOffset(0, 0)
-	crossRoot.BackgroundTransparency = 1
-	crossRoot.ZIndex = 6
-	crossRoot.Parent = screen
-
-	local function makeDot(name, size, colour, parent)
-		local dot = Instance.new("Frame")
-		dot.Name = name
-		dot.AnchorPoint = Vector2.new(0.5, 0.5)
-		dot.Position = UDim2.fromOffset(0, 0)
-		dot.Size = UDim2.fromOffset(size, size)
-		dot.BackgroundColor3 = colour
-		dot.BorderSizePixel = 0
-		dot.ZIndex = 7
-		dot.Parent = parent or crossRoot
-		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(1, 0)
-		corner.Parent = dot
-		return dot
-	end
-
-	local crossTicks = {}
-	for index = 1, 4 do
-		local tick = Instance.new("Frame")
-		tick.Name = "Tick" .. index
-		tick.AnchorPoint = Vector2.new(0.5, 0.5)
-		tick.Position = UDim2.fromOffset(0, 0)
-		tick.Size = UDim2.fromOffset(2, 7)
-		tick.BackgroundColor3 = AURA_BASE.CrosshairColorA
-		tick.BorderSizePixel = 0
-		tick.ZIndex = 7
-		tick.Rotation = (index - 1) * 90
-		tick.Parent = crossRoot
-		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(1, 0)
-		corner.Parent = tick
-		crossTicks[index] = tick
-	end
-
-	local crossDot = makeDot("Center", 3, AURA_BASE.CrosshairColorA, crossRoot)
-	local crossNeedle = Instance.new("Frame")
-	crossNeedle.Name = "Needle"
-	crossNeedle.AnchorPoint = Vector2.new(0.5, 1)
-	crossNeedle.Position = UDim2.fromOffset(0, 0)
-	crossNeedle.Size = UDim2.fromOffset(2, 16)
-	crossNeedle.BackgroundColor3 = AURA_BASE.CrosshairColorB
-	crossNeedle.BorderSizePixel = 0
-	crossNeedle.ZIndex = 7
-	crossNeedle.Parent = crossRoot
-
-	local cometDots = {}
-	for index = 1, 5 do
-		cometDots[index] = makeDot("Comet" .. index, 4 - index * 0.5, AURA_BASE.CrosshairColorB, crossRoot)
-	end
-
-	local ringDots = {}
-	for index = 1, 8 do
-		ringDots[index] = makeDot("Ring" .. index, 2, AURA_BASE.CrosshairColorA, crossRoot)
-	end
-
-	local crossGap = 9
-	local crossSpin = 0
-	local crossPulse = 0
-
-	-- ── tin bell for the kill effect ────────────────────────────────────────
-	local function buildTinAsset()
-		local custom = AURA_BASE.KillSoundId
-		if type(custom) == "string" and custom ~= "" then
-			return custom
-		end
-		if type(getcustomasset) ~= "function" or type(writefile) ~= "function" then
-			return "rbxasset://sounds/electronicpingshort.wav"
-		end
-		local ok, asset = pcall(function()
-			local rate = 22050
-			local seconds = 0.7
-			local samples = math.floor(rate * seconds)
-			local body = buffer.create(samples * 2)
-			for index = 0, samples - 1 do
-				local time = index / rate
-				local decay = math.exp(-6.5 * time)
-				local bell = math.sin(2 * math.pi * 2380 * time) * 0.55
-					+ math.sin(2 * math.pi * 3710 * time) * 0.28
-					+ math.sin(2 * math.pi * 5190 * time) * 0.14
-				local strike = 0
-				if index < 220 then
-					strike = (random:NextNumber() * 2 - 1) * (1 - index / 220) * 0.6
-				end
-				local value = math.clamp(math.floor((bell * decay + strike) * 0.42 * 32767), -32768, 32767)
-				buffer.writei16(body, index * 2, value)
-			end
-			local bytes = samples * 2
-			local wav = buffer.create(44 + bytes)
-			buffer.writestring(wav, 0, "RIFF")
-			buffer.writeu32(wav, 4, 36 + bytes)
-			buffer.writestring(wav, 8, "WAVE")
-			buffer.writestring(wav, 12, "fmt ")
-			buffer.writeu32(wav, 16, 16)
-			buffer.writeu16(wav, 20, 1)
-			buffer.writeu16(wav, 22, 1)
-			buffer.writeu32(wav, 24, rate)
-			buffer.writeu32(wav, 28, rate * 2)
-			buffer.writeu16(wav, 32, 2)
-			buffer.writeu16(wav, 34, 16)
-			buffer.writestring(wav, 36, "data")
-			buffer.writeu32(wav, 40, bytes)
-			buffer.copy(wav, 44, body)
-			if type(makefolder) == "function" then
-				pcall(makefolder, "AuraFX")
-			end
-			writefile("AuraFX/tin.wav", buffer.tostring(wav))
-			return getcustomasset("AuraFX/tin.wav")
-		end)
-		if ok and type(asset) == "string" and asset ~= "" then
-			return asset
 		end
 		return "rbxasset://sounds/electronicpingshort.wav"
 	end
 
-	local killSoundFolder = Instance.new("Folder")
-	killSoundFolder.Name = "AuraKillSounds"
-	killSoundFolder.Parent = SoundService
-
-	local killSounds = {}
+	local killSounds: { Sound } = {}
+	local killSoundIndex = 0
 	do
-		local soundId = buildTinAsset()
-		for index = 1, 4 do
+		local id = getKillSoundId()
+		for _ = 1, 4 do
 			local sound = Instance.new("Sound")
-			sound.Name = "Tin" .. index
-			sound.SoundId = soundId
-			sound.Volume = 1
-			sound.PlaybackSpeed = 1 + (index - 1) * 0.03
-			sound.RollOffMode = Enum.RollOffMode.Inverse
-			sound.Parent = killSoundFolder
-			killSounds[index] = sound
+			sound.Name = "AuraFXKill"
+			sound.SoundId = id
+			sound.Volume = CONFIG.KillVolume
+			sound.Parent = SoundService
+			table.insert(killSounds, sound)
 		end
 	end
 
-	local soundCursor = 1
-	local function playTin()
-		local sound = killSounds[soundCursor]
-		soundCursor = soundCursor % #killSounds + 1
-		if not sound then
+	local function playTin(pitch: number)
+		if #killSounds == 0 then
 			return
 		end
-		sound.Volume = math.clamp(auraNumber(config.KillVolume, 1), 0, 1)
-		if type(sound.Play) == "function" then
-			pcall(function() sound:Play() end)
-		end
+		killSoundIndex = killSoundIndex % #killSounds + 1
+		local sound = killSounds[killSoundIndex]
+		sound.Volume = math.clamp(CONFIG.KillVolume or 1, 0, 1)
+		sound.PlaybackSpeed = pitch
+		sound.TimePosition = 0
+		sound:Play()
 	end
 
-	-- ── aim helpers ────────────────────────────────────────────────────────
-	local rayParams = nil
-	do
-		local ok, params = pcall(function()
-			return RaycastParams.new()
-		end)
-		if ok and params then
-			rayParams = params
-			pcall(function()
-				params.FilterType = Enum.RaycastFilterType.Exclude
-				params.FilterDescendantsInstances = { player.Character }
-				params.IgnoreWater = true
-			end)
-		end
-	end
+	---------------------------------------------------------------------
+	-- Aura del piso
+	---------------------------------------------------------------------
+	type Arc = { stroke: UIStroke, gradient: UIGradient, speed: number, base: number }
 
-	local function aimRay()
-		if not camera then
-			return nil
-		end
-		local viewport = camera.ViewportSize
-		if type(viewport) ~= "table" then
-			return nil
-		end
-		local ok, ray = pcall(function()
-			return camera:ViewportPointToRay((viewport.X or 0) * 0.5, (viewport.Y or 0) * 0.5)
-		end)
-		if ok and ray then
-			return ray
-		end
-		return nil
-	end
+	-- escala, grosor, velocidad (grados/s), transparencia base
+	local ARCS = {
+		{ 0.92, 34, 95, 0.55 },
+		{ 0.88, 12, 150, 0.05 },
+		{ 0.74, 20, -120, 0.35 },
+		{ 0.66, 8, 210, 0.1 },
+		{ 0.52, 16, 170, 0.25 },
+		{ 0.42, 6, -240, 0.1 },
+		{ 0.30, 12, 280, 0.2 },
+		{ 0.18, 6, -320, 0.15 },
+	}
 
-	local function aimPoint()
-		local ray = aimRay()
-		local origin = ray and ray.Origin or (camera and camera.CFrame and camera.CFrame.Position)
-		local direction = ray and ray.Direction or (camera and camera.CFrame and camera.CFrame.LookVector)
-		if type(origin) ~= "table" or type(direction) ~= "table" then
-			return nil
-		end
-		local unit = auraUnit(direction)
-		if not unit then
-			return nil
-		end
-		if rayParams then
-			local ok, result = pcall(function()
-				return workspace:Raycast(origin, unit * 300, rayParams)
-			end)
-			if ok and result and result.Instance then
-				return result.Position
-			end
-		end
-		return Vector3.new((origin.X or 0) + unit.X * 120, (origin.Y or 0) + unit.Y * 120, (origin.Z or 0) + unit.Z * 120)
-	end
-
-	local function enemyInSight()
-		local look = camera and camera.CFrame and camera.CFrame.LookVector
-		local origin = camera and camera.CFrame and camera.CFrame.Position
-		if type(look) ~= "table" or type(origin) ~= "table" then
-			return false, nil
-		end
-		local best, bestAlignment = nil, math.cos(math.rad(7))
-		for _, other in ipairs(Players:GetPlayers()) do
-			if other ~= player then
-				local character = other.Character
-				if character then
-					local humanoid = character:FindFirstChildOfClass("Humanoid")
-					local part = character:FindFirstChild("Head") or character:FindFirstChild("HumanoidRootPart")
-					local alive = true
-					if humanoid then
-						alive = auraNumber(humanoid.Health, 1) > 0
-					end
-					if part and alive and type(part.Position) == "table" then
-						local target = auraUnit(Vector3.new(
-							(part.Position.X or 0) - (origin.X or 0),
-							(part.Position.Y or 0) - (origin.Y or 0),
-							(part.Position.Z or 0) - (origin.Z or 0)
-						))
-						if target then
-							local alignment = auraDot(look, target)
-							if alignment > bestAlignment then
-								bestAlignment = alignment
-								best = part
-							end
-						end
-					end
-				end
-			end
-		end
-		return best ~= nil, best
-	end
-
-	local function aimedAt(character)
-		local look = camera and camera.CFrame and camera.CFrame.LookVector
-		local origin = camera and camera.CFrame and camera.CFrame.Position
-		if type(look) ~= "table" or type(origin) ~= "table" or not character then
-			return false
-		end
-		local part = character:FindFirstChild("Head") or character:FindFirstChild("HumanoidRootPart")
-		if not part or type(part.Position) ~= "table" then
-			return false
-		end
-		local target = auraUnit(Vector3.new(
-			(part.Position.X or 0) - (origin.X or 0),
-			(part.Position.Y or 0) - (origin.Y or 0),
-			(part.Position.Z or 0) - (origin.Z or 0)
-		))
-		if not target then
-			return false
-		end
-		return auraDot(look, target) >= math.cos(math.rad(14))
-	end
-
-	-- ── kill effects ───────────────────────────────────────────────────────
-	local streak = 0
-	local lastKill = 0
-
-	local function screenKill(count)
-		if config.ScreenFlash ~= false then
-			flashFrame.BackgroundTransparency = 0.78
-			colourGrade.Enabled = true
-			colourGrade.Brightness = 0.12
-			tween(flashFrame, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = 1 })
-		end
-		if config.KillText == false then
-			return
-		end
-		local accent = auraColor(config.KillAccent, AURA_BASE.KillAccent)
-		local colour = auraColor(config.KillColor, AURA_BASE.KillColor)
-		local group = Instance.new("Frame")
-		group.Name = "KillBurst"
-		group.AnchorPoint = Vector2.new(0.5, 0.5)
-		group.Position = UDim2.fromScale(0.5, 0.44)
-		group.Size = UDim2.fromOffset(360, 120)
-		group.BackgroundTransparency = 1
-		group.ZIndex = 9
-		group.Parent = screen
-
-		local label = Instance.new("TextLabel")
-		label.Name = "KillLabel"
-		label.AnchorPoint = Vector2.new(0.5, 0.5)
-		label.Position = UDim2.fromScale(0.5, 0.5)
-		label.Size = UDim2.fromScale(1, 1)
-		label.BackgroundTransparency = 1
-		label.Font = Enum.Font.GothamBlack
-		label.Text = count > 1 and ("KILL x" .. tostring(count)) or "KILL"
-		label.TextColor3 = colour
-		label.TextSize = count > 1 and 46 or 54
-		label.TextStrokeColor3 = accent
-		label.TextStrokeTransparency = 0.35
-		label.ZIndex = 10
-		label.Parent = group
-
-		for index = 1, 10 do
-			local spark = Instance.new("Frame")
-			spark.Name = "Spark" .. index
-			spark.AnchorPoint = Vector2.new(0, 0.5)
-			spark.Position = UDim2.fromScale(0.5, 0.5)
-			spark.Size = UDim2.fromOffset(rand(40, 90), 2)
-			spark.Rotation = index * 36 + rand(-8, 8)
-			spark.BackgroundColor3 = accent
-			spark.BorderSizePixel = 0
-			spark.ZIndex = 9
-			spark.Parent = group
-			tween(spark, TweenInfo.new(0.45, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-				Size = UDim2.fromOffset(rand(100, 170), 1),
-				BackgroundTransparency = 1,
-			})
-		end
-
-		tween(label, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { TextSize = count > 1 and 54 or 62 })
-		tween(group, TweenInfo.new(1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = UDim2.fromScale(0.5, 0.36) })
-		tween(label, TweenInfo.new(1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { TextTransparency = 1, TextStrokeTransparency = 1 })
-		cleanupLater(group, 1.1)
-		crossPulse = 1
-	end
-
-	local function worldKill(position)
-		if not position then
-			return
-		end
-		local accent = auraColor(config.KillAccent, AURA_BASE.KillAccent)
-		if config.KillLightning ~= false then
-			for _ = 1, 3 do
-				local height = rand(26, 44)
-				local bolt = Instance.new("Part")
-				bolt.Name = "AuraLightning"
-				bolt.Anchored = true
-				bolt.CanCollide = false
-				bolt.CanTouch = false
-				bolt.CanQuery = false
-				bolt.CastShadow = false
-				bolt.Material = Enum.Material.Neon
-				bolt.Color = accent
-				bolt.Transparency = 0.15
-				bolt.Size = Vector3.new(rand(0.12, 0.3), height, rand(0.12, 0.3))
-				bolt.CFrame = CFrame.new(Vector3.new(
-					(position.X or 0) + rand(-2.5, 2.5),
-					(position.Y or 0) + height * 0.5,
-					(position.Z or 0) + rand(-2.5, 2.5)
-				))
-				bolt.Parent = folder
-				tween(bolt, TweenInfo.new(0.2, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Transparency = 1 })
-				cleanupLater(bolt, 0.25)
-			end
-		end
-
-		local flashPart = Instance.new("Part")
-		flashPart.Name = "AuraStrikeLight"
-		flashPart.Anchored = true
-		flashPart.CanCollide = false
-		flashPart.CanTouch = false
-		flashPart.CanQuery = false
-		flashPart.CastShadow = false
-		flashPart.Transparency = 1
-		flashPart.Size = Vector3.new(1, 1, 1)
-		flashPart.CFrame = CFrame.new(Vector3.new(position.X or 0, (position.Y or 0) + 2, position.Z or 0))
-		flashPart.Parent = folder
-
-		local strikeLight = Instance.new("PointLight")
-		strikeLight.Brightness = 8
-		strikeLight.Range = 26
-		strikeLight.Color = accent
-		strikeLight.Shadows = false
-		strikeLight.Parent = flashPart
-		tween(strikeLight, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Brightness = 0 })
-		cleanupLater(flashPart, 0.5)
-
-		playWave(auraColor(config.KillColor, AURA_BASE.KillColor), position, 0.55, 17, 0.35, 1.5, 110)
-		playTin()
-	end
-
-	local function qualifies(character)
-		local root = getRoot()
-		if not root then
-			return false
-		end
-		local part = character:FindFirstChild("Head") or character:FindFirstChild("HumanoidRootPart")
-		if not part then
-			return false
-		end
-		if auraDistance(root.Position, part.Position) <= auraNumber(config.MeleeRange, 14) then
-			return true
-		end
-		return aimedAt(character)
-	end
-
-	local lastDeath = {}
-	local function onDeath(other, character)
-		if config.KillEffect == false then
-			return
-		end
-		local now = os.clock()
-		if lastDeath[other] and now - lastDeath[other] < 0.4 then
-			return
-		end
-		lastDeath[other] = now
-		if not qualifies(character) then
-			return
-		end
-		if now - lastKill <= auraNumber(config.ComboWindow, 6) then
-			streak = streak + 1
-		else
-			streak = 1
-		end
-		lastKill = now
-		screenKill(streak)
-		worldKill(aimPoint())
-	end
-
-	local function watchPlayer(other)
-		if not other or other == player then
-			return
-		end
-		local function hook(character)
-			if not character then
-				return
-			end
-			local humanoid = character:FindFirstChildOfClass("Humanoid")
-			if not humanoid then
-				return
-			end
-			bind(humanoid.Died, function()
-				onDeath(other, character)
-			end)
-		end
-		hook(other.Character)
-		bind(other.CharacterAdded, hook)
-	end
-
-	for _, other in ipairs(Players:GetPlayers()) do
-		watchPlayer(other)
-	end
-	bind(Players.PlayerAdded, watchPlayer)
-
-	bind(UserInputService.InputBegan, function(input, processed)
-		if processed or AngelHub.listening then
-			return
-		end
-		if not input or input.KeyCode ~= AURA_BASE.TestKey then
-			return
-		end
-		if config.KillEffect == false then
-			return
-		end
-		if os.clock() - lastKill > auraNumber(config.ComboWindow, 6) then
-			streak = 1
-		else
-			streak = streak + 1
-		end
-		lastKill = os.clock()
-		screenKill(streak)
-		worldKill(aimPoint())
-	end)
-
-	-- ── per frame state ────────────────────────────────────────────────────
-	local time = 0
-	local colourTimer = 0
-	local stepTimer = 0
-	local lastState = nil
-	local currentColour = AURA_BASE.AuraColorA
-	local fallStart = nil
-
-	local function humanoidStateName(humanoid)
-		if not humanoid then
-			return nil
-		end
-		local ok, state = pcall(function()
-			return humanoid:GetState()
-		end)
-		if not ok or not state then
-			return nil
-		end
-		return tostring(state.Name or state)
-	end
-
-	local function spawnPuff(position, colour, size)
-		if not position then
-			return
-		end
-		local puff = Instance.new("Part")
-		puff.Name = "AuraStep"
-		puff.Anchored = true
-		puff.CanCollide = false
-		puff.CanTouch = false
-		puff.CanQuery = false
-		puff.CastShadow = false
-		puff.Material = Enum.Material.Neon
-		puff.Color = colour
-		puff.Transparency = 0.45
-		puff.Size = Vector3.new(size, 0.05, size)
-		puff.CFrame = CFrame.new(Vector3.new(position.X or 0, (position.Y or 0) + 0.07, position.Z or 0))
-		puff.Parent = folder
-		tween(puff, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			Size = Vector3.new(size * 2.4, 0.05, size * 2.4),
-			Transparency = 1,
+	local auraPart, auraSurface = newDecal("Aura", CONFIG.AuraSize, CONFIG.AuraBrightness)
+	local arcs: { Arc } = {}
+	for i, data in ARCS do
+		local stroke = newRing(auraSurface, UDim2.fromScale(data[1], data[1]), data[2], WHITE)
+		local gradient = Instance.new("UIGradient")
+		gradient.Color = ColorSequence.new(CONFIG.AuraColorA, CONFIG.AuraColorB)
+		-- Un lado apagado: al girar parece un remolino
+		gradient.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(0.45, 0.2),
+			NumberSequenceKeypoint.new(0.8, 0.9),
+			NumberSequenceKeypoint.new(1, 1),
 		})
-		cleanupLater(puff, 0.5)
+		gradient.Rotation = i * 47
+		gradient.Parent = stroke
+		table.insert(arcs, { stroke = stroke, gradient = gradient, speed = data[3], base = data[4] })
 	end
 
-	local function auraColour(clock)
-		local list = config.GlowColors
-		if type(list) == "table" and #list > 0 then
-			local per = math.max(0.2, auraNumber(config.GlowSecondsPerColor, 4))
-			local progress = clock / per
-			local index = math.floor(progress) % #list + 1
-			local nextIndex = index % #list + 1
-			local blend = progress - math.floor(progress)
-			local first = auraColor(list[index], AURA_BASE.AuraColorA)
-			local second = auraColor(list[nextIndex], AURA_BASE.GlowColors[nextIndex] or AURA_BASE.AuraColorB)
-			return first:Lerp(second, blend)
-		end
-		local first = auraColor(config.AuraColorA, AURA_BASE.AuraColorA)
-		local second = auraColor(config.AuraColorB, AURA_BASE.AuraColorB)
-		return first:Lerp(second, 0.5 + 0.5 * math.sin(clock * 0.8))
+	-- Vórtice plano: partículas acostadas sobre el piso
+	local vortexPoint = Instance.new("Attachment")
+	vortexPoint.Position = Vector3.new(0, 0.08, 0)
+	vortexPoint.Parent = auraPart
+
+	local vortex = Instance.new("ParticleEmitter")
+	vortex.Texture = VORTEX_TEXTURE
+	vortex.Color = ColorSequence.new(CONFIG.AuraColorB)
+	vortex.LightEmission = 1
+	vortex.LightInfluence = 0
+	vortex.Orientation = Enum.ParticleOrientation.VelocityPerpendicular
+	vortex.EmissionDirection = Enum.NormalId.Top
+	vortex.LockedToPart = true
+	vortex.Speed = NumberRange.new(0.02)
+	vortex.Rate = 3
+	vortex.Lifetime = NumberRange.new(1.2)
+	vortex.Rotation = NumberRange.new(0, 360)
+	vortex.RotSpeed = NumberRange.new(160, 220)
+	vortex.Size = NumberSequence.new(CONFIG.AuraSize * 0.25, CONFIG.AuraSize * 0.6)
+	vortex.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.3, 0.55),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	vortex.Enabled = false
+	vortex.Parent = vortexPoint
+
+	-- Rayitos que suben desde el aura
+	local streaks = Instance.new("ParticleEmitter")
+	streaks.Texture = SPARK_TEXTURE
+	streaks.Color = ColorSequence.new(CONFIG.AuraColorA, CONFIG.AuraColorB)
+	streaks.LightEmission = 1
+	streaks.LightInfluence = 0
+	streaks.Orientation = Enum.ParticleOrientation.FacingCameraWorldUp
+	streaks.EmissionDirection = Enum.NormalId.Top
+	streaks.Rate = 16 * density
+	streaks.Lifetime = NumberRange.new(0.5, 1)
+	streaks.Speed = NumberRange.new(4, 8)
+	streaks.Drag = 2
+	streaks.Size = NumberSequence.new(0.35, 0)
+	streaks.Squash = NumberSequence.new(2)
+	streaks.Enabled = false
+	streaks.Parent = auraPart
+
+	---------------------------------------------------------------------
+	-- Personaje: tinte, destellos, luz, estela y orbes
+	---------------------------------------------------------------------
+	local glow = Instance.new("Highlight")
+	glow.Name = "Glow"
+	glow.FillTransparency = CONFIG.GlowTransparency
+	glow.OutlineColor = WHITE
+	glow.OutlineTransparency = 0.1
+	glow.DepthMode = Enum.HighlightDepthMode.Occluded
+	glow.Enabled = false
+	glow.Parent = folder
+
+	local core = newPart("Core", Vector3.new(5, 5, 5))
+
+	local sparkles = Instance.new("ParticleEmitter")
+	sparkles.Texture = SPARK_TEXTURE
+	sparkles.LightEmission = 1
+	sparkles.LightInfluence = 0
+	sparkles.Rate = 16 * density
+	sparkles.Lifetime = NumberRange.new(0.6, 1.3)
+	sparkles.Speed = NumberRange.new(0.5, 2.5)
+	sparkles.SpreadAngle = Vector2.new(35, 35)
+	sparkles.Rotation = NumberRange.new(0, 360)
+	sparkles.RotSpeed = NumberRange.new(-120, 120)
+	sparkles.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(0.3, 0.55),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	sparkles.Enabled = false
+	sparkles.Parent = core
+
+	local light = Instance.new("PointLight")
+	light.Range = 14
+	light.Brightness = 0
+	light.Shadows = false
+	light.Parent = core
+
+	local motionTrail = newTrail(core, 1.8, 0.35, CONFIG.AuraColorB)
+
+	type Orb = { part: Part, trail: Trail }
+	local orbs: { Orb } = {}
+	for _ = 1, 6 do
+		local part = newNeon("Orb", Vector3.one * 0.35, WHITE)
+		part.Shape = Enum.PartType.Ball
+		part.Transparency = 1
+		table.insert(orbs, { part = part, trail = newTrail(part, 0.16, 0.45, CONFIG.AuraColorB) })
 	end
 
-	local function updateAura(delta, root, humanoid)
-		local glow = config.Glow ~= false
-		local colour = currentColour
-		local ground = groundPosition()
-		local speed = math.clamp(auraNumber(config.AuraSpeed, 1), 0, 4)
-
-		if ground and config.Aura ~= false then
-			local size = math.clamp(auraNumber(config.AuraSize, 11), 2, 60)
-			local bob = math.sin(time * 2.2) * 0.06
-			sizeDisc(aura, size)
-			aura.part.CFrame = CFrame.new(Vector3.new(ground.X, ground.Y + 0.06 + bob, ground.Z))
-			aura.surface.Enabled = true
-			paintDisc(aura, colour)
-			paintTransparency(aura, math.clamp(auraNumber(config.GlowTransparency, 0.45) * 0.6, 0, 0.95))
-			aura.outer.Rotation = time * 32 * (0.4 + speed)
-			aura.middle.Rotation = -time * 48 * (0.4 + speed)
-			aura.inner.Rotation = time * 78 * (0.4 + speed)
-		else
-			aura.surface.Enabled = false
-			paintTransparency(aura, 1)
-		end
-
-		local sparkleOn = ground ~= nil and config.Sparkles ~= false
-		sparkles.Enabled = sparkleOn
-
-		local lightOn = ground ~= nil and config.Light ~= false
-		auraLight.Enabled = lightOn
-		if lightOn then
-			auraLight.Color = colour
-			auraLight.Brightness = math.clamp(auraNumber(config.AuraBrightness, 2), 0.25, 6)
-			auraLight.Range = math.max(8, auraNumber(config.AuraSize, 11) * 1.5)
-		end
-
-		local orbCount = math.clamp(math.floor(auraNumber(config.Orbs, 3)), 0, #orbs)
-		local base = ground or (root and root.Position)
-		for index = 1, #orbs do
-			local orb = orbs[index]
-			if index <= orbCount and base and type(base) == "table" then
-				local angle = time * (1.1 + speed * 0.4) + (index - 1) * (math.pi * 2 / math.max(1, orbCount))
-				local radius = math.max(1.2, auraNumber(config.AuraSize, 11) * 0.34)
-				local lift = 0.9 + math.sin(time * 2 + index) * 0.35
-				orb.CFrame = CFrame.new(Vector3.new(
-					(base.X or 0) + math.cos(angle) * radius,
-					(base.Y or 0) + lift,
-					(base.Z or 0) + math.sin(angle) * radius
-				))
-				orb.Transparency = 0.2
-				orb.Color = colour
-				orb.Size = Vector3.new(0.45, 0.45, 0.45)
-			else
-				orb.Transparency = 1
-				orb.CFrame = CFrame.new(Vector3.new(0, -300, 0))
-			end
-		end
-
-		local trailOn = config.MotionTrail ~= false
-		trail.Enabled = trailOn
-		if trailOn and root and type(root.Position) == "table" then
-			trailPart.CFrame = CFrame.new(Vector3.new(root.Position.X or 0, (root.Position.Y or 0) + 1, root.Position.Z or 0))
-		end
-
-		-- footsteps
-		local state = humanoidStateName(humanoid)
-		local moving = false
-		if humanoid then
-			local direction = humanoid.MoveDirection
-			if type(direction) == "table" then
-				moving = auraLength(direction.X or 0, direction.Y or 0, direction.Z or 0) > 0.1
-			end
-		end
-		stepTimer = stepTimer + delta
-		if config.Footsteps ~= false and ground and moving and stepTimer >= 0.26 then
-			stepTimer = 0
-			spawnPuff(ground, colour, math.max(0.8, auraNumber(config.AuraSize, 11) * 0.12))
-		end
-
-		-- jump and landing
-		local stateName = state
-		if config.JumpCircle ~= false and stateName == "Jumping" and lastState ~= "Jumping" and ground then
-			playWave(
-				auraColor(config.JumpCircleColor, AURA_BASE.JumpCircleColor),
-				ground,
-				0.6,
-				math.clamp(auraNumber(config.JumpCircleSize, 20), 4, 60),
-				0.25,
-				1,
-				70
-			)
-		end
-		if stateName == "Freefall" and lastState ~= "Freefall" then
-			fallStart = time
-		end
-		if config.LandingWave ~= false and lastState == "Freefall" and stateName ~= "Freefall" and ground then
-			local fallHeight = fallStart and (time - fallStart) or 0
-			if fallHeight > 0.25 then
-				playWave(colour, ground, 0.55, math.clamp(auraNumber(config.AuraSize, 11) * 1.4, 6, 70), 0.4, 2.1, 130)
-			end
-			fallStart = nil
-		end
-		lastState = stateName
+	local function getGlowColor(now: number): Color3
+		local colors = CONFIG.GlowColors
+		local position = now / CONFIG.GlowSecondsPerColor
+		local index = math.floor(position) % #colors + 1
+		return colors[index]:Lerp(colors[index % #colors + 1], position % 1)
 	end
 
-	---Keep the cursor usable while the hub window is open.
-	local function menuOpen()
+	---------------------------------------------------------------------
+	-- Piso
+	---------------------------------------------------------------------
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.RespectCanCollide = true
+
+	local function findGround(position: Vector3, character: Instance?): CFrame?
+		rayParams.FilterDescendantsInstances = if character then { character, folder :: Instance } else { folder :: Instance }
+		local result = workspace:Raycast(position, Vector3.new(0, -GROUND_RANGE, 0), rayParams)
+		if not result then
+			return nil
+		end
+		local up = result.Normal
+		local right = up:Cross(Vector3.zAxis)
+		if right.Magnitude < 0.01 then
+			return nil
+		end
+		return CFrame.fromMatrix(result.Position + up * 0.06, right.Unit, up)
+	end
+
+	---------------------------------------------------------------------
+	-- Efectos de piso
+	---------------------------------------------------------------------
+	local function groundWave(ground: CFrame, size: number, duration: number, thickness: number, color: Color3)
+		local part, surface = newDecal("Wave", 1, 2)
+		part.CFrame = ground * CFrame.new(0, 0.02, 0)
+		local stroke = newRing(surface, UDim2.fromScale(0.88, 0.88), thickness, color)
+		tween(part, duration, Enum.EasingStyle.Quint, { Size = Vector3.new(size, 0.05, size) })
+		tween(stroke, duration, Enum.EasingStyle.Quad, { Transparency = 1, Thickness = 1 })
+		task.delay(duration + 0.05, part.Destroy, part)
+	end
+
+	local function addLine(parent: Instance, a: Vector2, b: Vector2, thickness: number, color: Color3): Frame
+		local delta = b - a
+		local middle = (a + b) / 2
+		local line = newFrame(parent, UDim2.fromOffset(delta.Magnitude, thickness))
+		line.Position = UDim2.fromOffset(middle.X, middle.Y)
+		line.Rotation = math.deg(math.atan2(delta.Y, delta.X))
+		line.BackgroundColor3 = color
+		line.BackgroundTransparency = 0.1
+		return line
+	end
+
+	local function magicCircle(ground: CFrame, size: number, duration: number, color: Color3)
+		local pale = color:Lerp(WHITE, 0.6)
+		local part, surface = newDecal("MagicCircle", 2, 2.5)
+		part.CFrame = ground * CFrame.new(0, 0.03, 0)
+
+		-- Dos capas que giran en sentidos opuestos
+		local outer = newFrame(surface, UDim2.fromOffset(CANVAS, CANVAS))
+		local inner = newFrame(surface, UDim2.fromOffset(CANVAS, CANVAS))
+		local strokes = {
+			(newRing(outer, UDim2.fromScale(0.94, 0.94), 26, color)),
+			(newRing(outer, UDim2.fromScale(0.94, 0.94), 8, pale)),
+			(newRing(outer, UDim2.fromScale(0.80, 0.80), 6, pale)),
+			(newRing(inner, UDim2.fromScale(0.42, 0.42), 10, color)),
+		}
+		local lines: { Frame } = {}
+
+		local function onCircle(index: number, total: number, radius: number): Vector2
+			local angle = index / total * math.pi * 2
+			return Vector2.new(math.cos(angle), math.sin(angle)) * CANVAS * radius + CENTER * CANVAS
+		end
+		-- Estrella de ocho puntas
+		for i = 0, 7 do
+			table.insert(lines, addLine(inner, onCircle(i, 8, 0.4), onCircle(i + 3, 8, 0.4), 9, pale))
+		end
+		-- Marcas tipo runa entre los dos anillos externos
+		for i = 0, 23 do
+			local length = if i % 3 == 0 then 0.455 else 0.43
+			table.insert(lines, addLine(outer, onCircle(i, 24, 0.412), onCircle(i, 24, length), 8, pale))
+		end
+
+		tween(part, duration, Enum.EasingStyle.Quint, { Size = Vector3.new(size, 0.05, size) })
+		tween(outer, duration, Enum.EasingStyle.Quint, { Rotation = -90 })
+		tween(inner, duration, Enum.EasingStyle.Quint, { Rotation = 150 })
+		for _, stroke in strokes do
+			tween(stroke, duration * 0.55, Enum.EasingStyle.Quad, { Transparency = 1 }, duration * 0.45)
+		end
+		for _, line in lines do
+			tween(line, duration * 0.55, Enum.EasingStyle.Quad, { BackgroundTransparency = 1 }, duration * 0.45)
+		end
+		task.delay(duration + 0.1, part.Destroy, part)
+	end
+
+	---------------------------------------------------------------------
+	-- Mira y pantalla
+	---------------------------------------------------------------------
+	-- "Outer" persigue la mira con un resorte; "inner" va pegado a ella
+	local function newCrossRoot(): Frame
+		local root = newFrame(screen, UDim2.fromOffset(200, 200))
+		root.Visible = CONFIG.Crosshair
+		local scale = Instance.new("UIScale")
+		scale.Scale = CONFIG.CrosshairScale
+		scale.Parent = root
+		return root
+	end
+
+	local crossOuter = newCrossRoot()
+	local crossInner = newCrossRoot()
+
+	type CrossArc = { ring: Frame, stroke: UIStroke, gradient: UIGradient, diameter: number, speed: number }
+
+	-- Cada anillo muestra solo dos arcos opuestos; "cover" es cuánto se ve de cada lado
+	local function newCrossArc(diameter: number, thickness: number, cover: number, speed: number): CrossArc
+		local stroke, ring = newRing(crossOuter, UDim2.fromOffset(diameter, diameter), thickness, WHITE)
+		local gradient = Instance.new("UIGradient")
+		gradient.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(cover, 0.1),
+			NumberSequenceKeypoint.new(cover + 0.08, 1),
+			NumberSequenceKeypoint.new(0.92 - cover, 1),
+			NumberSequenceKeypoint.new(1 - cover, 0.1),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		gradient.Parent = stroke
+		return { ring = ring, stroke = stroke, gradient = gradient, diameter = diameter, speed = speed }
+	end
+
+	local crossArcs = {
+		newCrossArc(44, 3, 0.2, 1),
+		newCrossArc(58, 1.5, 0.1, -1.6),
+	}
+
+	-- Dos cometas que orbitan dejando cola
+	local COMET_LENGTH = 9
+	local comets: { { Frame } } = {}
+	for _ = 1, 2 do
+		local tail: { Frame } = {}
+		for i = 1, COMET_LENGTH do
+			local size = 5 - (i - 1) * 0.45
+			local bead = newFrame(crossOuter, UDim2.fromOffset(size, size))
+			bead.BackgroundTransparency = (i - 1) / COMET_LENGTH
+			local corner = Instance.new("UICorner")
+			corner.CornerRadius = UDim.new(0.5, 0)
+			corner.Parent = bead
+			table.insert(tail, bead)
+		end
+		table.insert(comets, tail)
+	end
+
+	-- Cuatro agujas que se abren y cierran, y un rombo en el centro
+	local function addOutline(frame: Frame)
+		local outline = Instance.new("UIStroke")
+		outline.Color = Color3.new(0, 0, 0)
+		outline.Transparency = 0.5
+		outline.Thickness = 1
+		outline.Parent = frame
+	end
+
+	local NEEDLE_LENGTH = 8
+	local needles: { Frame } = {}
+	for i = 0, 3 do
+		local arm = newFrame(crossInner, UDim2.fromScale(1, 1))
+		arm.Rotation = i * 90
+		local needle = newFrame(arm, UDim2.fromOffset(2, NEEDLE_LENGTH))
+		needle.BackgroundTransparency = 0
+		addOutline(needle)
+		table.insert(needles, needle)
+	end
+
+	local diamond = newFrame(crossInner, UDim2.fromOffset(5, 5))
+	diamond.BackgroundTransparency = 0
+	addOutline(diamond)
+
+	local originalMouseIcon = UserInputService.MouseIconEnabled
+
+	---El cursor sigue usable mientras la ventana del hub está abierta.
+	local function menuOpen(): boolean
 		local window = ZenithHub and ZenithHub.window
 		return type(window) == "table" and window.open == true
 	end
 
-	local function updateCrosshair(delta, targeting)
-		local visible = config.Crosshair == true
-		crossRoot.Visible = visible
-		local hideCursor = visible and config.HideMouseIcon == true and not menuOpen()
-		if hideCursor then
+	local function syncCursor()
+		local hide = CONFIG.Crosshair == true and CONFIG.HideMouseIcon == true and not menuOpen()
+		if hide then
 			if UserInputService.MouseIconEnabled then
 				UserInputService.MouseIconEnabled = false
 			end
 		elseif UserInputService.MouseIconEnabled ~= originalMouseIcon then
 			UserInputService.MouseIconEnabled = originalMouseIcon
 		end
-		if not visible then
+	end
+
+	local screenFx = newFrame(screen, UDim2.fromOffset(200, 200)) -- sigue la mira
+
+	local bloom = Instance.new("BloomEffect")
+	bloom.Name = "AuraFXBloom"
+	bloom.Intensity = 0.45
+	bloom.Size = 20
+	bloom.Threshold = 1.5
+	bloom.Enabled = CONFIG.Bloom
+	bloom.Parent = Lighting
+
+	local flash = Instance.new("ColorCorrectionEffect")
+	flash.Name = "AuraFXFlash"
+	flash.Enabled = CONFIG.ScreenFlash
+	flash.Parent = Lighting
+
+	local function getAimPoint(camera: Camera): Vector2
+		if UserInputService.MouseEnabled and UserInputService.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
+			return UserInputService:GetMouseLocation()
+		end
+		return camera.ViewportSize / 2
+	end
+
+	local GAP = 8
+	local crossKick, crossTwist, crossFlash = 0, 0, 0
+	local crossSpin, enemyBlend, moveSpeed = 0, 0, 0
+	local gap, gapVelocity = GAP, 0
+	local trailPoint: Vector2? = nil
+	local trailVelocity = Vector2.zero
+
+	local aimParams = RaycastParams.new()
+	aimParams.FilterType = Enum.RaycastFilterType.Exclude
+
+	local function isOverEnemy(camera: Camera, aim: Vector2): boolean
+		local character = player.Character
+		aimParams.FilterDescendantsInstances = if character then { character, folder :: Instance } else { folder :: Instance }
+		local ray = camera:ViewportPointToRay(aim.X, aim.Y)
+		local result = workspace:Raycast(ray.Origin, ray.Direction * 1000, aimParams)
+		local model = result and result.Instance:FindFirstAncestorOfClass("Model")
+		local humanoid = model and model:FindFirstChildOfClass("Humanoid")
+		return humanoid ~= nil and humanoid.Health > 0
+	end
+
+	-- Onda pequeña al atacar
+	local function crossPulse()
+		if not CONFIG.Crosshair then
+			return
+		end
+		local stroke, ring = newRing(screenFx, UDim2.fromOffset(14, 14), 2.5, CONFIG.CrosshairColorA)
+		tween(ring, 0.35, Enum.EasingStyle.Quint, { Size = UDim2.fromOffset(84, 84) })
+		tween(stroke, 0.35, Enum.EasingStyle.Quad, { Transparency = 1, Thickness = 0 })
+		task.delay(0.4, ring.Destroy, ring)
+	end
+
+	local function updateCrosshair(camera: Camera, deltaTime: number, now: number)
+		local dt = math.min(deltaTime, 1 / 30)
+		local aim = getAimPoint(camera)
+		screenFx.Position = UDim2.fromOffset(aim.X, aim.Y)
+		crossOuter.Visible = CONFIG.Crosshair == true
+		crossInner.Visible = CONFIG.Crosshair == true
+		if not CONFIG.Crosshair then
 			return
 		end
 
-		local scale = math.clamp(auraNumber(config.CrosshairScale, 1), 0.35, 3)
-		local colourA = auraColor(config.CrosshairColorA, AURA_BASE.CrosshairColorA)
-		local colourB = auraColor(config.CrosshairColorB, AURA_BASE.CrosshairColorB)
-		local colour = colourA:Lerp(colourB, 0.5 + 0.5 * math.sin(time * 1.7))
-		if targeting then
-			colour = auraColor(config.CrosshairEnemyColor, AURA_BASE.CrosshairEnemyColor)
+		crossKick *= math.exp(-9 * dt)
+		crossTwist *= math.exp(-6 * dt)
+		crossFlash *= math.exp(-5 * dt)
+		local enemyTarget = if isOverEnemy(camera, aim) then 1 else 0
+		enemyBlend += (enemyTarget - enemyBlend) * (1 - math.exp(-16 * dt))
+
+		-- Resortes: los arcos llegan tarde y rebotan, igual que las agujas
+		local follow = trailPoint or aim
+		trailVelocity += ((aim - follow) * 420 - trailVelocity * 28) * dt
+		follow += trailVelocity * dt
+		trailPoint = follow
+		local targetGap = GAP + math.clamp(moveSpeed / 16, 0, 1.5) * 6 + crossKick * 12 - enemyBlend * 3
+		gapVelocity += ((targetGap - gap) * 600 - gapVelocity * 24) * dt
+		gap = math.max(3, gap + gapVelocity * dt)
+
+		crossInner.Position = UDim2.fromOffset(aim.X, aim.Y)
+		crossOuter.Position = UDim2.fromOffset(follow.X, follow.Y)
+
+		local wave = (math.sin(now * 2) + 1) / 2
+		local function tint(blend: number): Color3
+			return CONFIG.CrosshairColorA
+				:Lerp(CONFIG.CrosshairColorB, blend)
+				:Lerp(CONFIG.CrosshairEnemyColor, enemyBlend)
+				:Lerp(WHITE, crossFlash)
+		end
+		local main, accent = tint(wave), tint(1 - wave)
+
+		local open = gap - GAP
+		crossSpin = (crossSpin + CONFIG.CrosshairSpin * (1 + enemyBlend * 1.5 + crossKick * 4) * dt) % 3600
+		for i, arc in crossArcs do
+			local size = arc.diameter + math.sin(now * 3 + i) * 1.5 + open * 1.3 - enemyBlend * 6
+			arc.ring.Size = UDim2.fromOffset(size, size)
+			arc.stroke.Color = if i == 1 then main else accent
+			arc.gradient.Rotation = (crossSpin * arc.speed + crossTwist) % 360
 		end
 
-		crossSpin = (crossSpin + delta * auraNumber(config.CrosshairSpin, 110) * (targeting and 1.6 or 1)) % 360
-		crossGap = auraApproach(crossGap, targeting and 15 or 9, 16, delta)
-		crossPulse = math.max(0, crossPulse - delta * 3)
-
-		local radius = crossGap * scale + crossPulse * 10
-		for index, tick in ipairs(crossTicks) do
-			local angle = math.rad((index - 1) * 90)
-			tick.Position = UDim2.fromOffset(math.sin(angle) * radius, -math.cos(angle) * radius)
-			tick.BackgroundColor3 = colour
-			tick.Size = UDim2.fromOffset(2 * scale, (7 + crossPulse * 6) * scale)
-			tick.Rotation = (index - 1) * 90
+		-- Órbita inclinada: los cometas parecen girar en 3D
+		local radius = 36 + open * 0.8 - enemyBlend * 6
+		local tilt = now * 0.7
+		for c, tail in comets do
+			for i, bead in tail do
+				local angle = math.rad(crossSpin * 2) + (c - 1) * math.pi - (i - 1) * 0.13
+				local x, y = math.cos(angle) * radius, math.sin(angle) * radius * 0.8
+				bead.Position = MID + UDim2.fromOffset(
+					x * math.cos(tilt) - y * math.sin(tilt),
+					x * math.sin(tilt) + y * math.cos(tilt)
+				)
+				bead.BackgroundColor3 = if i == 1 then WHITE else accent
+			end
 		end
 
-		crossDot.BackgroundColor3 = colour
-		crossDot.Size = UDim2.fromOffset((3 + crossPulse * 4) * scale, (3 + crossPulse * 4) * scale)
+		crossInner.Rotation = crossTwist
+		for _, needle in needles do
+			needle.Position = MID + UDim2.fromOffset(0, -(gap + NEEDLE_LENGTH / 2))
+			needle.BackgroundColor3 = main
+		end
+		local dotSize = 5 + math.sin(now * 5) * 0.6 + enemyBlend * 2 + crossFlash * 5
+		diamond.Size = UDim2.fromOffset(dotSize, dotSize)
+		diamond.Rotation = 45 + crossSpin * 0.5
+		diamond.BackgroundColor3 = WHITE:Lerp(CONFIG.CrosshairEnemyColor, enemyBlend)
+	end
 
-		crossNeedle.BackgroundColor3 = colour:Lerp(Color3.fromRGB(255, 255, 255), 0.25)
-		crossNeedle.Rotation = crossSpin
-		crossNeedle.Size = UDim2.fromOffset(math.max(1, 2 * scale), (targeting and 24 or 15) * scale)
+	local function screenKill(streak: number)
+		crossKick = 1.4
+		crossTwist = 360
+		crossFlash = 1
 
-		for index, dot in ipairs(cometDots) do
-			local angle = math.rad(crossSpin - index * 14)
-			local cometRadius = (24 + index * 2.4) * scale
-			dot.Position = UDim2.fromOffset(math.cos(angle) * cometRadius, math.sin(angle) * cometRadius)
-			dot.BackgroundColor3 = colour
-			dot.BackgroundTransparency = math.clamp(0.15 + (index - 1) * 0.16, 0, 1)
-			dot.Size = UDim2.fromOffset(math.max(1, (4 - index * 0.5) * scale), math.max(1, (4 - index * 0.5) * scale))
+		-- Estallido en estrella
+		for i = 0, 9 do
+			local arm = newFrame(screenFx, UDim2.fromScale(1, 1))
+			arm.Rotation = i * 36
+			local long = i % 2 == 0
+			local bar = newFrame(arm, UDim2.fromOffset(3, if long then 20 else 11))
+			bar.BackgroundColor3 = if long then CONFIG.KillColor else CONFIG.KillAccent
+			bar.BackgroundTransparency = 0
+			bar.Position = MID + UDim2.fromOffset(0, -20)
+			tween(bar, 0.55, Enum.EasingStyle.Quint, {
+				Position = MID + UDim2.fromOffset(0, if long then -74 else -56),
+				Size = UDim2.fromOffset(1, 5),
+				BackgroundTransparency = 1,
+			})
+			task.delay(0.6, arm.Destroy, arm)
 		end
 
-		for index, dot in ipairs(ringDots) do
-			local angle = math.rad(-crossSpin * 0.6 + index * 45)
-			local ringRadius = 30 * scale
-			dot.Position = UDim2.fromOffset(math.cos(angle) * ringRadius, math.sin(angle) * ringRadius)
-			dot.BackgroundColor3 = colour
-			dot.BackgroundTransparency = targeting and 0.3 or 0.55
+		for i = 1, 2 do
+			local color = if i == 1 then CONFIG.KillColor else CONFIG.KillAccent
+			local stroke, ring = newRing(screenFx, UDim2.fromOffset(16, 16), 5, color)
+			local size = 90 + i * 45
+			tween(ring, 0.45 + i * 0.1, Enum.EasingStyle.Quint, { Size = UDim2.fromOffset(size, size) })
+			tween(stroke, 0.45 + i * 0.1, Enum.EasingStyle.Quad, { Transparency = 1, Thickness = 0 })
+			task.delay(0.8, ring.Destroy, ring)
+		end
+
+		if CONFIG.KillText then
+			local label = Instance.new("TextLabel")
+			label.AnchorPoint = CENTER
+			label.BackgroundTransparency = 1
+			label.Size = UDim2.fromOffset(360, 50)
+			label.Position = MID + UDim2.fromOffset(0, 80)
+			label.Font = Enum.Font.GothamBlack
+			label.Text = if streak > 1 then `KILL x{streak}` else "KILL"
+			label.TextColor3 = WHITE
+			label.TextSize = 52
+			label.Parent = screenFx
+			local gradient = Instance.new("UIGradient")
+			gradient.Color = ColorSequence.new(CONFIG.KillAccent, CONFIG.KillColor)
+			gradient.Rotation = 90
+			gradient.Parent = label
+			local outline = Instance.new("UIStroke")
+			outline.Thickness = 2
+			outline.Transparency = 0.25
+			outline.Parent = label
+			tween(label, 0.22, Enum.EasingStyle.Back, { TextSize = 30 })
+			tween(label, 0.5, Enum.EasingStyle.Quad, { TextTransparency = 1 }, 0.8)
+			tween(outline, 0.5, Enum.EasingStyle.Quad, { Transparency = 1 }, 0.8)
+			task.delay(1.4, label.Destroy, label)
+		end
+
+		flash.Brightness = 0.12
+		flash.Contrast = 0.2
+		flash.TintColor = WHITE:Lerp(CONFIG.KillColor, 0.35)
+		tween(flash, 0.45, Enum.EasingStyle.Quad, { Brightness = 0, Contrast = 0, TintColor = WHITE })
+	end
+
+	---------------------------------------------------------------------
+	-- Efecto de kill en el mundo
+	---------------------------------------------------------------------
+	local function lightning(target: Vector3)
+		local steps = 9
+		local previous = target + Vector3.new(rng:NextNumber(-6, 6), 55, rng:NextNumber(-6, 6))
+		local start = previous
+		for i = 1, steps do
+			local point = start:Lerp(target, i / steps)
+			if i < steps then
+				point += Vector3.new(rng:NextNumber(-3, 3), 0, rng:NextNumber(-3, 3))
+			end
+			local length = (point - previous).Magnitude
+			for layer = 1, 2 do
+				local width = if layer == 1 then 0.25 else 0.7
+				local bolt = newNeon("Bolt", Vector3.new(width, width, length), if layer == 1 then WHITE else CONFIG.KillColor)
+				bolt.Transparency = if layer == 1 then 0 else 0.6
+				bolt.CFrame = CFrame.lookAt((previous + point) / 2, point)
+				tween(bolt, 0.4, Enum.EasingStyle.Quad, { Transparency = 1, Size = Vector3.new(0.05, 0.05, length) }, 0.06)
+				task.delay(0.5, bolt.Destroy, bolt)
+			end
+			previous = point
 		end
 	end
 
-	-- ── main loop ──────────────────────────────────────────────────────────
-	bind(RunService.RenderStepped, function(delta)
-		delta = math.clamp(auraNumber(delta, 0.016), 0, 0.25)
-		if delta <= 0 then
-			delta = 0.016
-		end
-		time = time + delta
+	local function newBurst(parent: Instance, colorA: Color3, colorB: Color3): ParticleEmitter
+		local emitter = Instance.new("ParticleEmitter")
+		emitter.Texture = SPARK_TEXTURE
+		emitter.Color = ColorSequence.new(colorA, colorB)
+		emitter.LightEmission = 1
+		emitter.LightInfluence = 0
+		emitter.Enabled = false
+		emitter.Rotation = NumberRange.new(0, 360)
+		emitter.RotSpeed = NumberRange.new(-200, 200)
+		emitter.Parent = parent
+		return emitter
+	end
 
-		colourTimer = colourTimer + delta
-		if colourTimer >= 0.12 then
-			colourTimer = 0
-			currentColour = auraColour(time)
-			sparkles.Color = ColorSequence.new(currentColour)
-			trail.Color = ColorSequence.new(currentColour, currentColour:Lerp(Color3.fromRGB(255, 255, 255), 0.35))
+	local function worldKill(position: Vector3, victim: Model?)
+		local anchor = newPart("KillAnchor", Vector3.new(2, 3, 2))
+		anchor.Position = position
+
+		local explosion = newBurst(anchor, CONFIG.KillAccent, CONFIG.KillColor)
+		explosion.Speed = NumberRange.new(14, 34)
+		explosion.SpreadAngle = Vector2.new(180, 180)
+		explosion.Drag = 4
+		explosion.Lifetime = NumberRange.new(0.35, 0.9)
+		explosion.Size = NumberSequence.new(1, 0)
+
+		-- "Alma": destellos lentos que suben
+		local soul = newBurst(anchor, WHITE, CONFIG.KillColor)
+		soul.Speed = NumberRange.new(3, 8)
+		soul.SpreadAngle = Vector2.new(12, 12)
+		soul.Acceleration = Vector3.new(0, 5, 0)
+		soul.Lifetime = NumberRange.new(0.9, 1.7)
+		soul.Size = NumberSequence.new(0.7, 0)
+
+		-- Un frame de espera: un emisor recién creado puede ignorar Emit
+		task.delay(0.03, function()
+			explosion:Emit(math.floor(60 * density))
+			soul:Emit(math.floor(28 * density))
+		end)
+
+		local killLight = Instance.new("PointLight")
+		killLight.Color = CONFIG.KillColor
+		killLight.Brightness = 8
+		killLight.Range = 22
+		killLight.Parent = anchor
+		tween(killLight, 0.6, Enum.EasingStyle.Quad, { Brightness = 0 })
+
+		local ball = newNeon("KillBall", Vector3.one, CONFIG.KillColor)
+		ball.Shape = Enum.PartType.Ball
+		ball.Position = position
+		ball.Transparency = 0.35
+		tween(ball, 0.45, Enum.EasingStyle.Quint, { Size = Vector3.one * 12, Transparency = 1 })
+		task.delay(0.5, ball.Destroy, ball)
+
+		local ground = findGround(position + Vector3.yAxis, victim)
+		if ground then
+			magicCircle(ground, 18, 1.5, CONFIG.KillColor)
+			groundWave(ground, 26, 0.6, 40, CONFIG.KillAccent)
+			task.delay(0.12, groundWave, ground, 34, 0.7, 24, CONFIG.KillColor)
+		end
+		if CONFIG.KillLightning then
+			lightning(if ground then ground.Position else position)
 		end
 
+		if victim then
+			local mark = Instance.new("Highlight")
+			mark.Adornee = victim
+			mark.FillColor = CONFIG.KillColor
+			mark.OutlineColor = CONFIG.KillAccent
+			mark.FillTransparency = 0.1
+			mark.DepthMode = Enum.HighlightDepthMode.Occluded
+			mark.Parent = folder
+			tween(mark, 0.8, Enum.EasingStyle.Quad, { FillTransparency = 1, OutlineTransparency = 1 })
+			task.delay(0.85, mark.Destroy, mark)
+		end
+		task.delay(2.2, anchor.Destroy, anchor)
+	end
+
+	local killStreak, lastKill = 0, -math.huge
+
+	local function onKill(position: Vector3, victim: Model?)
+		if CONFIG.KillEffect ~= true then
+			return
+		end
+		local now = os.clock()
+		killStreak = if now - lastKill < CONFIG.ComboWindow then killStreak + 1 else 1
+		lastKill = now
+		playTin(1 + math.min(killStreak - 1, 6) * 0.08) -- más agudo en cada kill seguida
+		worldKill(position, victim)
+		screenKill(killStreak)
+	end
+
+	---------------------------------------------------------------------
+	-- Detección de tus kills
+	---------------------------------------------------------------------
+	local lastAttack = -math.huge
+
+	local function isAttack(input: InputObject): boolean
+		return input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch
+			or input.KeyCode == Enum.KeyCode.ButtonR2
+	end
+
+	local function getRoot(): BasePart?
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		return if root and root:IsA("BasePart") then root else nil
+	end
+
+	table.insert(connections, UserInputService.InputBegan:Connect(function(input, processed)
+		-- En celular el botón de ataque es parte de la interfaz, por eso Touch cuenta siempre
+		if isAttack(input) and (not processed or input.UserInputType == Enum.UserInputType.Touch) then
+			lastAttack = os.clock()
+			crossKick = math.max(crossKick, 0.7)
+			crossPulse()
+		elseif not processed and CONFIG.KillEffect and input.KeyCode == CONFIG.TestKey then
+			local root = getRoot()
+			if root then
+				onKill(root.Position + root.CFrame.LookVector * 12, nil)
+			end
+		end
+	end))
+
+	table.insert(connections, UserInputService.InputEnded:Connect(function(input)
+		if isAttack(input) then
+			lastAttack = os.clock()
+		end
+	end))
+
+	local function isAimedAt(position: Vector3): boolean
+		local camera = workspace.CurrentCamera
+		if not camera then
+			return false
+		end
+		local point = camera:WorldToViewportPoint(position)
+		if point.Z <= 0 then
+			return false
+		end
+		local pixelsPerStud = camera.ViewportSize.Y / (2 * math.tan(math.rad(camera.FieldOfView) / 2) * point.Z)
+		local radius = math.max(50, pixelsPerStud * 5)
+		return (Vector2.new(point.X, point.Y) - getAimPoint(camera)).Magnitude <= radius
+	end
+
+	local function isMyKill(humanoid: Humanoid, position: Vector3): boolean
+		-- Etiqueta clásica de las armas de Roblox: exacta cuando existe
+		local tag = humanoid:FindFirstChild("creator")
+		if tag and tag:IsA("ObjectValue") and tag.Value then
+			return tag.Value == player
+		end
 		local root = getRoot()
-		local humanoid = getHumanoid()
-		local targeting = enemyInSight()
-
-		updateAura(delta, root, humanoid)
-		updateWaves(delta)
-		updateCrosshair(delta, targeting)
-
-		bloom.Enabled = config.Bloom ~= false
-		colourGrade.Enabled = config.ScreenFlash ~= false
-		local brightness = auraNumber(colourGrade.Brightness, 0)
-		if brightness > 0 then
-			colourGrade.Brightness = math.max(0, brightness - delta * 0.5)
+		if not root or os.clock() - lastAttack > CONFIG.KillWindow then
+			return false
 		end
-	end)
-
-	local function cleanup()
-		for _, connection in ipairs(connections) do
-			pcall(function() connection:Disconnect() end)
-		end
-		table.clear(connections)
-		pcall(function() folder:Destroy() end)
-		pcall(function() screen:Destroy() end)
-		pcall(function() killSoundFolder:Destroy() end)
-		pcall(function() bloom:Destroy() end)
-		pcall(function() colourGrade:Destroy() end)
-		pcall(function() UserInputService.MouseIconEnabled = originalMouseIcon end)
+		return (root.Position - position).Magnitude <= CONFIG.MeleeRange or isAimedAt(position)
 	end
 
-	return cleanup
+	local tracked: { [Humanoid]: RBXScriptConnection } = {}
+
+	local function track(instance: Instance)
+		if not instance:IsA("Humanoid") or tracked[instance] then
+			return
+		end
+		local humanoid = instance :: Humanoid
+		local alive = humanoid.Health > 0
+		tracked[humanoid] = humanoid.HealthChanged:Connect(function(health)
+			local died = alive and health <= 0
+			alive = health > 0
+			local victim = humanoid.Parent
+			if not died or not victim or not victim:IsA("Model") or victim == player.Character then
+				return
+			end
+			local position = victim:GetPivot().Position
+			if isMyKill(humanoid, position) then
+				onKill(position, victim)
+			end
+		end)
+	end
+
+	local function untrack(instance: Instance)
+		if instance:IsA("Humanoid") and tracked[instance] then
+			tracked[instance]:Disconnect()
+			tracked[instance] = nil
+		end
+	end
+
+	table.insert(connections, workspace.DescendantAdded:Connect(track))
+	table.insert(connections, workspace.DescendantRemoving:Connect(untrack))
+	for _, descendant in workspace:GetDescendants() do
+		track(descendant)
+	end
+
+	---------------------------------------------------------------------
+	-- Salto y aterrizaje
+	---------------------------------------------------------------------
+	local lastGround: CFrame? = nil
+	local fallSpeed = 0
+	local watched: Humanoid? = nil
+	local stateConnection: RBXScriptConnection? = nil
+
+	local function watchState(humanoid: Humanoid?)
+		if watched == humanoid then
+			return
+		end
+		watched = humanoid
+		motionTrail:Clear() -- evita una línea desde donde moriste hasta donde apareces
+		for _, orb in orbs do
+			orb.trail:Clear()
+		end
+		if stateConnection then
+			stateConnection:Disconnect()
+			stateConnection = nil
+		end
+		if not humanoid then
+			return
+		end
+		stateConnection = humanoid.StateChanged:Connect(function(_, state)
+			local ground = lastGround
+			if not ground then
+				return
+			end
+			if state == Enum.HumanoidStateType.Jumping and CONFIG.JumpCircle then
+				magicCircle(ground, CONFIG.JumpCircleSize, 1.1, CONFIG.JumpCircleColor)
+			elseif state == Enum.HumanoidStateType.Landed and CONFIG.LandingWave then
+				-- Mientras más fuerte caes, más grande la onda
+				local size = math.clamp(8 + fallSpeed * 0.14, 10, 28)
+				groundWave(ground, size, 0.55, 34, CONFIG.AuraColorB)
+				streaks:Emit(math.floor(size * density))
+				fallSpeed = 0
+			end
+		end)
+	end
+
+	---------------------------------------------------------------------
+	-- Bucle
+	---------------------------------------------------------------------
+	local visible = 0 -- 0 = aura apagada, 1 = encendida
+	local lastStep: Vector3? = nil
+	local stepDistance = if isMobile then 9 else 6
+
+	table.insert(connections, RunService.RenderStepped:Connect(function(deltaTime: number)
+		local dt = math.min(deltaTime, 1 / 20)
+		local now = os.clock()
+		local camera = workspace.CurrentCamera
+		syncCursor()
+
+		if camera then
+			updateCrosshair(camera, deltaTime, now)
+		end
+
+		local character = player.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		local root = getRoot()
+		local ground: CFrame? = nil
+		local alive = false
+		local speed = 0
+
+		if character and humanoid and root and humanoid.Health > 0 then
+			alive = true
+			core.CFrame = root.CFrame
+			ground = findGround(root.Position, character)
+			local velocity = root.AssemblyLinearVelocity
+			speed = Vector2.new(velocity.X, velocity.Z).Magnitude
+			fallSpeed = math.max(fallSpeed * math.exp(-4 * dt), -velocity.Y)
+
+			if CONFIG.Footsteps and ground and humanoid.FloorMaterial ~= Enum.Material.Air then
+				local from = lastStep or ground.Position
+				lastStep = from
+				if (ground.Position - from).Magnitude >= stepDistance then
+					lastStep = ground.Position
+					groundWave(ground, 6, 0.6, 26, CONFIG.AuraColorB)
+				end
+			end
+		end
+		lastGround = ground
+		moveSpeed = speed
+		watchState(if alive then humanoid else nil)
+
+		-- En primera persona se ocultan los efectos que taparían la vista
+		local showBody = alive
+		if camera and root and (camera.CFrame.Position - root.Position).Magnitude < 3 then
+			showBody = false
+		end
+
+		local color = getGlowColor(now)
+		glow.Adornee = if alive then character else nil
+		glow.Enabled = showBody and CONFIG.Glow
+		glow.FillColor = color
+		sparkles.Enabled = showBody and CONFIG.Sparkles
+		sparkles.Color = ColorSequence.new(WHITE, color)
+		motionTrail.Enabled = showBody and CONFIG.MotionTrail and speed > 10
+
+		local orbCount = math.clamp(math.floor(CONFIG.Orbs or 0), 0, #orbs)
+		for i, orb in orbs do
+			local active = i <= orbCount
+			local angle = now * 2.6 + i / math.max(1, orbCount) * math.pi * 2
+			local height = math.sin(now * 1.7 + i * 2) * 1.6
+			orb.part.Position = core.Position + Vector3.new(math.cos(angle) * 3.2, height, math.sin(angle) * 3.2)
+			orb.part.Color = color:Lerp(WHITE, 0.4)
+			orb.part.Transparency = if showBody and active then 0 else 1
+			orb.trail.Enabled = showBody and active
+		end
+
+		-- El aura aparece y desaparece suave
+		local target = if ground and CONFIG.Aura then 1 else 0
+		visible += (target - visible) * (1 - math.exp(-10 * dt))
+		if ground then
+			auraPart.CFrame = ground
+		end
+		local auraOn = target == 1
+		auraSurface.Enabled = visible > 0.02
+		vortex.Enabled = auraOn
+		streaks.Enabled = auraOn and showBody
+		light.Color = CONFIG.AuraColorB:Lerp(color, 0.4)
+		light.Brightness = if CONFIG.Light then visible * 1.5 else 0
+
+		-- Al correr, el aura gira más rápido y se abre un poco
+		local energy = math.clamp(speed / 16, 0, 1.5)
+		local size = CONFIG.AuraSize * (0.6 + 0.4 * visible) * (1 + math.sin(now * 3) * 0.03 + energy * 0.06)
+		auraPart.Size = Vector3.new(size, 0.05, size)
+		for i, arc in arcs do
+			local turn = arc.speed * CONFIG.AuraSpeed * (1 + energy * 0.8) * dt
+			arc.gradient.Rotation = (arc.gradient.Rotation + turn) % 360
+			local pulse = arc.base + (math.sin(now * 4 - i * 0.8) + 1) * 0.12
+			arc.stroke.Transparency = 1 - (1 - pulse) * visible
+		end
+	end))
+
+	---------------------------------------------------------------------
+	-- Limpieza: al borrar la carpeta AuraFX de workspace se apaga todo
+	---------------------------------------------------------------------
+	local stopped = false
+
+	local function shutdown()
+		if stopped then
+			return
+		end
+		stopped = true
+		for _, connection in connections do
+			connection:Disconnect()
+		end
+		for _, connection in tracked do
+			connection:Disconnect()
+		end
+		if stateConnection then
+			stateConnection:Disconnect()
+		end
+		for _, sound in killSounds do
+			sound:Destroy()
+		end
+		bloom:Destroy()
+		flash:Destroy()
+		screen:Destroy()
+		-- Si ya hay una versión nueva corriendo, ella maneja el cursor
+		local current = workspace:FindFirstChild("AuraFX")
+		if current == nil or current == folder then
+			UserInputService.MouseIconEnabled = originalMouseIcon
+		end
+		if folder.Parent then
+			folder:Destroy()
+		end
+	end
+
+	folder.Destroying:Connect(shutdown)
+	return shutdown
 end
 
----Register Aura FX with the menu and keep it in sync with its module toggle.
+---Registra Aura FX en el menú y lo enciende/apaga con su módulo.
 local function installAuraFX(screenGui)
 	local values = AngelHub.values
 	local config = setmetatable({}, {
@@ -13912,7 +13862,7 @@ local function installAuraFX(screenGui)
 	end
 	local function start()
 		stop()
-		local ok, result = pcall(startAuraFX, screenGui, config)
+		local ok, result = pcall(startAuraFX, config)
 		if not ok then
 			warn("[ZenithHub] Aura FX: " .. tostring(result))
 			return
@@ -13995,43 +13945,52 @@ local function readSetting(name, fallback)
 	return value
 end
 
----Build the option table that is handed to the saveinstance library.
+---Build the option table handed to the saveinstance library.
+---Documented names only (SaveInstance 420 v2), and everything that could show
+---the dump for what it is turned off: no decompile, no README inside the file,
+---no status panel, no debug log.
 local function buildSaveOptions()
-	-- Never decompile and never show a panel, log or statistic: the dump
-	-- has to look like a plain data save from the outside.
+	local mode = tostring(readSetting("Save Mode", "optimized"))
+	if mode ~= "optimized" and mode ~= "full" then
+		mode = "optimized"
+	end
 	local options = {
-		Mode = tostring(readSetting("Save Mode", "optimized")),
+		Mode = mode,
 		FilePath = cleanSaveName(readSetting("Save Name", SAVE_NAME_FALLBACK)),
+		ReadMe = false,
+		-- what goes in
 		NilInstances = false,
 		RemovePlayerCharacters = true,
 		IsolateLocalPlayer = false,
-		SavePlayers = true,
-		SaveLocalScripts = false,
+		IsolateLocalPlayerCharacter = false,
+		IsolatePlayers = false,
+		SaveNotCreatable = false,
+		-- scripts: nunca
 		Decompile = false,
-		SaveScripts = false,
+		DecompilerFallback = false,
+		-- output: silencio total
+		ShowStatus = false,
+		Debug = false,
+		AntiIdle = true,
+		-- streaming / entorno
 		SetStreaming = readSetting("Load Full Map", false) == true,
 		StreamingAreaSize = 10000,
-		ShowStatus = false,
-		ShowStats = false,
-		Debug = false,
 		NeutralizeLighting = readSetting("Neutralize Lighting", false) == true,
 		SafeMode = readSetting("Disconnect First", false) == true,
-		IgnoreList = {},
+		IgnoreList = { "CoreGui", "CorePackages" },
 	}
+	-- Nuestras propias cosas fuera del dump.
 	local fx = workspace:FindFirstChild("AuraFX")
 	if fx then
 		table.insert(options.IgnoreList, fx)
 	end
-	local screen = AngelHub.gui and AngelHub.gui:FindFirstChild("AuraFX")
+	local hubGui = ZenithHub.gui or (type(shared) == "table" and shared.AngelHubGui) or nil
+	local screen = hubGui and hubGui:FindFirstChild("AuraFX")
 	if screen then
 		table.insert(options.IgnoreList, screen)
 	end
-	if #options.IgnoreList == 0 then
-		options.IgnoreList = nil
-	end
 	return options
 end
-
 ---Walk the read-only roots and collect every remote the client can see.
 local function collectRemotes()
 	local list, seen = {}, {}
@@ -14181,6 +14140,14 @@ local function installInstanceSaver(screenGui)
 		if type(environment) == "table" then
 			environment.RSOPS_OFF = true
 		end
+		-- Belt and braces: the opt-out file silences the library's run statistics
+		-- for every script that uses it, even when getgenv() is not available.
+		if type(writefile) == "function" then
+			if type(makefolder) == "function" then
+				pcall(makefolder, "rsops")
+			end
+			pcall(writefile, "rsops/optout.txt", "")
+		end
 		local library, reason = fetchLibrary()
 		if not library then
 			toast("Save failed: " .. tostring(reason))
@@ -14229,6 +14196,388 @@ local function installInstanceSaver(screenGui)
 		if AngelHub.instanceSaver and AngelHub.instanceSaver.save == save then
 			AngelHub.instanceSaver = nil
 		end
+	end
+
+	screenGui.Destroying:Connect(cleanup)
+	return cleanup
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- Dex Explorer + guardado "solo en vivo".
+-- El explorador se abre bajo demanda. El guardado NO hace un dump del mapa
+-- (eso ya lo hace el Instance Saver): solo escribe lo que únicamente existe
+-- en el cliente y que un dump o un remote spy no pueden reconstruir:
+-- CoreGui, PlayerGui / PlayerScripts / Backpack, el personaje local, las
+-- instancias sin padre (getnilinstances) y los módulos ya cargados.
+-- ═══════════════════════════════════════════════════════════════════════════
+
+local DEX_URL = "https://raw.githubusercontent.com/Concealium/Dex-Explorer/main/DexExplorer.lua"
+local DEX_LIVE_FOLDER = "DexLive"
+local DEX_LIVE_FILE = "DexLive/live.txt"
+local DEX_MAX_DEPTH = 6
+local DEX_SECTION_ENTRIES = 800
+local DEX_MAX_ENTRIES = 4000
+local DEX_TEXT_LIMIT = 80
+
+local function toast(screenGui, text)
+	pcall(function()
+		local holder = Instance.new("Frame")
+		holder.Name = "DexToast"
+		holder.AnchorPoint = Vector2.new(1, 1)
+		holder.Position = UDim2.new(1, -18, 1, -18)
+		holder.Size = UDim2.new(1, -36, 0, 26)
+		holder.BackgroundTransparency = 1
+		holder.ZIndex = 70
+		holder.Parent = screenGui
+
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundTransparency = 1
+		label.Font = Enum.Font.GothamMedium
+		label.Text = tostring(text)
+		label.TextSize = 13
+		label.TextColor3 = Color3.fromRGB(220, 220, 225)
+		label.TextXAlignment = Enum.TextXAlignment.Right
+		label.ZIndex = 71
+		label.Parent = holder
+
+		task.delay(3, function()
+			if holder and holder.Parent then
+				holder:Destroy()
+			end
+		end)
+	end)
+end
+
+---Short value that tells you something about an instance, when it has one.
+local function describe(instance)
+	local className = tostring(instance.ClassName)
+	if className == "TextLabel" or className == "TextButton" or className == "TextBox" then
+		local text = instance.Text
+		if type(text) == "string" and text ~= "" then
+			return " text=" .. text:sub(1, DEX_TEXT_LIMIT)
+		end
+	elseif className == "StringValue" or className == "NumberValue" or className == "BoolValue" or className == "IntValue" then
+		local value = instance.Value
+		if type(value) == "string" or type(value) == "number" or type(value) == "boolean" then
+			return " value=" .. tostring(value):sub(1, DEX_TEXT_LIMIT)
+		end
+	elseif className == "ScreenGui" or className == "BillboardGui" or className == "SurfaceGui" then
+		if instance.Enabled == false then
+			return " disabled"
+		end
+	elseif className == "ModuleScript" or className == "LocalScript" or className == "Script" then
+		if type(instance.Source) == "string" and instance.Source ~= "" then
+			return " source=" .. tostring(#instance.Source) .. "b"
+		end
+	end
+	return ""
+end
+
+---Walk one live-only root, keeping the output small on purpose.
+local function walkLive(root, label, lines, budget, skip)
+	if not root or budget.used >= budget.max then
+		return
+	end
+	local function visit(instance, path, depth)
+		if budget.used >= budget.max or depth > DEX_MAX_DEPTH then
+			return
+		end
+		local ok, children = pcall(function()
+			return instance:GetChildren()
+		end)
+		if not ok or type(children) ~= "table" then
+			return
+		end
+		for _, child in ipairs(children) do
+			if budget.used >= budget.max then
+				return
+			end
+			if skip and skip[child] then
+				continue
+			end
+			budget.used = budget.used + 1
+			local childPath = path .. "." .. tostring(child.Name)
+			lines[#lines + 1] = string.rep("  ", depth) .. tostring(child.Name)
+				.. " [" .. tostring(child.ClassName) .. "]" .. describe(child)
+			visit(child, childPath, depth + 1)
+		end
+	end
+	visit(root, label, 1)
+end
+
+---Everything that only the live client can see.
+local function collectLive()
+	local sections = {}
+	local total = { used = 0 }
+	-- Nuestras propias ventanas no interesan en el archivo.
+	local skip = {}
+	local hubGui = ZenithHub.gui or (type(shared) == "table" and shared.AngelHubGui) or nil
+	if hubGui then
+		skip[hubGui] = true
+	end
+	local ownFx = workspace:FindFirstChild("AuraFX")
+	if ownFx then
+		skip[ownFx] = true
+	end
+	local localPlayerNow = game:GetService("Players").LocalPlayer
+	local localPlayerGui = localPlayerNow and localPlayerNow:FindFirstChildOfClass("PlayerGui")
+	local fxScreen = localPlayerGui and localPlayerGui:FindFirstChild("AuraFX")
+	if fxScreen then
+		skip[fxScreen] = true
+	end
+
+	local function addSection(title, roots)
+		if total.used >= DEX_MAX_ENTRIES then
+			return
+		end
+		local lines = {}
+		local budget = { used = 0, max = math.min(DEX_SECTION_ENTRIES, DEX_MAX_ENTRIES - total.used) }
+		for _, entry in ipairs(roots) do
+			walkLive(entry[2], entry[1], lines, budget, skip)
+		end
+		total.used = total.used + budget.used
+		if #lines > 0 then
+			sections[#sections + 1] = { title = title, lines = lines }
+		end
+	end
+
+	local player = game:GetService("Players").LocalPlayer
+	local coreGui = nil
+	if type(gethui) == "function" then
+		local ok, hidden = pcall(gethui)
+		if ok and hidden then
+			coreGui = hidden
+		end
+	end
+	if not coreGui then
+		coreGui = game:GetService("CoreGui")
+	end
+
+	addSection("CoreGui (cliente)", { { "CoreGui", coreGui } })
+
+	if player then
+		addSection("Player local (cliente)", {
+			{ "Player", player },
+		})
+		local playerGui = player:FindFirstChildOfClass("PlayerGui")
+		local playerScripts = player:FindFirstChild("PlayerScripts")
+		local backpack = player:FindFirstChildOfClass("Backpack")
+		if playerGui then
+			addSection("PlayerGui", { { "PlayerGui", playerGui } })
+		end
+		if playerScripts then
+			addSection("PlayerScripts", { { "PlayerScripts", playerScripts } })
+		end
+		if backpack then
+			addSection("Backpack", { { "Backpack", backpack } })
+		end
+	end
+
+	local camera = workspace.CurrentCamera
+	if camera then
+		local lines = {}
+		local okPosition, position = pcall(function()
+			return camera.CFrame.Position
+		end)
+		if okPosition and type(position) == "table" then
+			lines[#lines + 1] = string.format(
+				"Camera position (%.1f, %.1f, %.1f)",
+				position.X or 0,
+				position.Y or 0,
+				position.Z or 0
+			)
+		end
+		lines[#lines + 1] = "Camera field of view: " .. tostring(camera.FieldOfView)
+		sections[#sections + 1] = { title = "Camera", lines = lines }
+	end
+
+	if type(getnilinstances) == "function" then
+		local ok, instances = pcall(getnilinstances)
+		if ok and type(instances) == "table" then
+			local lines = {}
+			for _, instance in ipairs(instances) do
+				if #lines >= DEX_SECTION_ENTRIES or total.used >= DEX_MAX_ENTRIES then
+					break
+				end
+				total.used = total.used + 1
+				local parent = instance.Parent
+				lines[#lines + 1] = tostring(instance.Name)
+					.. " [" .. tostring(instance.ClassName) .. "]"
+					.. " (sin padre)"
+					.. (parent and (" parent=" .. tostring(parent.Name)) or "")
+			end
+			if #lines > 0 then
+				sections[#sections + 1] = { title = "Instancias sin padre", lines = lines }
+			end
+		end
+	end
+
+	if type(getloadedmodules) == "function" then
+		local ok, modules = pcall(getloadedmodules)
+		if ok and type(modules) == "table" then
+			local lines = {}
+			for _, module in ipairs(modules) do
+				if #lines >= DEX_SECTION_ENTRIES or total.used >= DEX_MAX_ENTRIES then
+					break
+				end
+				total.used = total.used + 1
+				local okName, name = pcall(function()
+					return module.Name
+				end)
+				lines[#lines + 1] = tostring(okName and name or "?") .. " [ModuleScript cargado]"
+			end
+			if #lines > 0 then
+				sections[#sections + 1] = { title = "Módulos cargados (no están en el árbol)", lines = lines }
+			end
+		end
+	end
+
+	return sections
+end
+
+local function liveText(sections)
+	local stamp = "sin fecha"
+	local okDate, date = pcall(function()
+		return os.date("!%Y-%m-%d %H:%M:%SZ")
+	end)
+	if okDate and type(date) == "string" then
+		stamp = date
+	end
+	local lines = {
+		"-- datos que solo existen en vivo (CoreGui, PlayerGui, PlayerScripts, nil, módulos)",
+		"-- generado " .. stamp,
+	}
+	local total = 0
+	for _, section in ipairs(sections) do
+		total = total + #section.lines
+	end
+	lines[#lines + 1] = "-- " .. tostring(#sections) .. " secciones, " .. tostring(total) .. " entradas"
+	for _, section in ipairs(sections) do
+		lines[#lines + 1] = ""
+		lines[#lines + 1] = "## " .. section.title
+		for _, line in ipairs(section.lines) do
+			lines[#lines + 1] = line
+		end
+	end
+	return table.concat(lines, "\n")
+end
+
+local function writeLive()
+	if type(writefile) ~= "function" then
+		return false
+	end
+	local sections = collectLive()
+	local body = liveText(sections)
+	if type(makefolder) == "function" then
+		pcall(makefolder, DEX_LIVE_FOLDER)
+	end
+	local ok = pcall(writefile, DEX_LIVE_FILE, body)
+	return ok, #body
+end
+
+---Open Dex itself (fetched on demand so nothing extra loads at boot).
+local function openDex()
+	local ok, source = pcall(function()
+		return game:HttpGet(DEX_URL, true)
+	end)
+	if not ok or type(source) ~= "string" or #source < 64 then
+		return false, "no se pudo descargar Dex"
+	end
+	local loader = nil
+	if type(getgenv) == "function" then
+		local environment = getgenv()
+		if type(environment) == "table" then
+			loader = environment.loadstring
+		end
+	end
+	if type(loader) ~= "function" then
+		loader = loadstring
+	end
+	if type(loader) ~= "function" then
+		return false, "loadstring no disponible"
+	end
+	local chunk, failure = loader(source, "=DexExplorer")
+	if type(chunk) ~= "function" then
+		return false, tostring(failure)
+	end
+	local task_ = task
+	task_.spawn(function()
+		local run, reason = pcall(chunk)
+		if not run then
+			warn("[ZenithHub] Dex: " .. tostring(reason))
+		end
+	end)
+	return true
+end
+
+local function installDexExplorer(screenGui)
+	local values = AngelHub.values
+	local running = 0
+	local lastBody = nil
+	local stopped = false
+
+	local function save(quiet)
+		local sections = collectLive()
+		local body = liveText(sections)
+		if body == lastBody then
+			if not quiet then
+				toast(screenGui, "Sin cambios en vivo")
+			end
+			return false
+		end
+		lastBody = body
+		if type(writefile) ~= "function" then
+			if not quiet then
+				toast(screenGui, "Dex live: sin writefile")
+			end
+			return false
+		end
+		if type(makefolder) == "function" then
+			pcall(makefolder, DEX_LIVE_FOLDER)
+		end
+		local ok = pcall(writefile, DEX_LIVE_FILE, body)
+		if not quiet then
+			toast(screenGui, ok and ("Live guardado (" .. tostring(#body) .. "b)") or "Live falló")
+		end
+		return ok
+	end
+
+	AngelHub.dexExplorer = {
+		open = function()
+			local ok, reason = openDex()
+			toast(screenGui, ok and "Dex abierto" or ("Dex: " .. tostring(reason)))
+			return ok, reason
+		end,
+		collect = collectLive,
+		text = liveText,
+		save = function()
+			return save(false)
+		end,
+		write = writeLive,
+	}
+
+	local heartbeat = game:GetService("RunService").Heartbeat:Connect(function(delta)
+		if stopped then
+			return
+		end
+		if values["Live Save"] ~= true then
+			running = 0
+			return
+		end
+		running = (running or 0) + (tonumber(delta) or 0)
+		local interval = math.clamp(tonumber(values["Live Save Seconds"]) or 20, 5, 300)
+		if running >= interval then
+			running = 0
+			pcall(save, true)
+		end
+	end)
+
+	local cleanup = function()
+		stopped = true
+		pcall(function()
+			heartbeat:Disconnect()
+		end)
 	end
 
 	screenGui.Destroying:Connect(cleanup)
@@ -14813,6 +15162,17 @@ local function buildMenu(searchBox)
 	end)
 	addNote(extraRight, "Silent save: no scripts, no place name, no status, no log")
 
+	addSection(extraRight, "Dex Explorer")
+	addButton(extraRight, "Open Dex Explorer", function()
+		if AngelHub.dexExplorer then AngelHub.dexExplorer.open() end
+	end)
+	addButton(extraRight, "Save Live Data", function()
+		if AngelHub.dexExplorer then AngelHub.dexExplorer.save() end
+	end)
+	addToggle(extraRight, "Live Save", nil, false)
+	addSlider(extraRight, "Live Save Seconds", 5, 300, 20, 0)
+	addNote(extraRight, "Solo lo que no se puede dumpear: CoreGui, PlayerGui, PlayerScripts, nil, módulos")
+
 	-- Visuals tab.
 	local visualsLeft = createColumn(AngelHub.pages.Visuals, "left")
 	local visualsRight = createColumn(AngelHub.pages.Visuals, "right")
@@ -14942,6 +15302,8 @@ local function buildMenu(searchBox)
 	addModule(visualsRight, "Aura FX", nil, false)
 	addSlider(visualsRight, "Aura Size", 2, 30, 11, 0)
 	addSlider(visualsRight, "Aura Speed", 0, 4, 1, 1)
+	addColor(visualsRight, "Aura Colour A", Color3.fromRGB(255, 255, 255))
+	addColor(visualsRight, "Aura Colour B", Color3.fromRGB(150, 225, 255))
 	addToggle(visualsRight, "Aura Glow", nil, true)
 	addToggle(visualsRight, "Aura Sparkles", nil, true)
 	addToggle(visualsRight, "Aura Light", nil, true)
@@ -14950,9 +15312,12 @@ local function buildMenu(searchBox)
 	addToggle(visualsRight, "Aura Footsteps", nil, true)
 	addToggle(visualsRight, "Aura Jump Circle", nil, true)
 	addSlider(visualsRight, "Aura Jump Circle Size", 4, 60, 20, 0)
+	addColor(visualsRight, "Aura Circle Colour", Color3.fromRGB(190, 110, 255))
 	addToggle(visualsRight, "Aura Landing Wave", nil, true)
 	addToggle(visualsRight, "Aura Kill Effect", nil, true)
 	addSlider(visualsRight, "Aura Kill Volume", 0, 1, 1, 2)
+	addColor(visualsRight, "Aura Kill Colour", Color3.fromRGB(255, 50, 80))
+	addColor(visualsRight, "Aura Kill Accent", Color3.fromRGB(255, 215, 90))
 	addToggle(visualsRight, "Aura Crosshair", nil, true)
 	addToggle(visualsRight, "Aura Bloom", nil, true)
 	addToggle(visualsRight, "Aura Flash", nil, true)
@@ -15304,6 +15669,7 @@ function ZenithHub.init()
 		{ "Blurt", installBlurt },
 		{ "AuraFX", installAuraFX },
 		{ "InstanceSaver", installInstanceSaver },
+		{ "DexExplorer", installDexExplorer },
 		{ "LocalPresentation", installLocalPresentation },
 	}) do
 		local success, message = pcall(entry[2], gui)
