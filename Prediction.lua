@@ -21,7 +21,8 @@ local localPlayer = Players.LocalPlayer
 local config = {
 	enabled = false,
 	part = "Root", -- "Root" | "Head"
-	speed = 300, -- studs per second of the projectile
+	path = "Hitscan", -- "Hitscan" (instant ray, lead = network) | "Projectile"
+	speed = 300, -- studs per second, only used by "Projectile"
 	range = 250,
 	history = 0.35, -- seconds of samples used for the velocity fit
 	extraLead = 0, -- manual lead in milliseconds
@@ -158,9 +159,31 @@ local function interceptTime(origin, speed, position, velocity)
 	return nil
 end
 
+local function ping()
+	local ok, value = pcall(function()
+		return localPlayer:GetNetworkPing()
+	end)
+	if ok and type(value) == "number" and value > 0 then
+		return value
+	end
+	return nil
+end
+
+---Hitscan: the ray is instant, so the only lead is the round trip the server
+---takes to process it. Clamped like any sane implementation would.
+local function networkHorizon()
+	local travel = math.clamp(ping() or 0.08, 0.02, 0.3)
+	travel += math.max(0, config.extraLead) / 1000
+	return travel
+end
+
 ---Where and when to meet the body, from `origin`.
 local function leadPoint(origin, player, part)
 	local velocity = velocityOf(player, part)
+	if config.path == "Hitscan" then
+		local travel = networkHorizon()
+		return part.Position + velocity * travel, travel, velocity
+	end
 	local travel = interceptTime(origin, config.speed, part.Position, velocity) or 0
 	travel += math.max(0, config.extraLead) / 1000
 	return part.Position + velocity * travel, travel, velocity
@@ -199,7 +222,7 @@ local gui = make("ScreenGui", {
 local panel = make("Frame", {
 	Name = "Panel",
 	Position = UDim2.new(0, 24, 0, 140),
-	Size = UDim2.new(0, 214, 0, 196),
+	Size = UDim2.new(0, 214, 0, 220),
 	BackgroundColor3 = palette.panel,
 	BackgroundTransparency = 0.05,
 	BorderSizePixel = 0,
@@ -250,7 +273,7 @@ end
 local info = make("TextLabel", {
 	BackgroundTransparency = 1,
 	Position = UDim2.new(0, 10, 1, -46),
-	Size = UDim2.new(1, -20, 0, 38),
+	Size = UDim2.new(1, -20, 0, 40),
 	Font = Enum.Font.Gotham,
 	Text = "",
 	TextSize = 11,
@@ -293,15 +316,20 @@ local partRow = row(3, "Body: Root", function(button)
 	config.part = config.part == "Root" and "Head" or "Root"
 	button.Text = "Body: " .. config.part
 end)
-local speedRow = row(4, "Speed: 300", function(button)
+local pathRow = row(4, "Path: Hitscan", function(button)
+	config.path = config.path == "Hitscan" and "Projectile" or "Hitscan"
+	button.Text = "Path: " .. config.path
+	paint(button, config.path == "Projectile")
+end)
+local speedRow = row(5, "Speed: 300", function(button)
 	config.speed = next({150, 300, 600, 1200, 2500}, config.speed)
 	button.Text = "Speed: " .. tostring(config.speed)
 end)
-local rangeRow = row(5, "Range: 250", function(button)
+local rangeRow = row(6, "Range: 250", function(button)
 	config.range = next({50, 100, 250, 500, 1000}, config.range)
 	button.Text = "Range: " .. tostring(config.range)
 end)
-local extraRow = row(6, "Extra: 0 ms", function(button)
+local extraRow = row(7, "Extra: 0 ms", function(button)
 	config.extraLead = next({0, 25, 50, 75, 100, 150}, config.extraLead)
 	button.Text = "Extra: " .. tostring(config.extraLead) .. " ms"
 end)
@@ -426,16 +454,6 @@ local function nearest(origin)
 	return best, distance
 end
 
-local function ping()
-	local ok, value = pcall(function()
-		return localPlayer:GetNetworkPing()
-	end)
-	if ok and type(value) == "number" and value > 0 then
-		return value
-	end
-	return nil
-end
-
 local function step()
 	if not config.enabled then
 		clearDrawing()
@@ -463,9 +481,10 @@ local function step()
 	draw(origin, point)
 	local rtt = ping()
 	info.Text = string.format(
-		"%s · %d studs · lead %d ms\n%.1f studs/s%s",
+		"%s · %d studs · %s · lead %d ms\n%.1f studs/s%s",
 		tostring(target.Name),
 		math.floor(distance or 0),
+		config.path,
 		math.floor(travel * 1000 + 0.5),
 		velocity.Magnitude,
 		rtt and string.format(" · ping %d ms", math.floor(rtt * 1000 + 0.5)) or ""
