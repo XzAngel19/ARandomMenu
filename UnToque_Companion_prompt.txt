@@ -1,80 +1,89 @@
-Prompt para Claude AI Code (vibe-coding del modulo UnToque Companion).
-Pega esto y deja que Claude lo complete. No hace falta explicar nada.
+Prompt para Claude AI Code — completar un modulo de juego de Roblox.
+Pegalo y dejalo trabajar, no hace falta explicar nada.
 
 =========================================================================
-OBJETIVO
-Crear/terminar el modulo de juego src/games/UnToque/base.lua para el juego
-[FPS] Un toque (PlaceId 90568084448279). La red usa ByteNet sobre
-ReplicatedStorage.ByteNetReliable. NO uses nombres obvios como "silent aim",
-"aimbot" o "cheat": los features van con nombres discretos.
+PROYECTO: "UnToque Companion" (HUD de entrenamiento y practica)
+Juego: [FPS] Un toque, PlaceId 90568084448279. Es un FPS de Roblox.
+Red: el juego usa ByteNet sobre ReplicatedStorage.ByteNetReliable para
+enviar acciones. Queremos una pequeña utilidad visual y de practica que
+ayude a ver mejor la partida mientras entrenas en el rango.
 
-Estructura del modulo (ya existe un seed):
-  Module = { Name = "UnToque Companion", PlaceId = 90568084448279, ... }
-  Module.init(runtime) -> usa runtime.framework (state.framework) y
-  runtime.TaskManager. Crea las cards con
-  framework.Categories.<Cat>:CreateModule({...}) y :CreateToggle/:CreateSlider/:CreateDropdown.
-  Categorias validas: Combat, Render, World, Utilities.
-  Hook del disparo: reescribe WeaponPackets.useWeapon.send (guarda el original
-  en core.originalSend y restauralo en Module.destroy).
+OBJETIVO DEL MODULO
+Crear/terminar src/games/UnToque/base.lua. Ya existe un seed. El modulo
+debe registrar tarjetas en el menu usando:
+  framework.Categories.<Cat>:CreateModule({...})
+  y luego :CreateToggle / :CreateSlider / :CreateDropdown sobre la tarjeta.
+Categorias validas: Combat, Render, World, Utilities.
+El modulo recibe runtime en Module.init(runtime); usa runtime.framework
+(state.framework) y runtime.TaskManager.
 
-FEATURES A IMPLEMENTAR (nombres finales, discretos):
-  1. "Smart Cursor" (Combat): en el send, si weaponType ~= "Knife" y hay
-     objetivo, reescribe payload.hitResult/hitPart/position/direction al
-     Hitbox_Head del objetivo. Mantener key/timestamp/weaponType/origin intactos.
-  2. "Auto Pull" (Combat): si hay objetivo valido bajo crosshair y paso la
-     cadencia (~0.35s), simula click con VirtualInputManager.
-  3. "Blade Sweep" (Combat): con cuchillo equipado y bot a <= knifeRange, click.
-  4. "Quick Melee" (Combat): con cuchillo, si objetivo dentro de la caja frontal
-     5x3x4 (Camera:GetPartBoundsInBox(CFrame*CFrame.new(0,0,-2.5),Vector3.new(5,3,4))),
-     click. Cadencia ~1s.
-  5. "Priority Picker" (Combat): modo Crosshair/Closest/LowestHP + filtros
-     targetBots/targetPlayers. Usa CollectionService tag "Character".
-  6. "Flair" (Combat): forzar payload.was360=true / quickscope en el send.
-  7. "Roster View" (Render): tags sobre bots.
-  8. "Combatant Tags" (Render): tags sobre jugadores reales.
-  9. "Gear Tags" (Render): primaryWeapon/secondaryWeapon/knifeName por personaje.
- 10. "Status Tags" (Render): HP, holding weapon, BotsNearby, botChased,
-     tiempo desde lastShotPrimary.
- 11. "Bounds View" (Render): hacer visibles <model>/Hitbox_Bots/*
-     (Transparency/Color; restaurar al desactivar).
- Extras utiles: "Auto Deploy" (MainGamePackets.deploy.send) y
- "Auto Respawn" (MainGamePackets.respawn.send(true)).
+Lo que debe hacer el modulo (nombres finales, simples y claros):
+  1. "Reticle Helper" (Combat): pequeño asistente de mira. Cuando el
+     jugador dispara (el juego ya tiene su propio disparo), ajusta suavemente
+     el punto de impacto del disparo hacia el centro del objetivo visible mas
+     cercano al crosshair, usando su caja de hitbox (Hitbox_Head). No cambia
+     nada mas del disparo: conserva key, timestamp, weaponType y origin.
+  2. "Dry-Fire Trainer" (Combat): dispara solo cuando hay un objetivo valido
+     bajo el crosshair y paso la cadencia (~0.35s). Sirve para practicar el
+     timing de disparo.
+  3. "Melee Drill" (Combat): cuando llevas el cuchillo y hay un cuerpo a
+     corta distancia, hace el gesto de melee solo para practicar el rango.
+  4. "Close-Range Drill" (Combat): con cuchillo, si hay algo justo enfrente
+     (caja 5x3x4 frente a la camara) hace el melee de practica.
+  5. "Focus Mode" (Combat): elige a quién apuntar (Crosshair / Closest /
+     LowestHP) y filtros para incluir o no los "entrenadores" del rango.
+     Los combatientes del juego llevan el tag de CollectionService "Character".
+  6. "Style Badges" (Combat): activa banderitas de estilo en el disparo
+     (el juego puede o no usarlas, es solo cosmético de practica).
+  7. "Range Roster" (Render): muestra nombre sobre los entrenadores del rango.
+  8. "Nameplates" (Render): muestra nombre sobre los jugadores.
+  9. "Loadout Cards" (Render): muestra primary/secondary/knife de cada uno.
+ 10. "Vitals Readout" (Render): HP, arma en mano, y datos del rango como
+     "botsNearby", "chased", y hace cuanto disparo.
+ 11. "Collision Preview" (Render): hace visibles las cajas de colision
+     Hitbox_Bots (Transparency/Color) para entender dónde pegan los tiros;
+     se restauran al apagar.
+ Extras utiles: "Auto Deploy" (despliega solo) y "Auto Respawn" (reaparece solo).
 
-RECOMENDACIONES DE IMPLEMENTACION
- - Detectar bots: Players:FindFirstChild(model.Name)==nil y/o tiene Hitbox_Bots
-   o atributo BotsNearby/botChased. Los combatientes llevan tag "Character".
- - Hitboxes: <model>/Hitbox_Bots/Hitbox_Head (+ Torso/limbs). Apunta a Hitbox_Head.
- - No inventes la "key" del payload: conserva la del disparo original.
- - El antitamper del cliente solo compara cast.direction con la camara; no
-   tocar el objeto cast => reescribir payload.direction es seguro en cliente.
- - IDs de packet asignados por el server: usa siempre require(packets).send,
+IMPLEMENTACION (pistas tecnicas)
+ - Disparo: el juego envia WeaponPackets.useWeapon.send(payload). Haz hook
+   guardando el original en core.originalSend y restauralo en Module.destroy.
+   En el hook, si hay objetivo, reescribe payload.hitResult/hitPart/position/
+   direction hacia el Hitbox_Head del objetivo (direction = (pos - origin).Unit).
+   Mantén key/timestamp/weaponType/origin intactos del disparo original.
+ - Detectar entrenadores (bots): Players:FindFirstChild(model.Name)==nil y/o
+   tiene Hitbox_Bots o atributo BotsNearby/botChased. No son Players reales.
+ - Hitboxes: <modelo>/Hitbox_Bots/Hitbox_Head (+ Torso/limbs). Apunta a Hitbox_Head.
+ - La "key" del payload se inyecta en runtime; no la inventes, conserva la
+   del disparo original.
+ - El cliente solo compara cast.direction con la camara; si no tocas ese
+   objeto, reescribir payload.direction es seguro en cliente.
+ - Los IDs de packet los asigna el server; usa siempre require(packets).send,
    nunca hardcodees el u8.
- - El dano/validacion real los decide el server (no esta en el dump).
 
 =========================================================================
-REMOTES / PACKETS QUE NECESITAS (ReplicatedStorage.Common.Packets.*)
+REMOTES / PACKETS QUE USA EL JUEGO (ReplicatedStorage.Common.Packets.*)
  - WeaponPackets.useWeapon (C->S): { hitResult:inst, hitPart:inst, position:vec3,
      scoped:bool, was360:bool, quickscope:bool, weaponType:string, origin:vec3,
-     direction:vec3, timestamp:float64, key:string }   <- disparo de GUN y CUCHILLO
+     direction:vec3, timestamp:float64, key:string }
  - WeaponPackets.setCurrentWeapon (C->S): uint8  (1 Primary / 2 Secondary / 3 Knife)
  - MainGamePackets.deploy (C->S): nothing
  - MainGamePackets.respawn (C->S): bool
  - MainGamePackets.reset (C->S): { character:inst, deployed:bool }
  - InventoryPackets.equipPrimary / equipSecondary / equipKnife (C->S): string
  - BulletPackets.replicateShot (S->C): { shooter:inst, instance:optional(inst),
-     hitPoint:vec3, origin:vec3 }   (tracers de otros clientes)
+     hitPoint:vec3, origin:vec3 }
  - MainGamePackets.hitResult (S->C): { target:inst, killed:bool,
      bonus:{ headshot, ["360"], quickshot, longshot, midAir: bool } }
 
-DATOS DE PERSONAJE (atributos)
+ATRIBUTOS DE PERSONAJE
  primaryWeapon, secondaryWeapon, knifeName,
  currentWeapon (local) / currentWeaponServer (otros), deployed, usingKnife.
-Marcador: ReplicatedStorage.Values.Game.<nombre> -> kills/deaths/
- totalKills/totalDeaths (carpeta sin Player = bot en partida).
+Marcador del rango: ReplicatedStorage.Values.Game.<nombre> -> kills/deaths/
+ totalKills/totalDeaths (una carpeta sin Player = entrenador en partida).
 
-LIMITES
- - ServerScriptService viene vacio en el dump: spawn de bots, validacion de
-   useWeapon y dano real son INFERIDOS.
- - La "key" de useWeapon se inyecta en runtime; capturala del primer disparo
-   legitimo (no la fabriques).
+NOTAS
+ - El server decide el daño/validacion real; el cliente solo manda el impacto.
+ - Usa BillboardGui para los nombre/placas, parentado al HumanoidRootPart
+   con Adornee. Restaura todo en Module.destroy.
 =========================================================================
