@@ -139,7 +139,52 @@ Para exprimir esa mitad:
 
 ---
 
-## 6. Nota
+## 6. Modo stealth: sin nombre y sin rastro del juego
+
+`SaveInstanceStealth.lua` hace el dump con **decompile ON y todo ON**, pero:
+
+- **Telemetría apagada antes de cargar**: `getgenv().RSOPS_OFF = true` +
+  `rsops/optout.txt`. El 420 no reporta nada a robloxscripts.com.
+- **Sin ReflectionService**: `getgenv().__SaveInstance420NoReflection = true`
+  hace que el 420 use su snapshot interno en vez de `game:GetService("ReflectionService")`.
+  Es el mismo tipo de huella que `UGCValidationService`: un juego puede hacer
+  `game:FindService("ReflectionService")` y saber que hay un dumper. Con el flag,
+  ese servicio nunca se crea (pierdes alguna propiedad muy nueva; `Script.Source`
+  y `AttributesSerialize` siguen saliendo porque están en el snapshot).
+  En USSI el equivalente es `RiskyServicesDisabled = { UGC = true, Reflection = true, Encoding = true }`
+  (`Paranoid = true` en el script).
+- **Nombre neutro**: `Map_#######.rbxlx`. El 420 por defecto guarda
+  `"<nombre del juego> - <placeid> - <fecha UTC>"`; eso es exactamente lo que se
+  quita.
+- **Scrub del contenido** (lee el archivo, lo reescribe y borra el temporal):
+  - nombre del lugar, `PlaceId`, `GameId`, `CreatorId`, nombre del creador
+    (`GetProductInfo`) → `Game` / `0` / `Creator`;
+  - URLs, webhooks y dominios propios → `https://example.invalid`
+    (`ScrubLinks = true`);
+  - firmas del dumper: `SaveInstance420`, `SaveInstance 420`,
+    `UniversalSynSaveInstance` y la carpeta `ServerStorage.SaveInstance420`
+    donde el 420 mete los nil instances → `Extras`;
+  - `ExtraTokens = { "NombreInterno", "discord.gg/algo", "@autor" }` para
+    cualquier otra cadena que delate el juego.
+- **Verificación**: si algún token sobrevive al scrub (por ejemplo escapado en
+  el XML), escupe `[Stealth] quedan restos: ...` en vez de callarse.
+- **Limpieza**: borra el temporal y `SaveInstance420/` / `SaveInstance/` del
+  workspace del executor.
+
+Lo que **no** puede borrar (y conviene saber antes de creerse invisible):
+
+| Rastro | Por qué queda | Cómo se quita |
+| --- | --- | --- |
+| `rbxassetid://…` de texturas, sonidos, mallas, animaciones | Es el contenido del juego; quitarlo lo deja en gris | `ScrubAssets = true` (rompe visuales) o volver a subir los assets |
+| Nombres internos de modelos, carpetas, GUI y textos | Son parte del juego | `ExtraTokens` para los que conozcas |
+| Código decompilado con sus strings, endpoints y estilo | Es el juego | `ScrubLinks = true` ayuda; el resto es leerlo y reescribirlo |
+| Forma del mapa, `Lighting`, terreno | Geometría | Nada: es literalmente el juego |
+| Cabecera del decompiler (`-- Decompiled with …`) | La pone el decompiler | `gsub` a mano si molesta |
+
+Con eso, un archivo no dice **ni el nombre, ni el id, ni el creador, ni de dónde
+salió**; lo que sigue contando el juego es el juego en sí.
+
+## 7. Nota
 
 Todo esto es para estudiar y entender cómo está hecho un juego (y de paso
 aprender a proteger el tuyo). Volver a subir un lugar copiado es infracción de
