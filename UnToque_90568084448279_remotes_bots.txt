@@ -1,0 +1,510 @@
+================================================================================
+[FPS] UN TOQUE - REMOTES, BOTS, DISPARO DE GUN Y CUCHILLO
+PlaceId: 90568084448279 | ProServerPlaceId: 117562006130731
+Fuente: "[FPS] Un toque - 90568084448279 - 2026-12-27 23.05.37.rbxlx"
+(decompilado Potassium / SaveInstance420, dump del 2026-12-27)
+================================================================================
+
+NOTA IMPORTANTE SOBRE EL DUMP
+- El .rbxlx trae TODO el cliente (StarterPlayerScripts, ReplicatedStorage,
+  Common.Packets, Managers) pero NO trae el codigo del servidor:
+  ServerScriptService viene vacio. Todo lo de servidor (spawn de bots,
+  validacion del disparo, generacion de la "key") esta INFERIDO desde los
+  contratos del cliente. Lo inferido va marcado como [inferido].
+- Juego FFA (sin Teams; no hay instancias Team). Bots rellenan la partida.
+
+================================================================================
+1) ARQUITECTURA DE RED (lo primero que hay que entender)
+================================================================================
+El juego NO usa RemoteEvents clasicos por accion. Usa 3 librerias:
+
+a) ByteNet (networking binario)
+   - REMOTES FISICOS (los unicos que se tocan en la red):
+       ReplicatedStorage.ByteNetReliable    (RemoteEvent)
+       ReplicatedStorage.ByteNetUnreliable  (UnreliableRemoteEvent)
+   - Los packets se definen en ReplicatedStorage.Common.Packets.* con
+     ByteNet.defineNamespace("Nombre", function() return { packet = ... } end)
+   - Todos los packets del dump se definen sin campo de reliability =>
+     reliabilityType por defecto = "reliable" (ByteNet.packets.packet.lua).
+     El Unreliable existe pero ningun packet de estos lo marca.
+
+b) Replica (replicacion de tablas compartidas)
+   - REMOTES FISICOS en ReplicatedStorage.RemoteEvents:
+       ReplicaRequestData, ReplicaSet, ReplicaSetValues, ReplicaTableInsert,
+       ReplicaTableRemove, ReplicaWrite, ReplicaSignal, ReplicaParent,
+       ReplicaCreate, ReplicaBind, ReplicaDestroy (todos RemoteEvent)
+       ReplicaSignalUnreliable (UnreliableRemoteEvent)
+   - Token de datos del jugador: "PlayerData"
+     (DataManager._Constants.REPLICA_TOKEN_NAME = "PlayerData").
+     DataClient escucha ReplicaClient.OnNew("PlayerData") filtrando por
+     Tags.UserId == LocalPlayer.UserId, y RequestData() al entrar.
+     Claves que el cliente vigila con OnChange: currentWeapon, currentKnife.
+
+c) FastCastRedux (balas proyectil cosmeticas del cliente, ver seccion 4)
+d) ModuleLoader: ReplicatedStorage.ModuleLoader.LoadedEvent (RemoteEvent)
+   + StarterPlayerScripts.Start (LocalScript) que auto-inicializa todos los
+   ModuleScripts descendientes que tengan Init/Start, en orden de recorrido.
+
+================================================================================
+2) FORMATO WIRE DE ByteNet + PACKET IDs
+================================================================================
+- Cliente (process.client): cada packet.send() serializa en un buffer
+  global; al final del Heartbeat se hace UN solo disparo por tipo:
+      ByteNetReliable:FireServer(buffer, references)
+      ByteNetUnreliable:FireServer(buffer, references)
+  - buffer: por packet -> [u8 packetId][payload segun struct].
+  - references: tabla con las Instances de los campos ByteNet.inst,
+    EN EL ORDEN en que se escribieron. En el buffer el campo inst ocupa
+    un indice (placeholder) dentro de esa tabla.
+- TIPOS ByteNet (dataTypes/*): nothing, bool, string, vec2, vec3 (float32 x3),
+  cframe, inst (Instance via references), optional(inst), array(t),
+  struct({...}), map, buff, uint8, uint16, uint32, int8, int16, int32,
+  float32, float64, unknown.
+- PACKET IDs: los asigna el SERVIDOR con un contador global incremental
+  (namespaces/namespace.lua: u2 = u2 + 1 por packet, en el orden en que los
+  namespaces se requirean en el server) y los replica al cliente
+  (values.access(namespaceName):read()). El cliente NO los calcula solo.
+  => Nunca hardcodees el u8 id. En runtime se resuelven asi:
+      local packetIDs = require(ReplicatedStorage.Common.Components.ByteNet.namespaces.packetIDs)
+      local byId = packetIDs.ref()   -- tabla [idNumerico] = packetObject
+  => Para un menu es mucho mas facil hookear packet.send (objeto Luau)
+     que fabricar buffers a mano (ver snippet al final).
+
+================================================================================
+3) PACKETS COMPLETOS (namespace . packet -> direccion + payload)
+================================================================================
+C->S = cliente envia (packet.send en cliente). S->C = servidor envia
+(packet.listen en cliente). "sin uso en dump" = definido pero sin sender/
+listener en el cliente decompilado.
+
+--- WeaponPackets (ReplicatedStorage.Common.Packets.WeaponPackets) ---
+useWeapon        C->S  struct{ hitResult:inst, hitPart:inst, position:vec3,
+                               scoped:bool, was360:bool, quickscope:bool,
+                               weaponType:string, origin:vec3,
+                               direction:vec3, timestamp:float64, key:string }
+reload           C->S? string            [sin uso en el dump del cliente]
+startShoot       C->S? string            [sin uso en el dump del cliente]
+setCurrentWeapon C->S  uint8             1=Primary, 2=Secondary, 3=Knife
+
+--- BulletPackets (Common.Packets.Replication.BulletPackets) ---
+replicateShot    S->C  struct{ shooter:inst, instance:optional(inst),
+                               hitPoint:vec3, origin:vec3 }
+                 (EffectClient lo escucha: pinta el tracer de otros.
+                  Lee ademas p3.usingKnife que ya no esta en el struct.)
+shotResult       S->C? struct{ killed:inst, headshot:bool, sniped:bool,
+                               trickshot:bool, coins:int16, xp:int32 }
+                 [sin listener en el dump]
+                 OJO: el que SI escucha el cliente es MainGamePackets.hitResult.
+
+--- CharacterPackets (Common.Packets.Replication.CharacterReplicationPackets)
+updateCharacterPosition  struct{ time:float64, position:vec3 }
+                 [inferido C->S: NO tiene campo de personaje, es la posicion
+                  PROPIA del que envia. Sin sender ni listener en el dump.
+                  CharacterReplicationManager.Constants.NetUpdateRate = 24
+                  (Init de cliente vacio/stub) => ritmo de 24 Hz.]
+
+--- KillEffectPackets (Common.Packets.Replication.KillEffectPackets) ---
+replicateKillEffect S->C struct{ character:inst, cframe:cframe, effectName:string }
+
+--- MainGamePackets ---
+deploy       C->S  nothing                       (DeployClient.deploy())
+hitResult    S->C  struct{ target:inst, killed:bool,
+                           bonus:struct{ headshot:bool, "360":bool,
+                                          quickshot:bool, longshot:bool,
+                                          midAir:bool } }
+                                          (EffectClient: sonido + kill stats)
+voteMap      C->S  uint8
+voteGamemode C->S  uint8
+startVote    S->C  struct{ maps:array(string), gamemodes:array(string),
+                           positions:array(struct{ player:inst, folder:inst,
+                                                   kills:uint32, deaths:uint32 }) }
+updateVotes  S->C  struct{ index:uint8, voteCount:uint8, isMapVote:bool }
+respawn      C->S  bool                          (DeathScreenInterface)
+reset        C->S  struct{ character:inst, deployed:bool }  (ResetClient)
+
+--- InventoryPackets ---
+equipPrimary    C->S string (nombre del arma)
+equipSecondary  C->S string
+equipKnife      C->S string
+sellWeapon      C->S struct{ weaponType:string, weaponName:string }
+equipKillEffect C->S string   ("None" = quitar)
+equipNametag    C->S string   (tambien en NametagPackets.equipNametag)
+equipLeaveSkin  C->S uint8
+
+--- FeaturedPackets ---
+buyPistol    C->S struct{ index:uint8, useGem:bool }
+buySniper    C->S struct{ index:uint8, useGem:bool }
+buyKillEffect C->S struct{ name:string, useGem:bool }
+buyNametag   C->S struct{ name:string, useGem:bool }
+buySummerItem C->S uint8
+
+--- CasePackets (namespace "GameCasePackets") ---
+buyCase       C->S struct{ amount:uint8, caseName:string, currency:string }
+openCase      C->S string
+caseResult    S->C struct{ result:string, wasRefunded:bool }
+tryUseAd      C->S string
+collectAdCase C->S string
+
+--- QuestPackets ---     requestQuestUpdate C->S nothing
+                         claimDailyQuest C->S uint8, claimHourlyQuest C->S uint8
+--- BattlepassPackets --- claimItem C->S struct{ tierIndex:uint8, isPremiumTier:bool }
+                          onTierUp S->C struct{ tierIndex:uint8, reason:string }
+--- DailyRewardPackets --- claimReward C->S uint8
+--- PlaytimeRewardPackets - claimReward C->S uint32, claimSniperReward C->S nothing
+--- LevelRewardPackets --- claimLevelReward C->S uint32
+--- GroupRewardPackets --- claimReward C->S nothing
+--- InviteRewardPackets -- claimReward C->S nothing
+--- DeathPackets --------- claimFreeCase C->S nothing
+--- EconomyPackets ------- watchAdForMoney C->S nothing
+--- SettingPackets ------- setAimSensitivity C->S uint32, setSensitivity C->S uint32,
+                          setFieldOfView C->S uint32, setCrosshairSize C->S uint32,
+                          restoreSettings C->S nothing / S->C restoreSettings
+--- MobileInterfacePackets setMobileInterfaceButton C->S
+                          struct{ buttonName:string, buttonPosition:array(float32) }
+--- NametagPackets ------- equipNametag C->S string
+--- ProServerPackets ----- toProServers C->S nothing
+--- AdminPackets --------- warn S->C string
+--- ReportPackets -------- report C->S struct{ player:inst, reason:string, text:string }
+                          getReports C->S string, reportResult S->C array(struct{
+                            userId:string, whoReported:string, reason:string,
+                            text:string, placeId:string, serverJobId:string })
+                          closeReport C->S string
+                          teleportToReport C->S struct{ placeId:string, jobId:string }
+                          openReports S->C nothing
+
+================================================================================
+4) EL DISPARO DE LA GUN = WeaponPackets.useWeapon  (LA ACCION DE FIRE)
+================================================================================
+No hay un "FireServer de bala" directo: el disparo es el packet ByteNet
+WeaponPackets.useWeapon enviado por WeaponClient (StarterPlayerScripts.
+Start.Game.WeaponClient, funcion interna u26 creada en __setValues).
+
+PAYLOAD EXACTO (u51 en WeaponClient):
+  hitResult   inst    - Modelo alcanzado (personaje) o la instancia de la
+                        pared, o workspace si no dio nada.
+  hitPart     inst    - Parte concreta alcanzada (p.ej. Hitbox_Head).
+                        workspace = miss/expired.
+  position    vec3    - Punto de impacto (RaycastResult.Position).
+                        Miss: origin + direction * 750.
+  scoped      bool    - Si el jugador estaba scopeado (u14).
+  was360      bool    - Calculado del yaw acumulado (u22):
+                        deg(abs(yaw)) % 360 >= 330 o <= 30 => true.
+  quickscope  bool    - time() - momentoScope <= 0.1
+  weaponType  string  - "Primary" | "Secondary" | "Knife"
+                        (CharacterManager.getHoldingWeapon)
+  origin      vec3    - Head.Position del que dispara (NO la camara).
+  direction   vec3    - Camera.CFrame.LookVector en el momento del click.
+  timestamp   float64 - workspace:GetServerTimeNow()
+  key         string  - u44, primer argumento de WeaponClient.__setValues.
+                        El caller de __setValues NO esta en el dump
+                        (0 referencias en todo el cliente): la key se
+                        inyecta en runtime/boot [no verificable en el dump].
+                        Para un menu: captura la key real hookeando el
+                        send legitimo, NO la inventes.
+
+FLUJO (gun):
+  1. Guardas: tick()-ultimoDisparo >= 0.3 en el cliente, vivo, balas > 0
+     (si no es cuchillo), estado interno == "free".
+  2. Se construye el payload con origin/direction/timestamp/key.
+  3. WeaponManager.cast(origin, direction, DEFAULT_SPEED=3850,
+     DEFAULT_MAX_DISTANCE=1500, exclude={propioPersonaje}, callbacks,
+     false, false, false, bulletColor)
+     = FastCastRedux (proyectil simulado en cliente, sin aceleracion,
+     MaxDistance 1500, filtro Exclude + workspace.Effects).
+  4. RayHit: si el ancestro Model tiene Humanoid vivo (Health>0) y callback
+     onHitCharacter: hitResult=Modelo, hitPart=parte (si el hit fue en
+     accesorio Hat/Face se remapea a Hitbox_Head o Head), position=punto,
+     y guarda cast.direction = direction original (antitamper, ver abajo).
+     Si no es personaje: onHitWall -> hitResult=hitPart=instancia, position.
+     CastTerminating (sin hits): onExpired -> hitPart=hitResult=workspace,
+     position = origin + direction*750.
+  5. Un thread diferido espera a que hitPart != nil y ANTES de enviar
+     comprueba: si hitResult ~= workspace y cast.direction ~= LookVector
+     actual de la camara => ABORTA el envio (antitamper basico) y resta
+     contadores de disparos. Si pasa: useWeapon.send(payload).
+  6. En paralelo, segunda llamada a WeaponManager.cast desde
+     ViewmodelClient.getShootPoint() SOLO cosmetica (callback vacio,
+     ballistic tracer visible con bulletColor del arma).
+  7. Cadencia: task.wait(1/firerate) (datos del arma o DEFAULT_FIRERATE=2,
+     pistola DEFAULT_PISTOL_FIRERATE=4). Si balas==0: endScope + reload
+     a los 0.5s. Reload local: DEFAULT_RELOAD_TIME=0.75 (pistola 0.5).
+
+RECEPCION:
+- replicateShot (BulletPackets, S->todos): el resto de clientes pintan el
+  tracer. Origen visual: para otros, el hijo del shooter llamado como su
+  arma actual ("Primary"/"Secondary") -> su hijo ShootEffects.WorldPosition.
+  Si instance == workspace lo anula (sin marcador).
+- hitResult (MainGamePackets, S->shooter): sonido segun killed/headshot
+  + GameplayInterface.showKillStats({target,killed,bonus}).
+
+CONSTANTES WeaponManager.Constants:
+  KNIFE_MAX_DISTANCE=8, KNIFE_DAMAGE=100, KNIFE_SPEED=5000,
+  DEFAULT_MAX_DISTANCE=1500, DEFAULT_SPEED=3850,
+  DEFAULT_RELOAD_TIME=0.75, DEFAULT_PISTOL_RELOAD_TIME=0.5,
+  DEFAULT_MAGAZINE=1, DEFAULT_FIRERATE=2, DEFAULT_PISTOL_FIRERATE=4,
+  DEFAULT_PISTOL_DAMAGE=50, DEFAULT_DAMAGE=100.
+Datos por arma (WeaponManager._Weapons): magazine, firerate, damage,
+reloadTime, isPistol, rarity, reloadSound, fireSound, bulletColor.
+Ejemplos: AWP {mag 1, firerate 1, dmg 100, reload 1},
+Hunting Rifle/AK {mag 1, firerate 1, dmg 100, reload 0.75},
+Revolver/Blossom {isPistol} => dano 50, firerate 4, reload 0.5 por defecto.
+OJO: el dano REAL lo decide el servidor (no va en el payload); el cliente
+solo manda hitResult/hitPart y flags de bonus. Si el menu cambia el hit,
+el servidor presumiblemente valida weaponType/timestamp/key/distancia
+[validacion no visible en el dump].
+
+COMO APROVECHARLO DESDE UN MENU (silent aim equivalente):
+  Hookear WeaponPackets.useWeapon.send (require del modulo del juego).
+  Cuando el juego dispare de verdad, reescribir el payload ANTES del send
+  original conservando TODO lo demas (mismo objeto de payload):
+    payload.hitResult = modeloObjetivo
+    payload.hitPart   = objetivo:FindFirstChild("Hitbox_Head", true) o Head
+    payload.position  = payload.hitPart.Position
+    payload.direction = (payload.position - payload.origin).Unit
+    -- NO tocar: key, timestamp, weaponType, scoped, was360, quickscope
+  Asi el envio sigue siendo el legitimo (misma key, mismo buffer/references
+  de ByteNet, flush en Heartbeat intacto).
+
+================================================================================
+5) EL CUCHILLO = MISMO useWeapon, weaponType = "Knife"
+================================================================================
+No hay packet de cuchillo aparte para atacar. equipKnife (InventoryPackets)
+es solo inventario/equipar. El ataque tambien es WeaponPackets.useWeapon.
+
+FLUJO (WeaponClient, rama u47 = HoldingWeapon == "Knife"):
+  1. Reproduce la animacion Knives.Default_Shoot en el Humanoid propio.
+     Cadencia: task.wait(1) => 1 cuchillazo/segundo. KNIFE_DAMAGE=100.
+  2. Busqueda de objetivo cuerpo a cuerpo:
+       workspace:GetPartBoundsInBox(Camera.CFrame * CFrame.new(0,0,-2.5),
+                                    Vector3.new(5,3,4))
+     Es decir una caja de 5x3x4 frente a la camara (centro 2.5 studs delante).
+     Para cada parte: ancestro Model con Humanoid Health>0, SIN ForceField,
+     que no sea tu personaje, y HumanoidRootPart NO obstruido
+     (workspace:GetPartsObscuringTarget({hrpPos},
+        {tuPersonaje, Camera.Viewmodel, modeloObjetivo}) debe dar 0).
+     Quirk del original: hace break tras el PRIMER modelo valido que cumple
+     condiciones (aunque compara distancias, en la practica se queda con el
+     primero que pasa el filtro de obstruccion).
+  3. Si encuentra modelo (v55) y parte (v56):
+       hitResult = modelo, hitPart = parte del box,
+       position  = HumanoidRootPart.Position del objetivo.
+  4. Si NO encuentra nada: WeaponManager.rcast (hitscan instantaneo con
+     workspace:Raycast) desde Head.Position en la direccion de la camara,
+     speed KNIFE_SPEED=5000 (irrelevante en hitscan), maxDistance
+     KNIFE_MAX_DISTANCE=8, exclude {tuPersonaje}; callbacks rellenan
+     hitResult/hitPart/position igual que en gun; expired => workspace/750
+     como en gun (limitado por el maxDistance del raycast del paso 4).
+  5. Envio: el mismo useWeapon.send con weaponType="Knife".
+     (sin el check antitamper de direccion: eso es solo de la rama cast/
+     FastCast de gun, porque rcast no devuelve objeto cast.)
+  Extra: Attribute "usingKnife" (bool) en tu personaje mientras ataca con
+  cuchillo; bloquea el reload. CharacterManager.getHoldingWeapon devuelve
+  "Knife" => reload() retorna al instante.
+
+================================================================================
+6) BOTS: COMO SPAWNEAN [inferido, el server no esta en el dump]
+================================================================================
+Evidencia en el dump (captura en vivo): 9 modelos bot en Workspace +
+1 jugador (cafecitirikito, el que guardo el place) = 10 combatientes.
+GameManager.shouldUseBotsInRanks() devuelve true SIEMPRE (hardcodeado),
+y el scoreboard (GameManager.getPlayerPositions) incluye los hijos de
+ReplicatedStorage.Values.Game aunque no exista Player con ese nombre.
+=> Los bots rellenan TODAS las partidas, tambien ranked.
+
+SPAWN (inferido del contrato cliente):
+  1. En el deploy/round el servidor crea un Model de personaje R6 en
+     Workspace con nombre de bot (pool de nombres estilo usuario Roblox).
+  2. Lo equipa: meshes "Primary", "Secondary" y "Knife" como hijos del
+     modelo (con ShootEffects dentro del arma activa para tracers/sonido
+     de otros clientes), rig CharacterMesh x5 o rig custom, accesorios
+     aleatorios (pelo/gafas/gorros), Shirt/Pants/BodyColors, Script
+     "Animate" (con BindableFunction Animate.PlayEmote).
+  3. Le pone Folder "Hitbox_Bots" clonado de
+     ReplicatedStorage.Assets.Hitbox_Bots (ver hitboxes abajo),
+     Highlight "DeployHighlight" y, en algunos, ObjectValue
+     "LastHitPointer".
+  4. Le setea los atributos de personaje (abajo) y crea su carpeta de
+     marcador ReplicatedStorage.Values.Game/<NombreConElQueAparece>
+     con atributos kills/deaths/totalKills/totalDeaths (+ImageId en
+     algunos). La carpeta del jugador local lleva ademas totalLevel.
+  5. Movimiento: los bots son modelos del servidor; su CFrame se replica
+     de forma estandar. NO hay listener cliente de bots en el dump
+     (CharacterReplicationPackets.updateCharacterPosition no tiene campo
+     de personaje: es posicion propia C->S a 24 Hz [inferido]).
+
+BOTS DE LA CAPTURA (nombre: primaryWeapon / secondaryWeapon):
+  OrangeBaconHairNoob0 : Overclock Orange   / Flintlock
+  BlueGuest426         : Elf Super Blaster  / Toy Pistol
+  EpicNoodleGuy2       : Overclock Blue     / Desert Eagle
+  BrickMasterLeo4      : Deadeye Camo       / The Ray Gun
+  CoolDudeMason172     : Frost Hunter       / Mini-Scoped
+  PixelatedJay8        : Deadeye Arctic     / Silent 6-Shooter
+  FearBIocks           : Arctic Obliterator / Toy Pistol
+  Sytra317             : Rudolf's Revenge   / The Enforcer
+  SirTbh               : Shark              / The Patriot
+  (todos con knifeName = "Knife")
+
+ATRIBUTOS DEL MODELO BOT (descodificados del AttributesSerialize):
+  Comun de personaje (jugadores y bots):
+    deployed           bool   true mientras esta en partida
+    currentWeaponServer string "Primary"/"Secondary" (espejo server;
+                              en el propio jugador el cliente usa el
+                              atributo local "currentWeapon")
+    primaryWeapon      string nombre del arma primaria
+    secondaryWeapon    string nombre de la secundaria
+    knifeName          string nombre del cuchillo (puede faltar el default)
+  SOLO BOTS (la firma):
+    BotsNearby         float64  ej. 4.0 (bots cerca de el)
+    botChased          bool     si esta siendo perseguido
+    Image              float64  id de imagen de avatar (en algunos)
+    lastShotPrimary    float64  timestamp (GetServerTimeNow) de su ultimo
+                                disparo de primaria (en algunos;
+                                util para saber si un bot acaba de disparar)
+
+HITBOXES:
+  Cada personaje lleva una carpeta de hitboxes con 6 Parts:
+  Hitbox_Head, Hitbox_Torso, Hitbox_Left Arm, Hitbox_Right Arm,
+  Hitbox_Left Leg, Hitbox_Right Leg.
+  Props (muestra Hitbox_Head): CanCollide=false, Massless=true,
+  Transparency=1 => invisibles, no colisionan, SOLO raycast.
+  Plantillas: ReplicatedStorage.Assets.Hitbox y Assets.Hitbox_Bots.
+  En el dump hay 11 sets Hitbox_* (9 bots + plantilla Assets + 1 mas).
+  WeaponManager.cast remapa hits en accesorios Hat/Face a Hitbox_Head.
+  => Para apuntar: usa <personaje>/Hitbox_Bots/Hitbox_Head si existe
+     (bots), si no <personaje>/Head.
+
+================================================================================
+7) COMO DETECTAR BOTS (y combatientes) DESDE UN MENU
+================================================================================
+El metodo del propio juego (AimAssistClient + CharacterClient):
+los combatientes llevan el TAG de CollectionService "Character".
+  for _, m in CollectionService:GetTagged("Character") do ... end
+(En el .rbxlx el blob de Tags de los 9 bots es identico: trae "Character".
+ El jugador local tambien va tageado; AimAssist lo filtra por
+ m ~= LocalPlayer.Character. Limpieza: AncestryChanged a nil, Destroying
+ o Humanoid.Died.)
+
+DETECCION DE BOT (firma, orden de fiabilidad):
+  1. m = workspace:FindFirstChild(nombre) con Humanoid vivo Y
+     Players:FindFirstChild(m.Name) == nil        => es bot, no jugador.
+  2. Confirmacion rapida: m:GetAttribute("BotsNearby") ~= nil
+     o m:GetAttribute("botChased") ~= nil, o m:FindFirstChild("Hitbox_Bots").
+  3. Alternativa por marcador: recorrer ReplicatedStorage.Values.Game;
+     carpeta cuyo nombre NO es un Player = bot en partida (sirve aunque
+     su modelo este a punto de spawnear/despaunear).
+Reglas de objetivo valido (las del propio cast del juego):
+  Humanoid.Health > 0, sin hijo "ForceField", modelo ~= tu personaje.
+
+================================================================================
+8) PERSONAJE / JUGADOR / ESTADO DE PARTIDA
+================================================================================
+Atributos de personaje que lee CharacterManager:
+  primaryWeapon (default "Hunting Rifle"), secondaryWeapon (default
+  "Eagle"), knifeName (default "Knife"),
+  currentWeapon (local, solo correcto en tu propio personaje),
+  currentWeaponServer (el que vale para mirar a OTROS personajes),
+  deployed, usingKnife (bool, mientras ataca a cuchillo).
+workspace:GetAttribute("gameState"): "game" = en partida,
+  "intermission" = entre rondas (WeaponClient desmonta viewmodel si != game).
+Workspace.Map (Model) atributo MapName = "Close Quarters" (en la captura).
+Lobby: Workspace.Lobby/{ShopGuns, GunsCases, InterfaceParts, Vaults,
+Limiteds, Decor, Blocks, Interaction, Deploy}. Workspace.Weapons y
+Workspace.Effects (contenedor de balas cosmeticas FastCast).
+
+================================================================================
+9) SISTEMAS EXTRA
+================================================================================
+- ProServers: PlaceId 117562006130731. Requisito (PlaceManager.
+  playerCanTeleportToProServers): Level >= 10 y Kills >= 1000 (del Replica),
+  y no estar ya en ese place. Boosts: +25% XP y +25% dinero en ProServers
+  (constantes recalculadas en cliente al cargar GameManager).
+- Constantes economia (GameManager.Constants): MONEY_PER_KILL=10,
+  EXP_PER_KILL=25, SUMMER_POINTS_PER_KILL=5, MONEY_PER_WIN=10,
+  EXP_PER_WIN=10, MONEY_PER_LEVEL=250, GEMS_PER_LEVEL=25, MAX_LEVEL=100,
+  WATCH_AD_FOR_500_COUNT=5, PRIVATE_SERVER_XP/MONEY_MULTIPLIER=0.25.
+  Bonus: quickshot {xp5,money5,summer10}, headshot {xp10,money5,summer20},
+  "360" {xp15,money15,summer75}, longshot {xp5,money5,summer20},
+  midAir {summer15}.
+- Aim assist PROPIO del juego: AimAssistClient (clientes tageados
+  "Character", partes Torso/Head, umbrales 0.98/0.99999, alcance 200).
+  Si un menu implementa aimbot, cuidado de no pelear con el suyo.
+- isPrivateServer(): game.PrivateServerId ~= "" and PrivateServerOwnerId ~= 0.
+- ReportPackets: sistema de reportes de admins (teleportToReport lleva
+  placeId/jobId de string -> struct).
+- SaveInstance420.README en ServerStorage: el dump fue hecho con esa tool.
+
+================================================================================
+10) SNIPPETS UTILES (Luau, executor)
+================================================================================
+-- 1) Resolver packet IDs reales en runtime (nunca hardcodear):
+local RS = game:GetService("ReplicatedStorage")
+local packetIDs = require(RS.Common.Components.ByteNet.namespaces.packetIDs)
+for id, packet in pairs(packetIDs.ref()) do
+    -- id -> objeto packet (packet.send / packet.listen)
+end
+
+-- 2) Silent aim seguro: hookea el send legitimo y reescribe el payload.
+local WeaponPackets = require(RS.Common.Packets.WeaponPackets)
+local useWeapon = WeaponPackets.useWeapon
+local origSend = useWeapon.send
+useWeapon.send = function(payload)          -- payload es la tabla u51
+    local target = ObjetivoActual           -- Model del objetivo
+    if target and payload.weaponType ~= "Knife" then
+        local part = target:FindFirstChild("Hitbox_Head", true)
+            or target:FindFirstChild("Head")
+        if part then
+            payload.hitResult = target
+            payload.hitPart   = part
+            payload.position  = part.Position
+            -- origin se deja igual (Head del shooter, como el juego)
+            payload.direction = (part.Position - payload.origin).Unit
+        end
+    end
+    return origSend(payload)                -- key/timestamp intactos
+end
+-- NOTA: en cuchillo el antitamper de direccion no aplica (no hay cast
+-- object), pero reescribir hitResult a un modelo fuera de la caja de
+-- 5x3x4 puede ser validado por el servidor [no verificable en el dump];
+-- para cuchillo forzado, mejor mover camara/posicion y dejar que el
+-- flujo legitimo detecte el objetivo.
+
+-- 3) Detectar bots / combatientes:
+local Players = game:GetService("Players")
+local CS = game:GetService("CollectionService")
+local function esBot(modelo)
+    if not modelo or modelo.Name == LocalPlayer.Name then return false end
+    if Players:FindFirstChild(modelo.Name) then return false end
+    return modelo:GetAttribute("BotsNearby") ~= nil
+        or modelo:GetAttribute("botChased") ~= nil
+        or modelo:FindFirstChild("Hitbox_Bots") ~= nil
+end
+for _, m in CS:GetTagged("Character") do
+    if m ~= LocalPlayer.Character and esBot(m) then
+        -- objetivo bot
+    end
+end
+
+-- 4) Marcador de partida (kills/deaths de bots y jugadores):
+local folder = RS.Values.Game:FindFirstChild(nombre)
+local kills  = folder:GetAttribute("kills") or 0
+local deaths = folder:GetAttribute("deaths") or 0
+
+================================================================================
+11) LIMITACIONES / VERIFICAR EN RUNTIME
+================================================================================
+- El codigo del SERVIDOR no esta en el .rbxlx: spawn de bots, validacion
+  de useWeapon (key, timestamp, distancias, cadencia real), dano efectivo
+  y el sender de CharacterPackets.updateCharacterPosition son inferidos.
+- La "key" de WeaponClient.__setValues(u44) no aparece en el cliente
+  dumpeado: hay que capturarla en vivo (hook de useWeapon.send al primer
+  disparo legitimo) antes de fabricar ningun envio manual.
+- Packet IDs: asignacion del servidor en orden de require; resolver con
+  packetIDs.ref() (seccion 10), nunca constantes del dump.
+- reload y startShoot estan definidos pero sin uso en el cliente del dump;
+  shotResult tampoco tiene listener cliente (el real es hitResult).
+- Bool/float de atributos: el dump serializa atributos como
+  AttributesSerialize (u32 count; por atributo: u32 lenNombre + nombre +
+  u8 tipo [2=string, 3=bool, 6=float64] + valor).
+================================================================================
+FIN
+================================================================================
