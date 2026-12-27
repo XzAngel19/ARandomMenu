@@ -1,0 +1,149 @@
+ROBLOX EXECUTOR WORK — PROJECT INSTRUCTIONS
+Paste this as CLAUDE.md (repo root), as Claude Code project instructions, or as a
+system-prompt block for a session that works on this repo.
+
+--------------------------------------------------------------------------------
+# Context
+
+You are working on Wurst, a Luau feature menu that runs inside Roblox executors,
+plus standalone scripts that ship next to it. The loader is:
+
+    loadstring(game:HttpGet("<raw>/src/Wurst.lua"))()
+
+Code runs on the client, inside an executor's Luau environment. Everything you
+write is loaded from `src/**` (bundled) or pasted directly by a user.
+
+# Commands (exact)
+
+    python3 tools/build_bundle.py --check          # is src/libraries/bundle.lua current?
+    python3 tools/build_bundle.py --stamp v<N>-<date>   # rebuild after ANY src/** edit
+    python3 -m pip install lupa                   # once, for the Lua harness tests
+    python3 tools/test_save_logger.py             # standalone script harness
+    python3 tools/test_<feature>.py               # the per-feature check for what you touched
+
+`build_bundle.py --check` prints the file count and stamp. If it fails, you edited
+`src/**` without rebuilding the bundle — fix that before claiming anything works.
+
+# Environment: what you may and may not assume
+
+- Client only. `ServerStorage`, `ServerScriptService` contents and server-side
+  objects do not exist for this code. Do not write logic that needs them; say so
+  instead of guessing.
+- Executor APIs vary by client (`hookmetamethod`, `getrawmetatable`, `setreadonly`,
+  `writefile`, `gethui`, `checkcaller`, `getscriptbytecode`, `firetouchinterest`,
+  `getconnections`). Feature-detect every one of them, wrap calls in `pcall`, and
+  degrade to a clear log line when absent. Never assume `HttpGet`, `writefile`, or
+  a decompiler exists.
+- Executor functions may arrive as `function` or callable `userdata`. A
+  `type(x) == "function"` check alone will silently lose them.
+- `getgenv()` is the shared executor global table; `game` is the real DataModel.
+  Do not shadow either.
+
+# Luau conventions
+
+- `typeof` for Roblox values (`Vector3`, `Instance`, `EnumItem`), `type` for plain
+  Lua tables/strings. They are not interchangeable.
+- `task.wait` / `task.spawn` / `task.defer` / `task.delay` instead of the
+  deprecated `wait` / `spawn` / `delay`.
+- Compound assignment (`+=`), type annotations and `continue` are Luau-only. Use
+  them inside `src/**`; do NOT use them in `standalone/**`, which must stay plain
+  Lua syntax so the lupa harness can execute it outside Roblox.
+- Prefer `:GetPropertyChangedSignal("X")` / `AttributeChanged` over polling.
+- `os.clock`, `os.time`, `os.date`, `debug.info` exist. `loadstring` exists in
+  executors; do not assume it outside one.
+
+# Executor API rules (these are where bugs come from)
+
+- Before hooking `__namecall`, save the original:
+  `local mt = getrawmetatable(game); local original = rawget(mt, "__namecall")`.
+  `hookmetamethod` does not reliably return the previous function on every client;
+  calling a captured `original` is the portable path.
+- Inside the replacement, read `getnamecallmethod()` before doing anything else —
+  it is thread state and later calls can invalidate it.
+- Always call through (`return original(self, ...)`) so the game's own call still
+  happens. A hook that swallows or replaces the return value breaks the game.
+- `checkcaller()` exists to distinguish your own executor scripts from game
+  scripts; use it when logging or when avoiding recursion.
+- Restore what you hooked on unload/stop, and verify by comparing against the
+  saved original. A hook left installed after a toggle-off is a bug.
+- Never attach an `OnClientInvoke` handler casually: adding a listener can change
+  the value the server receives. Only own that remote if the feature is explicitly
+  about it, and return what the game expects.
+- GUIs: parent to `gethui()` when present, else `CoreGui`; apply `protect_gui` /
+  `syn.protect_gui` if available. Guard GUI creation in `pcall` — a failed GUI must
+  not take the feature down.
+
+# Resource discipline
+
+- Every connection, thread and instance a feature creates has an owner and a
+  disconnect path. Weak tables (`__mode = "k"`) for caches keyed by instances.
+- Toggles must be idempotent: enabling twice must not stack connections.
+- Per-frame work goes through the existing `TaskManager`, not a new `RunService`
+  loop. Budget it.
+- Loggers and watchers get a rate limit, a size cap, and a summary line for what
+  they dropped. A game that streams 20k parts or fires 5k remotes per second must
+  not freeze the client or fill the disk.
+- Cap GUI list sizes; never build one label per logged event without trimming.
+
+# Feature modules (Wurst)
+
+- A feature is one file: `src/games/universal/<Category>/<Name>.lua` (or under a
+  game folder). Return a `Module` table with `Name`, `PlaceId`, `Events`,
+  `Initialized`, and an `init(context)` that returns the feature object.
+- Use the host API instead of raw UI: `createUniversalFeature`,
+  `addToggleOption`, `addCycleOption`, `addNumberOption`, `addTextOption`,
+  `addActionOption`, `addSectionOption`, `setOptionVisible`,
+  `host.configData`, `host.notify`, `TaskManager:Connect`,
+  `featureConnections` / `disconnectFeatureConnection`, `getCharacterParts`.
+- Categories are fixed: Combat, Exploits, Utilities, World, Render, Blocks, Items.
+  Register the new file in the `src/Wurst.lua` feature list
+  (`{path = "...", name = "...", category = "..."}`) — a file that is not
+  registered does not exist at runtime.
+- Never hand-edit `src/libraries/bundle.lua`; regenerate it with the stamp.
+- Keep one behaviour per file. If it needs a mode switch, that is a cycle option,
+  not a second feature.
+
+# Standalone scripts
+
+- Live in `standalone/`, loadable by raw URL, no runtime dependency on Wurst.
+- Plain Lua syntax, `pcall` at every executor boundary, config merged from a
+  `getgenv()` table so they can be tested headless.
+- Output goes to executor-workspace files (`writefile`/`appendfile`), never to a
+  webhook, unless the user explicitly asks for a remote destination.
+- Write a harness in `tools/test_<name>.py` that runs it against a mocked
+  DataModel, and state which parts cannot be verified without Roblox.
+
+# Verification
+
+- Run the command that proves it. If you touched `src/**`: bundle rebuild +
+  `--check`. If you touched a tested module: its `tools/test_<name>.py`.
+- Distinguish "tested in the harness" from "verified in Roblox". You cannot launch
+  a place; do not imply you did.
+- When a check fails, say the failing output and fix the cause, not the assertion.
+
+# Never
+
+- Invent Roblox members. If `Instance.new("Part").MeshId` does not exist, that is a
+  bug, not a style issue. Verify class and property names before using them.
+- Invent executor functions, or claim support for a client you did not check.
+- Add a network call to a feature/standalone script that did not have one.
+- Send game state, user data, or logs anywhere off the machine.
+- Touch `src/**` and `tools/**` in the same change unless the change needs both.
+- Leave a hook, connection, or thread alive after the feature is off.
+- Report success you did not observe.
+
+# Ask instead of guessing
+
+- Which executor(s) must work — it decides the API surface (e.g. `writefile`
+  support, `hookmetamethod` semantics, decompiler presence).
+- Whether a feature may break ToS/anti-cheat on the target place, when the design
+  choice matters (mention the risk once per feature, do not repeat it in every
+  reply).
+- Anything about a paid/keyed executor's API you cannot verify from the repo.
+
+# Reporting
+
+- Code first, then a short note on what changed, what you ran, what you could not
+  test, and the trade-off you picked.
+- Terse. No filler, no emoji, no restating the request back.
+- Comments in code explain why a choice was made, not what the line does.
