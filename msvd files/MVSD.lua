@@ -423,18 +423,80 @@ local function connectInput(signal, callback)
 	return connection
 end
 
----Run `callback(dt)` every frame on its own thread until `isStopped()` returns true.
----Off-thread replacement for BindToRenderStep/Heartbeat: the loop no longer runs inside the
----game's render/step callbacks. `onError(err)` is optional.
-local function spawnFrameLoop(isStopped, callback, onError)
-	return task.spawn(function()
-		while not isStopped() do
-			local ok, err = pcall(callback, task.wait())
-			if not ok and onError then
-				onError(err)
+---Central off-thread scheduler: ONE thread steps every registered task.
+---Every module loop goes through here instead of connecting to
+---Heartbeat/BindToRenderStep or spawning a thread per feature: the game's
+---render/step callbacks are never touched, tasks unregister instantly on
+---cleanup, and one failing task cannot take the others down with it.
+local TaskManager = {
+	tasks = {}, -- { callback, interval, elapsed, name, onError, active }
+	started = false,
+	lastWarning = {}, -- name -> os.clock() of the last printed error
+}
+
+---Throttled error report for tasks without their own onError.
+function TaskManager:_report(name, err)
+	local now = os.clock()
+	if now - (self.lastWarning[name] or -math.huge) >= 5 then
+		self.lastWarning[name] = now
+		warn("[ZenithHub] Task " .. name .. ": " .. tostring(err))
+	end
+end
+
+---The single scheduler thread. Sleeps longer while nothing is registered.
+function TaskManager:_run()
+	if self.started then
+		return
+	end
+	self.started = true
+	task.spawn(function()
+		while true do
+			local dt = task.wait(#self.tasks == 0 and 0.25 or nil)
+			for index = #self.tasks, 1, -1 do
+				local entry = self.tasks[index]
+				if not entry.active then
+					table.remove(self.tasks, index)
+				else
+					entry.elapsed += dt
+					if entry.elapsed >= entry.interval then
+						local stepDt = entry.elapsed
+						entry.elapsed = 0
+						local ok, callbackErr = pcall(entry.callback, stepDt)
+						if not ok then
+							if entry.onError then
+								local handlerOk, handlerErr = pcall(entry.onError, callbackErr)
+								if not handlerOk then
+									self:_report(entry.name, handlerErr)
+								end
+							else
+								self:_report(entry.name, callbackErr)
+							end
+						end
+					end
+				end
 			end
 		end
 	end)
+end
+
+---Run `callback(dt)` on the manager thread every `interval` seconds
+---(0 or omitted = every frame). Returns a handle; `handle:Disconnect()`
+---unregisters the task at the next tick. `onError(err)` is optional.
+function TaskManager:Connect(callback, interval, name, onError)
+	interval = math.max(tonumber(interval) or 0, 0)
+	local entry = {
+		callback = callback,
+		interval = interval,
+		elapsed = interval, -- first tick runs right away
+		name = name or "task",
+		onError = onError,
+		active = true,
+	}
+	table.insert(self.tasks, entry)
+	self:_run()
+	return { Disconnect = function()
+		entry.active = false
+	end }
 end
 
 ---Check if an input starts or moves a press (mouse or touch).
@@ -2989,7 +3051,7 @@ local function installMovementFeatures(screenGui)
     end
     local wasSprinting=false
     -- Off-thread: movement runs on its own thread, not on Heartbeat.
-    spawnFrameLoop(function() return stopped end,function(delta)
+    local movementTask = TaskManager:Connect(function(delta)
         local dt=math.clamp(tonumber(delta) or 0,0,.1)
         if dt<=0 then return end
         local sprinting=sprintHeld()
@@ -3005,11 +3067,11 @@ local function installMovementFeatures(screenGui)
         wasSprinting=sprinting
         runMovement(flyStep,"Enable Fly",dt)
         runMovement(gravityStep,"Enable Gravity",dt)
-    end,function(err)
+    end, 0, "Movement", function(err)
         warn("Angel Hub Movement: "..tostring(err))
     end)
     screenGui.Destroying:Connect(function()
-        stopped=true;clearKeys();removeButtons();removePlatform();releaseVelocity(fly);releaseVelocity(speed)
+        stopped=true;movementTask:Disconnect();clearKeys();removeButtons();removePlatform();releaseVelocity(fly);releaseVelocity(speed)
         clearSprintTrail();restoreSpeed();clearForce();restoreWorldGravity();AngelHub.resetGravity=nil
     end)
 end
@@ -3028,9 +3090,7 @@ local function installAntiFlingFeatures(screenGui)
     -- Off-thread: the shield steps on its own thread; the fake connection's
     -- Disconnect() just flips the flag that stops that thread.
     host.TaskManager={Connect=function(_,callback)
-        local loopStopped=false
-        spawnFrameLoop(function() return loopStopped or stopped end,callback,function(err) warn("Angel Hub Anti Fling: "..tostring(err)) end)
-        return {Disconnect=function() loopStopped=true end}
+        return TaskManager:Connect(callback,0,"Anti Fling",function(err) warn("Angel Hub Anti Fling: "..tostring(err)) end)
     end}
     host.disconnectFeatureConnection=function(key)
         local connection=connections[key]
@@ -3676,10 +3736,10 @@ local function installPlayerVisuals(screenGui)
     end
     -- Off-thread: the ESP frame runs on its own thread, not on BindToRenderStep.
     local lastWarning=-math.huge
-    spawnFrameLoop(function() return stopped end, function(delta)
+    local espTask = TaskManager:Connect(function(delta)
         if not (V["Player ESP"] or V["Nametags"] or V["HP Players"] or V["Self HP"]) then return end
         frame(math.clamp(delta,0,.25))
-    end, function(err)
+    end, 0, "Player ESP", function(err)
         for _,e in pairs(pool)do e.frame.Visible=false end;selfText.Visible=false
         local now=os.clock();if now-lastWarning>=5 then lastWarning=now;warn("Angel Hub player visuals: "..tostring(err))end
     end)
@@ -3701,7 +3761,7 @@ local function installPlayerVisuals(screenGui)
             if not V[name] and AngelHub.releaseMM2Roles then AngelHub.releaseMM2Roles() end
         end end
     end
-    screenGui.Destroying:Connect(function()stopped=true;clear();layer:Destroy()end)
+    screenGui.Destroying:Connect(function()stopped=true;espTask:Disconnect();clear();layer:Destroy()end)
 end
 
 local function installChams(screenGui)
@@ -3793,15 +3853,15 @@ local function installChams(screenGui)
             else clearPerks();if AngelHub.releaseMM2Roles then AngelHub.releaseMM2Roles()end end
         end
     end
-    spawnFrameLoop(function() return stopped end, function(dt)
+    local chamsTask = TaskManager:Connect(function(dt)
         if not V["Chams"] and not (mm2 and V["Chams Show Perk"]) then return end
         elapsed+=math.max(tonumber(dt) or 0,0);if elapsed<.2 then return end;elapsed=0
         update()
-    end, function(err)
+    end, 0, "Chams", function(err)
         warn("Angel Hub Chams: "..tostring(err));AngelHub.setters["Chams"](false)
     end)
     if playersService.PlayerRemoving then connectInput(playersService.PlayerRemoving,remove)end
-    screenGui.Destroying:Connect(function()stopped=true;clear()end)
+    screenGui.Destroying:Connect(function()stopped=true;chamsTask:Disconnect();clear()end)
 end
 
 -- Universal utilities are independent of MM2 and restore only values they own.
@@ -3932,14 +3992,14 @@ local function installBasicUtilities(screenGui)
     end)
     local lastWarning=-math.huge
     -- Off-thread: utilities run on their own thread, not on Heartbeat.
-    spawnFrameLoop(function() return stopped end,function(dt)
+    local utilitiesTask = TaskManager:Connect(function(dt)
         if V["Infinite Jump"] and V["Infinite Jump Mode"]=="Rise" and not V["Enable Fly"] and (jumpKey or jumpTouch) then
             local human,root=jumpParts()
             if human and root then local vel=root.AssemblyLinearVelocity;root.AssemblyLinearVelocity=Vector3.new(vel.X,tonumber(V["Infinite Jump Power"]) or 50,vel.Z) end
         end
         if not (V["Noclip"] or V["Custom Jump Power"] or V["Fullbright"] or V["Time Changer"] or V["Custom FOV"] or V["Custom Zoom"]) then return end
         update(math.clamp(tonumber(dt) or 0,0,.25))
-    end,function(err)
+    end, 0, "Basic Utilities", function(err)
         local now=os.clock();if now-lastWarning>=5 then lastWarning=now;warn("Angel Hub utilities: "..tostring(err))end
     end)
     if localPlayer.Idled then connectInput(localPlayer.Idled,function()
@@ -3952,7 +4012,7 @@ local function installBasicUtilities(screenGui)
         end)
     end)end
     screenGui.Destroying:Connect(function()
-        stopped=true;clearJump();releaseNoclip()
+        stopped=true;utilitiesTask:Disconnect();clearJump();releaseNoclip()
         for name in pairs(groups)do restore(name)end
     end)
 end
@@ -4479,6 +4539,7 @@ local function installFreeCam(screenGui)
         end
         function freecam.cleanup()
             serial += 1; resetInput()
+            if freecam.task then freecam.task:Disconnect(); freecam.task = nil end
             if actionService then pcall(function() actionService:UnbindAction(actionId) end) end
             for _, connection in ipairs(connections) do connection:Disconnect() end
             table.clear(connections)
@@ -4638,12 +4699,12 @@ local function installFreeCam(screenGui)
                     end
                 end
             end)
-            -- Off-thread: FreeCam renders on its own thread instead of a
-            -- BindToRenderStep hook inside the game's render step. The serial
-            -- ticket captured above stops the loop when cleanup() bumps it.
-            spawnFrameLoop(function() return stopped or serial ~= ticket end,function(dt)
+            -- Off-thread via the TaskManager: FreeCam renders on the manager
+            -- thread instead of a BindToRenderStep hook inside the game's
+            -- render step; cleanup() disconnects the task.
+            freecam.task = TaskManager:Connect(function(dt)
                 render(dt)
-            end,function(err)
+            end, 0, "FreeCam", function(err)
                 warn("Angel Hub FreeCam: "..tostring(err)); if AngelHub.setters["FreeCam"] then AngelHub.setters["FreeCam"](false) end
             end)
         end
@@ -4790,17 +4851,17 @@ local function installAirWalk(screenGui)
     listen(userInputService.WindowFocusReleased,airWalk.clearInput)
     listen(userInputService.TextBoxFocused,airWalk.clearInput)
     -- Off-thread: Air Walk steps on its own thread, not on Heartbeat.
-    spawnFrameLoop(function() return stopped end,function(dt)
+    local airWalkTask = TaskManager:Connect(function(dt)
         if not V["Air Walk"] then return end
         local character=getCharacter(localPlayer)
         local human=character and character:FindFirstChildOfClass("Humanoid")
         local root=character and character:FindFirstChild("HumanoidRootPart")
         airWalk.step(dt,character,human,root)
-    end,function(err)
+    end, 0, "Air Walk", function(err)
         warn("Angel Hub Air Walk: "..tostring(err));AngelHub.setters["Air Walk"](false)
     end)
     screenGui.Destroying:Connect(function()
-        stopped=true;airWalk.cleanup();for _,c in ipairs(connections)do c:Disconnect()end
+        stopped=true;airWalkTask:Disconnect();airWalk.cleanup();for _,c in ipairs(connections)do c:Disconnect()end
     end)
 end
 
@@ -4899,7 +4960,7 @@ local function installAirSwim(screenGui)
     end
     local retry=0
     -- Off-thread: Air Swim steps on its own thread, not on Heartbeat.
-    spawnFrameLoop(function() return stopped end,function(dt)
+    local airSwimTask = TaskManager:Connect(function(dt)
         if not V["Air Swim"] then
             retry+=math.max(tonumber(dt) or 0,0)
             if retry>=1 then retry=0;if airSwim.cleanup() then return end;message("Air Swim: restauracion pendiente; reintentando")end
@@ -4910,10 +4971,10 @@ local function installAirSwim(screenGui)
         local root=character and character:FindFirstChild("HumanoidRootPart")
         if human and human.Health<=0 then human=nil end
         airSwim.step(dt,character,human,root)
-    end,function(err)
+    end, 0, "Air Swim", function(err)
         warn("Angel Hub Air Swim: "..tostring(err));AngelHub.setters["Air Swim"](false);message("Air Swim detenido: error de terreno")
     end)
-    screenGui.Destroying:Connect(function()stopped=true;if not airSwim.cleanup() then warn("Angel Hub Air Swim: terrain restore failed")end end)
+    screenGui.Destroying:Connect(function()stopped=true;airSwimTask:Disconnect();if not airSwim.cleanup() then warn("Angel Hub Air Swim: terrain restore failed")end end)
 end
 
 -- Voluntary fixed-power Walk Fling (Infinite Yield walkfling, POWER=30000); restore every owned property on disable.
@@ -5031,18 +5092,18 @@ local function installWalkFling(screenGui)
     -- Off-thread: the pulse is set from our own thread. The RenderStepped/Stepped
     -- listeners below stay as phase hooks: that trick only works between those
     -- exact physics steps, so it cannot move to a plain wait loop.
-    spawnFrameLoop(function() return stopped end,function()
+    local walkFlingTask = TaskManager:Connect(function()
         if not V["Walk Fling"] then return end
         local character=getCharacter(localPlayer)
         local human=character and character:FindFirstChildOfClass("Humanoid")
         local root=character and character:FindFirstChild("HumanoidRootPart")
         if human and human.Health<=0 then human=nil end
         safe(walkFling.heartbeat,character,human,root)
-    end)
+    end, 0, "Walk Fling")
     listen(run.RenderStepped,function()if not stopped then safe(walkFling.render)end end)
     listen(run.Stepped,function()if not stopped then safe(walkFling.stepped)end end)
     screenGui.Destroying:Connect(function()
-        stopped=true;walkFling.cleanup();for _,c in ipairs(connections)do c:Disconnect()end
+        stopped=true;walkFlingTask:Disconnect();walkFling.cleanup();for _,c in ipairs(connections)do c:Disconnect()end
     end)
 end
 
@@ -5108,12 +5169,12 @@ local function installXRay(screenGui)
     end
     local added=workspace.DescendantAdded:Connect(function(part)if V["X-Ray"] then add(part)end end)
     -- Off-thread: X-Ray steps on its own thread, not on Heartbeat.
-    spawnFrameLoop(function() return stopped end,function(dt)
+    local xrayTask = TaskManager:Connect(function(dt)
         step(dt)
-    end,function(err)
+    end, 0, "X-Ray", function(err)
         warn("Angel Hub X-Ray: "..tostring(err));AngelHub.setters["X-Ray"](false)
     end)
-    screenGui.Destroying:Connect(function()stopped=true;generation+=1;added:Disconnect();clear()end)
+    screenGui.Destroying:Connect(function()stopped=true;xrayTask:Disconnect();generation+=1;added:Disconnect();clear()end)
 end
 
 -- Reversible local visual performance options.
@@ -5321,13 +5382,13 @@ local function installFPSOptions(screenGui)
         return xray(value)
     end
     -- Off-thread: FPS upkeep steps on its own thread, not on Heartbeat.
-    spawnFrameLoop(function() return stopped end,function(dt)
+    local fpsTask = TaskManager:Connect(function(dt)
         fps.step(dt)
-    end,function(err)
+    end, 0, "FPS Options", function(err)
         warn("Angel Hub FPS: "..tostring(err))
     end)
     screenGui.Destroying:Connect(function()
-        stopped=true;for _,c in ipairs(connections)do c:Disconnect()end;fps.cleanup()
+        stopped=true;fpsTask:Disconnect();for _,c in ipairs(connections)do c:Disconnect()end;fps.cleanup()
     end)
 end
 
@@ -5398,8 +5459,8 @@ local function installZoomThroughWalls(screenGui)
     end
     -- Off-thread: refresh() already throttles itself to once a second and
     -- no-ops while disabled, so it can poll from our own thread.
-    spawnFrameLoop(function() return stopped end,function()refresh()end)
-    screenGui.Destroying:Connect(function()stopped=true;generation+=1;restore()end)
+    local zoomTask = TaskManager:Connect(function()refresh()end, 0, "Zoom Through Walls")
+    screenGui.Destroying:Connect(function()stopped=true;zoomTask:Disconnect();generation+=1;restore()end)
 end
 
 -- Sharp visuals: world look, crosshair, head dots, view lines, arrows, radar, self chams and hit feedback.
@@ -6025,17 +6086,17 @@ local function installSharpVisuals(screenGui)
 	---------------------------------------------------------------- Loops (off-thread)
 	local lastWarning = -math.huge
 
-	spawnFrameLoop(function() return stopped end, frame, function(err)
+	local sharpVisualsTask = TaskManager:Connect(frame, 0, "Sharp Visuals", function(err)
 		if os.clock() - lastWarning > 5 then
 			lastWarning = os.clock()
 			warn("[ZenithHub] Sharp visuals: " .. tostring(err))
 		end
 	end)
 
-	spawnFrameLoop(function() return stopped end, function()
+	local sharpWorldTask = TaskManager:Connect(function()
 		updateWorld()
 		updateSelf()
-	end, function(err)
+	end, 0, "Sharp World", function(err)
 		if os.clock() - lastWarning > 5 then
 			lastWarning = os.clock()
 			warn("[ZenithHub] Sharp world: " .. tostring(err))
@@ -6045,6 +6106,8 @@ local function installSharpVisuals(screenGui)
 
 	screenGui.Destroying:Connect(function()
 		stopped = true
+		sharpVisualsTask:Disconnect()
+		sharpWorldTask:Disconnect()
 
 		for group in pairs(owned) do
 			release(group)
@@ -7014,7 +7077,7 @@ local function installMVSDCombat(screenGui)
 	end
 
 	-- Off-thread: aim and knife loops run on their own threads, not on the render/step callbacks.
-	spawnFrameLoop(function() return stopped end, function(delta)
+	local aimTask = TaskManager:Connect(function(delta)
 		local dt = math.clamp(delta, 0, 0.1)
 		local camera = workspace.CurrentCamera
 		if not camera then
@@ -7026,19 +7089,21 @@ local function installMVSDCombat(screenGui)
 		aimStep(camera, origin, dt)
 		local silentBest = silentStep(camera, origin)
 		autoShootStep(camera, origin, silentBest)
-	end, function(err)
+	end, 0, "MVSD Aim", function(err)
 		report("aim", err)
 	end)
 
-	spawnFrameLoop(function() return stopped end, function(dt)
+	local knifeTask = TaskManager:Connect(function(dt)
 		knifeAuraStep()
 		knifeStep(dt)
-	end, function(err)
+	end, 0, "MVSD Knife", function(err)
 		report("knife", err)
 	end)
 
 	screenGui.Destroying:Connect(function()
 		stopped = true
+		aimTask:Disconnect()
+		knifeTask:Disconnect()
 		fireBusy = false
 		silentPart, silentPosition = nil, nil
 		hookState.namecall = nil
@@ -7247,7 +7312,7 @@ local function installUniversalExtras(screenGui)
 	local elapsed, lastWarning = 0, -math.huge
 
 	-- Off-thread: animation upkeep runs on its own thread, not on Heartbeat.
-	spawnFrameLoop(function() return stopped end, function(dt)
+	local extrasTask = TaskManager:Connect(function(dt)
 		elapsed += tonumber(dt) or 0
 		if elapsed < 0.25 then
 			return
@@ -7259,7 +7324,7 @@ local function installUniversalExtras(screenGui)
 		elseif appliedKey then
 			restoreAnimations()
 		end
-	end, function(err)
+	end, 0, "Universal Extras", function(err)
 		if os.clock() - lastWarning > 5 then
 			lastWarning = os.clock()
 			warn("[ZenithHub] Universal extras: " .. tostring(err))
@@ -7268,6 +7333,7 @@ local function installUniversalExtras(screenGui)
 
 	screenGui.Destroying:Connect(function()
 		stopped = true
+		extrasTask:Disconnect()
 		pcall(restoreAnimations)
 	end)
 end
