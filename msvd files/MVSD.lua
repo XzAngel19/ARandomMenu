@@ -79,7 +79,7 @@ local SOFT_COLOR = Color3.fromRGB(190, 190, 190)
 local CONFIG_FOLDER = "ZenithHub/configs"
 local TAB_NAMES = { "Main", "Extra", "Visuals", "Config" }
 local EDITABLE_SLIDERS = { ["Speed Value"] = true, ["Fly Horizontal Speed"] = true, ["Fly Vertical Speed"] = true, ["Gravity Value"] = true }
-local UNSAFE_AUTOLOAD = { "Auto Shoot", "Auto Throw", "Knife Aura", "Auto Dodge", "Click Teleport", "Walk Fling", "FreeCam", "Air Walk", "Air Swim", "Zoom Through Walls" }
+local UNSAFE_AUTOLOAD = { "Auto Shoot", "Auto Throw", "Auto Stab", "Auto Dodge", "Click Teleport", "Walk Fling", "FreeCam", "Air Walk", "Air Swim", "Zoom Through Walls" }
 
 local COLOR_PRESETS = {
 	Color3.fromRGB(255, 255, 255),
@@ -2262,13 +2262,27 @@ function Sharp.aimOrigin(camera)
 	return ok and mouse or Vector2.new(viewport.X * 0.5, viewport.Y * 0.5)
 end
 
--- Where a target will be when a thrown knife arrives (shared by Sharp and MvSD).
--- Horizontal movement stops at walls; jumps and falls follow gravity and stop at the floor.
+-- Where a target will be when a shot or a thrown knife arrives, and which point of it can be seen.
+-- Shared by Sharp, MvSD, Duels and MM2 FFA.
+-- Each player is predicted in three ways: by speed and gravity, by where they drift on average, and
+-- by repeating what they did last time they moved like now (people jump and zigzag with a rhythm).
+-- The one that would have hit that player most often in the last seconds is used, and Motion.chance
+-- tells how often that was. Movement stops at walls; falls stop at the floor.
 local Motion = { samples = {} }
 AngelHub.motion = Motion
 
+local HISTORY = 3.6 -- seconds of movement remembered per player
+local DRIFT = 0.6 -- seconds used for the average direction
+local SIDE, UP = 1.4, 2.2 -- studs a throw may be off and still hit the body
+local LAGS = { 3, 6, 10, 15 } -- how far back (samples of 0.03 s) two moments are compared
+
+-- Body points checked per frame when no part's centre is visible (whole server / one player).
+local FRAME_POINTS, PLAYER_POINTS = 160, 48
+local pointsLeft = FRAME_POINTS
+
 ---Measure how every target really moves. Call once per frame.
 function Motion.step(targets)
+	pointsLeft = FRAME_POINTS
 	local now = os.clock()
 	for _, target in ipairs(targets) do
 		local root = target.root
@@ -2278,11 +2292,26 @@ function Motion.step(targets)
 		local dt = sample and now - sample.time or math.huge
 
 		if dt > 0.25 or (position - sample.position).Magnitude > 150 * dt + 1 then
-			Motion.samples[root] = { time = now, position = position, velocity = assembly }
+			-- New, or teleported: what it did before says nothing.
+			sample = { time = now, position = position, velocity = assembly, history = {}, scores = {} }
+			Motion.samples[root] = sample
 		elseif dt > 0.002 then
 			local measured = (position - sample.position) / dt
 			sample.velocity += (measured - sample.velocity) * (1 - math.exp(-dt / 0.06))
 			sample.position, sample.time = position, now
+		end
+
+		local history = sample.history
+		local last = history[#history]
+		if not last or now - last.time >= 0.03 then
+			local velocity = Motion.velocity(root)
+			table.insert(history, { time = now, position = position, velocity = velocity })
+			while history[1] and now - history[1].time > HISTORY do
+				table.remove(history, 1)
+			end
+			if now - (sample.scored or 0) > 0.12 then
+				sample.scored, sample.scores = now, {}
+			end
 		end
 	end
 
@@ -2303,6 +2332,148 @@ function Motion.velocity(root)
 	return assembly
 end
 
+---Average horizontal velocity at history[index] over the last DRIFT seconds, nil without enough data.
+local function driftAt(history, index)
+	local here = history[index]
+	for before = index - 1, 1, -1 do
+		local span = here.time - history[before].time
+		if span >= DRIFT or (before == 1 and span >= DRIFT * 0.5) then
+			local move = here.position - history[before].position
+			return Vector3.new(move.X, 0, move.Z) / span
+		end
+	end
+	return nil
+end
+
+local function flatten(vector)
+	return Vector3.new(vector.X, 0, vector.Z)
+end
+
+---Position at a fractional index of the history.
+local function positionAt(history, index)
+	local low = math.clamp(math.floor(index), 1, #history)
+	local high = math.min(low + 1, #history)
+	return history[low].position:Lerp(history[high].position, math.clamp(index - low, 0, 1))
+end
+
+---Past moment most like history[index] whose next `ahead` samples are already known, or nil.
+local function similarMoment(history, index, ahead)
+	local reach = LAGS[#LAGS]
+	if index <= reach then
+		return nil
+	end
+	local shape = {}
+	for slot, lag in ipairs(LAGS) do
+		shape[slot] = history[index].position - history[index - lag].position
+	end
+
+	local best, bestDifference = nil, math.huge
+	for candidate = math.floor(index - ahead) - 1, reach + 1, -1 do
+		local here, difference = history[candidate].position, 0
+		for slot, lag in ipairs(LAGS) do
+			difference += (here - history[candidate - lag].position - shape[slot]).Magnitude
+			if difference >= bestDifference then
+				break
+			end
+		end
+		if difference < bestDifference then
+			best, bestDifference = candidate, difference
+		end
+	end
+	return best
+end
+
+local function samplesPerSecond(history)
+	local span = #history > 1 and history[#history].time - history[1].time or 0
+	return span > 0 and (#history - 1) / span or 30
+end
+
+---How often each way of predicting `time` seconds ahead would have hit this player lately.
+local function score(sample, time)
+	local slot = math.clamp(math.floor(time / 0.1 + 0.5), 1, 10)
+	local known = sample.scores[slot]
+	if known then
+		return known
+	end
+
+	local history = sample.history
+	local ahead = slot * 0.1 * samplesPerSecond(history)
+	local totals = { speed = 0, drift = 0, pattern = 0, fall = 0, level = 0, patternUp = 0 }
+	local function tally(name, miss, allowed)
+		-- Nearly a hit or nothing; the small share of the distance only breaks ties.
+		totals[name] += (miss <= allowed and 1 or 0) - math.min(miss, 20) * 0.004
+	end
+	local count, patterns = 0, 0
+	local floor, sum = math.huge, 0
+	for _, entry in ipairs(history) do
+		floor = math.min(floor, entry.position.Y)
+		sum += entry.position.Y
+	end
+	sample.level = #history > 0 and sum / #history or nil
+
+	-- Recent moments first; a stride keeps it cheap.
+	for index = math.floor(#history - ahead), 2, -4 do
+		local from, to = history[index], positionAt(history, index + ahead)
+		local drift = driftAt(history, index)
+		if drift then
+			local span = slot * 0.1
+			local moved = to - from.position
+			local flat, up = flatten(moved), moved.Y
+			count += 1
+			tally("speed", (flatten(from.velocity) * span - flat).Magnitude, SIDE)
+			tally("drift", (drift * span - flat).Magnitude, SIDE)
+
+			local fall = 0
+			if math.abs(from.velocity.Y) > 2 then
+				fall = math.max(from.velocity.Y * span - 0.5 * workspace.Gravity * span * span, floor - from.position.Y)
+			end
+			tally("fall", math.abs(fall - up), UP)
+			tally("level", math.abs(sample.level - from.position.Y - up), UP)
+
+			local like = similarMoment(history, index, ahead)
+			if like then
+				local then_ = positionAt(history, like + ahead) - history[like].position
+				patterns += 1
+				tally("pattern", (flatten(then_) - flat).Magnitude, SIDE)
+				tally("patternUp", math.abs(then_.Y - up), UP)
+			end
+		end
+	end
+
+	local result = { side = "speed", up = "fall", chance = 1 }
+	if count >= 3 then
+		local function average(name)
+			if name == "pattern" or name == "patternUp" then
+				return patterns >= 3 and totals[name] / patterns or -math.huge
+			end
+			return totals[name] / count
+		end
+		local function pick(names)
+			local best = names[1]
+			for _, name in ipairs(names) do
+				-- Simple movement wins unless another way is clearly better.
+				if average(name) > average(best) + 0.12 then
+					best = name
+				end
+			end
+			return best, average(best)
+		end
+		local side, up
+		result.side, side = pick({ "speed", "drift", "pattern" })
+		result.up, up = pick({ "fall", "level", "patternUp" })
+		result.chance = math.clamp(side, 0, 1) * math.clamp(up, 0, 1)
+	end
+	sample.scores[slot] = result
+	return result
+end
+
+---Chance (0-1) that a throw arriving in `time` seconds hits this player.
+---1 while there is not enough history to tell.
+function Motion.chance(target, time)
+	local sample = Motion.samples[target.root]
+	return sample and time > 0.03 and score(sample, time).chance or 1
+end
+
 ---Function (seconds) -> how far the target will have moved by then.
 function Motion.predictor(target)
 	local root, humanoid = target.root, target.humanoid
@@ -2313,7 +2484,8 @@ function Motion.predictor(target)
 	end
 
 	local velocity = Motion.velocity(root)
-	local flat = Vector3.new(velocity.X, 0, velocity.Z)
+	local flat = flatten(velocity)
+	local drift = sample and driftAt(sample.history, #sample.history) or nil
 	local start = root.Position
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
@@ -2329,42 +2501,162 @@ function Motion.predictor(target)
 		end
 	end
 
-	local airborne = false
+	-- Other players' humanoid states are not reliable on your screen, so look at the floor too.
+	local airborne, lowest = false, -math.huge
 	if humanoid then
 		local ok, state = pcall(function()
 			return humanoid:GetState()
 		end)
 		airborne = ok and (state == Enum.HumanoidStateType.Jumping or state == Enum.HumanoidStateType.Freefall)
+
+		if airborne or math.abs(velocity.Y) > 2 then
+			local floor = workspace:Raycast(start, Vector3.new(0, -200, 0), params)
+			if floor then
+				local standing = (tonumber(humanoid.HipHeight) or 2) + root.Size.Y / 2
+				if target.character:FindFirstChild("Torso") then
+					standing += 2 -- R6 legs are not part of HipHeight
+				end
+				local gap = start.Y - floor.Position.Y - standing
+				lowest = math.min(0, -gap)
+				airborne = airborne or gap > 0.7 or velocity.Y > 25
+			end
+		end
 	end
 
-	local lowest = -math.huge
-	if airborne then
-		local floor = workspace:Raycast(start, Vector3.new(0, -200, 0), params)
-		if floor then
-			local standing = (tonumber(humanoid.HipHeight) or 2) + root.Size.Y / 2
-			if target.character:FindFirstChild("Torso") then
-				standing += 2 -- R6 legs are not part of HipHeight
-			end
-			lowest = math.min(0, floor.Position.Y + standing - start.Y)
+	local likes = {} -- the similar past moment is looked up once per tenth of a second of flight
+	local function repeated(time)
+		local history = sample.history
+		local rate = samplesPerSecond(history)
+		local slot = math.ceil(time / 0.1)
+		if likes[slot] == nil then
+			likes[slot] = similarMoment(history, #history, slot * 0.1 * rate + 1) or false
 		end
+		local like = likes[slot]
+		if not like then
+			return nil
+		end
+		like += (now - history[#history].time) * rate
+		return positionAt(history, like + time * rate) - positionAt(history, like)
 	end
 
 	local function predict(time)
+		local how = sample and time > 0.03 and score(sample, time) or nil
+		local pattern = how and (how.side == "pattern" or how.up == "patternUp") and repeated(time) or nil
+
 		local move = flat * time
+		if how and how.side == "pattern" and pattern then
+			move = flatten(pattern)
+		elseif how and how.side == "drift" and drift then
+			move = drift * time
+		end
 		if move.Magnitude > maxTravel then
 			move = move.Unit * maxTravel
 		end
-		if airborne then
-			local height = velocity.Y * time - 0.5 * workspace.Gravity * time * time
-			move += Vector3.new(0, math.max(height, lowest), 0)
+
+		local up = 0
+		if how and how.up == "patternUp" and pattern then
+			up = pattern.Y
+		elseif how and how.up == "level" and sample.level then
+			up = sample.level - start.Y
+		elseif airborne then
+			up = math.max(velocity.Y * time - 0.5 * workspace.Gravity * time * time, lowest)
+		elseif math.abs(velocity.Y) > 1 then
+			up = velocity.Y * math.min(time, 0.5) -- stairs and ramps
 		end
-		return move
+		return move + Vector3.new(0, up, 0)
 	end
 
 	if sample then
 		sample.predictor, sample.predictorTime = predict, now
 	end
 	return predict
+end
+
+---------------------------------------------------------------- Smallest visible point
+-- A part's aim point is its centre, or the uncovered spot found by Visible.find.
+local Visible = {}
+AngelHub.visible = Visible
+
+local spots = setmetatable({}, { __mode = "k" }) -- part -> spot in the part's own space
+local remembered = setmetatable({}, { __mode = "k" }) -- character -> { part, spot, cursor }
+
+local GRID = {}
+for _, spot in ipairs({
+	{ 0, 0.45, 0 }, { 0.45, 0, 0 }, { -0.45, 0, 0 }, { 0, -0.45, 0 }, { 0, 0, 0.45 }, { 0, 0, -0.45 },
+	{ 0.42, 0.42, 0.42 }, { -0.42, 0.42, 0.42 }, { 0.42, 0.42, -0.42 }, { -0.42, 0.42, -0.42 },
+	{ 0.42, -0.42, 0.42 }, { -0.42, -0.42, 0.42 }, { 0.42, -0.42, -0.42 }, { -0.42, -0.42, -0.42 },
+}) do
+	table.insert(GRID, Vector3.new(spot[1], spot[2], spot[3]))
+end
+
+---Where to aim at this part right now.
+function Visible.point(part)
+	local spot = spots[part]
+	return spot and part.CFrame:PointToWorldSpace(spot) or part.Position
+end
+
+---Aim at the centre of this part again, or at a spot given by Visible.spot.
+function Visible.reset(part, spot)
+	spots[part] = spot
+end
+
+function Visible.spot(part)
+	return spots[part]
+end
+
+---First part of `parts` the weapon can reach: centres first, then their edges and corners, so a
+---single uncovered corner is enough. `test(part)` must check Visible.point(part) from `from`.
+function Visible.find(character, parts, from, test)
+	for _, part in ipairs(parts) do
+		spots[part] = nil
+		if test(part) then
+			return part
+		end
+	end
+	if #parts == 0 then
+		return nil
+	end
+
+	local memory = remembered[character]
+	if not memory then
+		memory = { cursor = 0 }
+		remembered[character] = memory
+	end
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	local function try(part, spot)
+		pointsLeft -= 1
+		spots[part] = spot
+		if test(part) then
+			-- Rounded parts do not fill their box: the spot has to be on the body itself.
+			params.FilterDescendantsInstances = { part }
+			local point = Visible.point(part)
+			if workspace:Raycast(from, (point - from) * 1.05 + (point - from).Unit, params) then
+				memory.part, memory.spot = part, spot
+				return true
+			end
+		end
+		spots[part] = nil
+		return false
+	end
+
+	if memory.part and memory.part.Parent and table.find(parts, memory.part) and try(memory.part, memory.spot) then
+		return memory.part
+	end
+	memory.part = nil
+
+	-- The search goes on where it stopped last frame, so many hidden players never cost frames.
+	local total = #parts * #GRID
+	for _ = 1, math.min(PLAYER_POINTS, total, pointsLeft) do
+		local index = memory.cursor % total
+		memory.cursor = index + 1
+		local part = parts[index % #parts + 1]
+		if try(part, GRID[index // #parts + 1] * part.Size) then
+			return part
+		end
+	end
+	return nil
 end
 -- Independent Extra movement: only Fly, Speed and Gravity are connected.
 local function installMovementFeatures(screenGui)
@@ -5780,7 +6072,7 @@ end
 local function installMVSDCombat(screenGui)
 	local V = AngelHub.values
 	local Sharp = AngelHub.sharp
-	local Motion = AngelHub.motion
+	local Motion, Visible = AngelHub.motion, AngelHub.visible
 	local collection = game:GetService("CollectionService")
 	local replicated = game:GetService("ReplicatedStorage")
 	local stopped = false
@@ -5789,23 +6081,17 @@ local function installMVSDCombat(screenGui)
 	local windowActive = env.isrbxactive or env.iswindowactive
 
 	local KNIFE_SPEED = 78 -- studs/s, from the knife's flight code
+	local GUN_COOLDOWN = 2.5
+	local MIN_CHANCE = 0.35 -- Auto Throw waits while it is less likely than this to hit
 	local THROW_KEY = 0x45 -- E
 
 	local function number(name, fallback)
 		return tonumber(V[name]) or fallback
 	end
 
-	---A millisecond slider as seconds.
-	local function seconds(name, fallback)
-		return number(name, fallback) / 1000
-	end
-
-	---Radius in pixels of an FOV slider; unlimited while "FOV Range" is off.
-	local function fovRadius(name, fallback)
-		if V["FOV Range"] == false then
-			return math.huge
-		end
-		return number(name, fallback)
+	---FOV radius in pixels; unlimited while "FOV Range" is off.
+	local function fovRadius()
+		return V["FOV Range"] and number("FOV Size", 800) or math.huge
 	end
 
 	---------------------------------------------------------------- Helpers
@@ -5897,32 +6183,47 @@ local function installMVSDCombat(screenGui)
 		return maps ~= nil and part:IsDescendantOf(maps)
 	end
 
+	---The game looks for the invisible parts to skip inside models, tools and parts, but never inside
+	---folders: an invisible wall kept in a folder does stop the knife.
 	local function knifePasses(part)
-		if part.CanCollide == false and part.Transparency == 1 then
-			return true
-		end
-		if part.Name == "KnifeThru" or part.Name == "Trigger" then
+		if part.Name == "KnifeThru" or part.Name == "Trigger" or part.Name == "ThrowingServerKnife" or part.Name == "ThrowingKnife" then
 			return true
 		end
 		local rendered = workspace:FindFirstChild("RenderedObjects")
 		if rendered and part:IsDescendantOf(rendered) then
 			return true
 		end
-		return part:FindFirstAncestorOfClass("Accessory") ~= nil
+		if part.CanCollide ~= false or part.Transparency ~= 1 then
+			return false
+		end
+		local parent = part.Parent
+		while parent and parent ~= workspace do
+			if not (parent:IsA("Model") or parent:IsA("Tool") or parent:IsA("Accoutrement") or parent:IsA("BasePart")) then
+				return false
+			end
+			parent = parent.Parent
+		end
+		return true
 	end
 
-	---True when a ray from `origin` reaches `character` going at `position`.
-	local function reaches(origin, position, character, passes)
+	---True when a ray from `origin` reaches `character` going at `position`. With `touch` it has to
+	---land on them (a bullet); without it an empty path is enough (a knife aimed ahead of them).
+	local function reaches(origin, position, character, passes, touch)
 		local params = RaycastParams.new()
 		params.FilterType = Enum.RaycastFilterType.Exclude
 		params.IgnoreWater = true
 		local ignore = ignoredCharacters()
 		local direction = position - origin
+		if touch and direction.Magnitude > 0.01 then
+			direction += direction.Unit * 3
+		end
 
 		for _ = 1, 16 do
 			params.FilterDescendantsInstances = ignore
 			local result = workspace:Raycast(origin, direction, params)
-			if not result or result.Instance:IsDescendantOf(character) then
+			if not result then
+				return not touch
+			elseif result.Instance:IsDescendantOf(character) then
 				return true
 			end
 			if not passes(result.Instance) then
@@ -5943,35 +6244,42 @@ local function installMVSDCombat(screenGui)
 	local LIMBS = {
 		"LeftUpperArm", "RightUpperArm", "Left Arm", "Right Arm",
 		"LeftUpperLeg", "RightUpperLeg", "Left Leg", "Right Leg",
-		"LeftLowerLeg", "RightLowerLeg", "LeftFoot", "RightFoot",
+		"LeftLowerArm", "RightLowerArm", "LeftLowerLeg", "RightLowerLeg",
+		"LeftHand", "RightHand", "LeftFoot", "RightFoot",
 	}
 
-	---Body part to aim at. "Head"/"Torso" try that part first; "Closest" picks the part nearest
-	---to the aim point. `clear(part)` is the wall check, nil to skip it.
-	local function pickPart(camera, origin, character, mode, clear)
-		local best, bestDistance = nil, math.huge
+	---Body part to aim at: the chosen one, else any part with a corner showing (see Visible.find).
+	local function pickPart(camera, origin, character, mode, from, clear)
+		local parts, distances = {}, {}
 		for _, list in ipairs({ PART_ORDER[mode] or BODY, LIMBS }) do
 			for _, name in ipairs(list) do
 				local part = character:FindFirstChild(name)
-				if part and part:IsA("BasePart") and part.Transparency < 1 and (not clear or clear(part)) then
-					if mode ~= "Closest" then
-						return part
-					end
-					local point = camera:WorldToViewportPoint(part.Position)
-					local distance = (Vector2.new(point.X, point.Y) - origin).Magnitude
-					if distance < bestDistance then
-						best, bestDistance = part, distance
+				if part and part:IsA("BasePart") and part.Transparency < 1 then
+					table.insert(parts, part)
+					if mode == "Closest" then
+						local point = camera:WorldToViewportPoint(part.Position)
+						distances[part] = (Vector2.new(point.X, point.Y) - origin).Magnitude
 					end
 				end
 			end
 		end
-		return best
+		if mode == "Closest" then
+			table.sort(parts, function(a, b)
+				return distances[a] < distances[b]
+			end)
+		end
+		if clear then
+			return Visible.find(character, parts, from, clear)
+		elseif parts[1] then
+			Visible.reset(parts[1])
+		end
+		return parts[1]
 	end
 
 	---Best enemy by Target Priority inside `radius` px: { part, point, target } or nil.
 	---With an unlimited radius and `anywhere`, enemies outside the screen count too.
 	---`clear(part, target)` is the wall check, nil to skip it.
-	local function findTarget(camera, origin, radius, mode, clear, anywhere)
+	local function findTarget(camera, origin, radius, mode, from, clear, anywhere)
 		local priority = V["Target Priority"] or "Crosshair"
 		local cameraFrame = camera.CFrame
 		local scored = {}
@@ -6004,11 +6312,11 @@ local function installMVSDCombat(screenGui)
 
 		for _, entry in ipairs(scored) do
 			local target = entry.target
-			local part = pickPart(camera, origin, target.character, mode, clear and function(candidate)
+			local part = pickPart(camera, origin, target.character, mode, from, clear and function(candidate)
 				return clear(candidate, target)
 			end)
 			if part then
-				local point = camera:WorldToViewportPoint(part.Position)
+				local point = camera:WorldToViewportPoint(Visible.point(part))
 				return { part = part, point = Vector2.new(point.X, point.Y), target = target }
 			end
 		end
@@ -6023,41 +6331,86 @@ local function installMVSDCombat(screenGui)
 		return (input.KeyCode ~= Enum.KeyCode.Unknown and input.KeyCode.Name == name) or input.UserInputType.Name == name
 	end
 
-	---------------------------------------------------------------- Aimbot
-	local remainderX, remainderY = 0, 0
-	local aimToggled = false
-
-	local function aimActive()
-		if not V["Aimbot"] then
-			return false
-		end
-		local mode = V["Aimbot Mode"] or "Hold"
-		if mode == "Always" then
-			return true
-		elseif mode == "Toggle" then
-			return aimToggled
-		end
-		return Sharp.isBindHeld(V["Aimbot Key Value"])
+	---------------------------------------------------------------- Prediction
+	---Where the weapon in hand leaves from: the gun from your root part, the knife from its handle.
+	local function weaponOrigin(tool, kind, root)
+		local handle = kind == "Knife" and tool:FindFirstChild("Handle")
+		return handle and handle.Position or root.Position
 	end
 
+	---Where to aim at this part and the flight time. The gun is instant and your screen decides the
+	---hit, so only the knife (straight, 78 studs/s) is thrown ahead.
+	local function lead(kind, from, part, target)
+		local position = Visible.point(part)
+		local amount = number("Prediction", 100) / 100
+		if kind ~= "Knife" then
+			return position, 0
+		end
+		local predict = Motion.predictor(target)
+		local aim, time = position, (position - from).Magnitude / KNIFE_SPEED
+		for _ = 1, 10 do
+			aim = position + predict(time) * amount
+			local travel = math.min((aim - from).Magnitude / KNIFE_SPEED, 4)
+			local change = math.abs(travel - time)
+			time = travel
+			if change < 1e-3 then
+				break
+			end
+		end
+		return aim, time
+	end
+
+	---Wall check for this weapon, or nil when it is off.
+	local function wallCheck(kind, from)
+		if V["Wall Check"] == false then
+			return nil
+		end
+		return function(part, target)
+			local aim = lead(kind, from, part, target)
+			if kind ~= "Knife" then
+				return reaches(from, aim, target.character, gunPasses, true)
+			end
+			-- The game pulls the knife back when your hand is inside a wall.
+			local character = getCharacter(localPlayer)
+			local head = character and character:FindFirstChild("Head")
+			if head and not reaches(head.Position, from, target.character, knifePasses) then
+				return false
+			end
+			-- And it needs a little room at its sides.
+			local side = (aim - from):Cross(Vector3.new(0, 1, 0))
+			side = side.Magnitude > 0.01 and side.Unit * 0.3 or Vector3.new(0.3, 0, 0)
+			return reaches(from, aim, target.character, knifePasses)
+				and reaches(from + side, aim + side, target.character, knifePasses)
+				and reaches(from - side, aim - side, target.character, knifePasses)
+		end
+	end
+
+	---------------------------------------------------------------- Aimbot
+	local remainderX, remainderY = 0, 0
+
 	local function aimStep(camera, origin, dt)
-		if not canInput() or not aimActive() then
+		if not V["Aimbot"] or not canInput() or not Sharp.isBindHeld(V["Aimbot Key Value"]) then
+			return
+		end
+		local tool, kind = equipped()
+		local _, _, root = myParts()
+		if not root then
 			return
 		end
 
-		local clear = V["Aimbot Wall Check"] ~= false and function(part, target)
-			return reaches(camera.CFrame.Position, part.Position, target.character, gunPasses)
-		end or nil
-		local best = findTarget(camera, origin, fovRadius("Aimbot FOV", 120), V["Aimbot Part"], clear)
+		local from = kind and weaponOrigin(tool, kind, root) or root.Position
+		local best = findTarget(camera, origin, fovRadius(), V["Aimbot Part"], from, wallCheck(kind, from))
 		if not best then
 			return
 		end
 
-		local smooth = number("Aimbot Smoothness", 5)
+		local world = lead(kind, from, best.part, best.target)
+		local smooth = number("Aimbot Smoothness", 1)
 		local alpha = smooth <= 1 and 1 or 1 - (1 - 1 / smooth) ^ (dt * 60)
 
 		if moveMouse then
-			local delta = (best.point - origin) * alpha
+			local point = camera:WorldToViewportPoint(world)
+			local delta = (Vector2.new(point.X, point.Y) - origin) * alpha
 			local x, y = delta.X + remainderX, delta.Y + remainderY
 			local moveX = x >= 0 and math.floor(x) or math.ceil(x)
 			local moveY = y >= 0 and math.floor(y) or math.ceil(y)
@@ -6067,12 +6420,13 @@ local function installMVSDCombat(screenGui)
 			end
 		else
 			local cframe = camera.CFrame
-			camera.CFrame = cframe:Lerp(CFrame.lookAt(cframe.Position, best.part.Position), alpha)
+			camera.CFrame = cframe:Lerp(CFrame.lookAt(cframe.Position, world), alpha)
 		end
 	end
 
 	---------------------------------------------------------------- Silent Aim
-	local silentPart, silentPosition, silentKind = nil, nil, nil
+	local silentPart, silentPosition, silentKind, silentTime = nil, nil, nil, 0
+	local thrown = nil -- { part, target, expires }: the knife we just asked for, until it leaves the hand
 	local rollHit, rollAt = true, -math.huge
 	local mouse = localPlayer:GetMouse()
 
@@ -6202,23 +6556,16 @@ local function installMVSDCombat(screenGui)
 		return CFrame.new(silentPosition)
 	end
 
-	---FOV, aim part and wall check for the weapon in hand, or nil when its silent aim is off.
-	local function silentSettings(kind)
-		if kind == "Gun" and V["Silent Aim"] then
-			return fovRadius("Silent Aim FOV", 150), V["Silent Aim Part"], V["Silent Wall Check"] ~= false
-		elseif kind == "Knife" and V["Knife Silent Aim"] then
-			return fovRadius("Knife FOV", 200), V["Knife Aim Part"], V["Knife Wall Check"] ~= false
-		end
-		return nil
+	local function silentEnabled(kind)
+		return (kind == "Gun" and V["Silent Aim"]) or (kind == "Knife" and V["Knife Silent Aim"]) or false
 	end
 
 	local warnedUnsupported = false
 
 	local function silentStep(camera, origin)
-		local _, kind = equipped()
-		local radius, mode, wallCheck = silentSettings(kind)
+		local tool, kind = equipped()
 		local character, _, root = myParts()
-		if not radius or not character then
+		if not character or not silentEnabled(kind) then
 			silentPart, silentPosition = nil, nil
 			return nil
 		end
@@ -6240,45 +6587,22 @@ local function installMVSDCombat(screenGui)
 			return nil
 		end
 
-		-- The knife leaves from the tool's handle, in a straight line, at a constant speed.
-		local tool = equipped()
-		local handle = tool and tool:FindFirstChild("Handle")
-		local from = kind == "Knife" and (handle or root).Position or root.Position
-
-		---Where to aim at this part: the knife takes time to arrive, so where it will be by then.
-		local function lead(part, target)
-			local position = part.Position
-			local amount = number("Knife Prediction", 100) / 100
-			if kind ~= "Knife" or amount <= 0 then
-				return position
-			end
-			local predict = Motion.predictor(target)
-			local aim, time = position, 0
-			for _ = 1, 8 do
-				local travel = math.min((aim - from).Magnitude / KNIFE_SPEED, 3)
-				if math.abs(travel - time) < 1e-3 then
-					break
-				end
-				time = travel
-				aim = position + predict(time) * amount
-			end
-			return aim
+		local from = weaponOrigin(tool, kind, root)
+		local mode = V[kind == "Gun" and "Silent Aim Part" or "Knife Aim Part"]
+		local best = findTarget(camera, origin, fovRadius(), mode, from, wallCheck(kind, from), true)
+		if not best and kind == "Knife" and thrown and os.clock() < thrown.expires and thrown.part.Parent then
+			-- They took cover during the windup: the knife leaves anyway, so still send it at them.
+			silentPosition, silentTime = lead(kind, from, thrown.part, thrown.target)
+			silentPart, silentKind = thrown.part, kind
+			return nil
 		end
-
-		local clear = nil
-		if wallCheck then
-			clear = function(part, target)
-				return reaches(from, lead(part, target), target.character, kind == "Gun" and gunPasses or knifePasses)
-			end
-		end
-
-		local best = findTarget(camera, origin, radius, mode, clear, true)
 		if not best then
 			silentPart, silentPosition = nil, nil
 			return nil
 		end
 
-		silentPart, silentPosition, silentKind = best.part, lead(best.part, best.target), kind
+		silentPosition, silentTime = lead(kind, from, best.part, best.target)
+		silentPart, silentKind = best.part, kind
 		return best
 	end
 
@@ -6297,44 +6621,23 @@ local function installMVSDCombat(screenGui)
 	end
 
 	---------------------------------------------------------------- Offthread fire
-	-- Full offthread by default: Tool:Activate / the E-throw are deferred to our
-	-- own thread and never run inline inside the aim loop or the game's input
-	-- callbacks (task.spawn would resume synchronously in this call stack).
-	-- "Offthread Fire" off = legacy direct activation. The silent-aim snapshot
-	-- is captured at request time and restored inside that deferred thread
-	-- right before firing, so the game's own Activated handler still answers
-	-- mouse.Hit / Raycast against the target chosen this frame. Note: deferred
-	-- threads are Luau threads on the executor's own scheduler, not OS
-	-- threads; the point is the work never shares the game's call stack.
+	-- Tool:Activate / the E-throw run deferred on our own thread, never inline
+	-- inside the aim loop or the game's input callbacks (a direct call -- or
+	-- task.spawn, which resumes synchronously in this call stack -- would
+	-- share the game's stack). The silent-aim snapshot is captured at request
+	-- time and restored inside the deferred thread right before firing, so
+	-- the game's own Activated handler still answers mouse.Hit / Raycast
+	-- against the target chosen this frame. Note: deferred threads are Luau
+	-- threads on the executor's scheduler, not OS threads; the point is that
+	-- the firing never shares the game's call stack.
 	local fireBusy = false
-
-	local function offthreadEnabled()
-		return V["Offthread Fire"] ~= false
-	end
-
-	local function activateNow(tool)
-		local ok, err = pcall(function()
-			tool:Activate()
-		end)
-		if not ok then
-			warn("[ZenithHub] MvSD activate: " .. tostring(err))
-		end
-		return ok
-	end
 
 	---Fires the tool's Activated, exactly as a click would, wherever the cursor is.
 	local function activate(tool)
-		if not tool then
+		if not tool or fireBusy then
 			return
 		end
-		if not offthreadEnabled() then
-			activateNow(tool)
-			return
-		end
-		if fireBusy then
-			return
-		end
-		local snapPart, snapPosition, snapKind = silentPart, silentPosition, silentKind
+		local snapPart, snapPosition, snapKind, snapTime = silentPart, silentPosition, silentKind, silentTime
 		fireBusy = true
 		task.defer(function()
 			local ok, err = pcall(function()
@@ -6342,7 +6645,7 @@ local function installMVSDCombat(screenGui)
 					return
 				end
 				if snapPosition ~= nil and snapPart ~= nil then
-					silentPart, silentPosition, silentKind = snapPart, snapPosition, snapKind
+					silentPart, silentPosition, silentKind, silentTime = snapPart, snapPosition, snapKind, snapTime
 				end
 				tool:Activate()
 			end)
@@ -6353,31 +6656,12 @@ local function installMVSDCombat(screenGui)
 		end)
 	end
 
-	local function pressThrowNow()
-		if env.keypress and env.keyrelease then
-			pcall(env.keypress, THROW_KEY)
-			task.delay(0.05, function()
-				pcall(env.keyrelease, THROW_KEY)
-			end)
-			return
-		end
-		pcall(function()
-			local input = game:GetService("VirtualInputManager")
-			input:SendKeyEvent(true, Enum.KeyCode.E, false, game)
-			input:SendKeyEvent(false, Enum.KeyCode.E, false, game)
-		end)
-	end
-
 	---The game only throws from its own E key handler, so press E.
 	local function pressThrow()
-		if not offthreadEnabled() then
-			pressThrowNow()
-			return
-		end
 		if fireBusy then
 			return
 		end
-		local snapPart, snapPosition, snapKind = silentPart, silentPosition, silentKind
+		local snapPart, snapPosition, snapKind, snapTime = silentPart, silentPosition, silentKind, silentTime
 		fireBusy = true
 		task.defer(function()
 			local ok, err = pcall(function()
@@ -6385,7 +6669,7 @@ local function installMVSDCombat(screenGui)
 					return
 				end
 				if snapPosition ~= nil and snapPart ~= nil then
-					silentPart, silentPosition, silentKind = snapPart, snapPosition, snapKind
+					silentPart, silentPosition, silentKind, silentTime = snapPart, snapPosition, snapKind, snapTime
 				end
 				if env.keypress and env.keyrelease then
 					pcall(env.keypress, THROW_KEY)
@@ -6404,59 +6688,30 @@ local function installMVSDCombat(screenGui)
 		end)
 	end
 
-	local function myThrownKnives()
-		local list = {}
-		for _, part in ipairs(collection:GetTagged("ThrowingKnife")) do
-			local creator = part:FindFirstChild("Creator")
-			if creator and creator.Value == localPlayer then
-				list[part] = true
-			end
-		end
-		return list
-	end
-
-	---------------------------------------------------------------- Macros
+	---------------------------------------------------------------- Quick Shot
 	local macroBusy = false
 	local shots, lastShotAt = 0, -math.huge
 
-	local function holster(tool, character, humanoid)
-		if not stopped and tool.Parent == character and humanoid.Health > 0 then
-			humanoid:UnequipTools()
-		end
-	end
-
 	-- The gun announces every real shot on this event (it draws your own beam with it).
-	local function onGunShot(handle)
-		local tool, kind = equipped()
-		if kind ~= "Gun" or typeof(handle) ~= "Instance" or handle.Parent ~= tool then
-			return
-		end
-		shots += 1
-		lastShotAt = os.clock()
-
-		local character, humanoid = myParts()
-		if V["Hide After Shot"] and not macroBusy and character then
-			task.delay(seconds("Hide Delay", 50), function()
-				if V["Hide After Shot"] then
-					holster(tool, character, humanoid)
+	do
+		local events = replicated:FindFirstChild("BindableEvents")
+		local beam = events and events:FindFirstChild("LocalBeam")
+		if beam then
+			connectInput(beam.Event, function(handle)
+				local tool, kind = equipped()
+				if kind == "Gun" and typeof(handle) == "Instance" and handle.Parent == tool then
+					shots += 1
+					lastShotAt = os.clock()
 				end
 			end)
 		end
 	end
 
-	do
-		local events = replicated:FindFirstChild("BindableEvents")
-		local beam = events and events:FindFirstChild("LocalBeam")
-		if beam then
-			connectInput(beam.Event, onGunShot)
-		end
-	end
-
-	---Equip, use once and put the weapon away again.
-	local function runMacro(kind)
+	---Take out the gun, shoot once and put it away again.
+	local function quickShot()
 		local character, humanoid = myParts()
-		local tool = character and findWeapon(kind)
-		if macroBusy or not tool or not canInput() then
+		local tool = character and findWeapon("Gun")
+		if macroBusy or not tool or not canInput() or os.clock() - lastShotAt < GUN_COOLDOWN then
 			return
 		end
 
@@ -6465,7 +6720,7 @@ local function installMVSDCombat(screenGui)
 			local ok, err = pcall(function()
 				if tool.Parent ~= character then
 					humanoid:EquipTool(tool)
-					task.wait(math.max(seconds("Equip Delay", 80), 0.03))
+					task.wait(0.05)
 				end
 				if stopped or tool.Parent ~= character or humanoid.Health <= 0 then
 					return
@@ -6474,35 +6729,19 @@ local function installMVSDCombat(screenGui)
 				local camera = workspace.CurrentCamera
 				refreshTargets()
 				silentStep(camera, Sharp.aimOrigin(camera))
-
-				if kind == "Gun" then
-					local before, started = shots, os.clock()
-					activate(tool)
-					while shots == before and os.clock() - started < 0.3 and not stopped do
-						task.wait()
-					end
-				elseif V["Knife Macro Mode"] == "Stab" then
-					activate(tool)
-				else
-					local known, started = myThrownKnives(), os.clock()
-					pressThrow()
-					local thrown = false
-					while not thrown and os.clock() - started < 1 and not stopped do
-						task.wait()
-						for part in pairs(myThrownKnives()) do
-							if not known[part] then
-								thrown = true
-							end
-						end
-					end
+				local before, started = shots, os.clock()
+				activate(tool)
+				while shots == before and os.clock() - started < 0.3 and not stopped do
+					task.wait()
 				end
-
-				task.wait(seconds("Hide Delay", 50))
-				holster(tool, character, humanoid)
+				task.wait(0.05)
+				if not stopped and tool.Parent == character and humanoid.Health > 0 then
+					humanoid:UnequipTools()
+				end
 			end)
 			macroBusy = false
 			if not ok then
-				warn("[ZenithHub] MvSD macro: " .. tostring(err))
+				warn("[ZenithHub] MvSD quick shot: " .. tostring(err))
 			end
 		end)
 	end
@@ -6511,15 +6750,8 @@ local function installMVSDCombat(screenGui)
 		if stopped or AngelHub.listening or (processed and input.UserInputType == Enum.UserInputType.Keyboard) then
 			return
 		end
-
-		if V["Aimbot Mode"] == "Toggle" and bindMatches(input, V["Aimbot Key Value"]) then
-			aimToggled = not aimToggled
-		end
-		if V["Gun Macro"] and bindMatches(input, V["Gun Macro Key Value"]) then
-			runMacro("Gun")
-		end
-		if V["Knife Macro"] and bindMatches(input, V["Knife Macro Key Value"]) then
-			runMacro("Knife")
+		if V["Quick Shot"] and bindMatches(input, V["Quick Shot Key Value"]) then
+			quickShot()
 		end
 	end)
 
@@ -6537,7 +6769,7 @@ local function installMVSDCombat(screenGui)
 		local data = seen[character] or { since = now }
 		data.last = now
 		seen[character] = data
-		return now - data.since >= seconds("Reaction Time", 80)
+		return now - data.since >= number("Reaction Time", 0) / 1000
 	end
 
 	---Enemy directly under the aim point.
@@ -6558,7 +6790,7 @@ local function installMVSDCombat(screenGui)
 				if result.Instance:IsDescendantOf(target.character) then
 					-- The shot leaves from your body, not from the camera: it must get there too.
 					local _, _, root = myParts()
-					return root and reaches(root.Position, result.Position, target.character, gunPasses) and target or nil
+					return root and reaches(root.Position, result.Position, target.character, gunPasses, true) and target or nil
 				end
 			end
 			if not gunPasses(result.Instance) then
@@ -6579,12 +6811,16 @@ local function installMVSDCombat(screenGui)
 		end
 
 		local target
-		if silentSettings(kind) and AngelHub.silentAimSupported then
+		if silentEnabled(kind) and AngelHub.silentAimSupported then
 			target = silentBest and silentBest.target
-		else
+			-- A throw costs the whole cooldown: wait while they zigzag too much for it to arrive.
+			if target and kind == "Knife" and Motion.chance(target, silentTime) < MIN_CHANCE then
+				target = nil
+			end
+		elseif kind == "Gun" then
 			target = crosshairEnemy(camera, origin)
 		end
-		if target and kind == "Knife" and (target.root.Position - root.Position).Magnitude > number("Auto Throw Range", 60) then
+		if target and kind == "Knife" and (target.root.Position - root.Position).Magnitude > number("Auto Throw Range", 80) then
 			target = nil
 		end
 
@@ -6593,14 +6829,16 @@ local function installMVSDCombat(screenGui)
 			return
 		end
 
-		-- The weapons ignore input while they cool down, so retrying often is enough.
 		if kind == "Gun" then
-			if now >= nextShot and now - lastShotAt >= 2.5 then
+			if now >= nextShot and now - lastShotAt >= GUN_COOLDOWN then
 				nextShot = now + 0.05
 				activate(tool)
 			end
 		elseif now >= nextThrow then
-			nextThrow = now + 0.15
+			nextThrow = now + 0.15 -- the knife ignores the key while it cools down
+			if silentBest then
+				thrown = { part = silentBest.part, target = silentBest.target, expires = now + 0.3 }
+			end
 			pressThrow()
 		end
 	end
@@ -6609,7 +6847,7 @@ local function installMVSDCombat(screenGui)
 	local nextStab = 0
 
 	local function knifeAuraStep()
-		if not V["Knife Aura"] or macroBusy or not canInput() then
+		if not V["Auto Stab"] or macroBusy or not canInput() then
 			return
 		end
 
@@ -6619,7 +6857,7 @@ local function installMVSDCombat(screenGui)
 			return
 		end
 
-		local range = number("Aura Range", 9)
+		local range = number("Stab Range", 9)
 		for _, target in ipairs(Sharp.targets()) do
 			if isEnemy(target) and (target.root.Position - root.Position).Magnitude <= range then
 				nextStab = os.clock() + 0.25 -- the knife itself allows one slash a second
@@ -6757,13 +6995,9 @@ local function installMVSDCombat(screenGui)
 
 	local function ringStep(origin)
 		local _, kind = equipped()
-		local radius = silentSettings(kind) or (V["Aimbot"] and fovRadius("Aimbot FOV", 120)) or nil
-		ring.Visible = V["FOV Circle"] == true and radius ~= nil and radius ~= math.huge
+		local radius = fovRadius()
+		ring.Visible = V["FOV Circle"] == true and kind ~= nil and radius ~= math.huge
 		if ring.Visible then
-			local stroke = ring:FindFirstChildOfClass("UIStroke")
-			if stroke and typeof(V["FOV Colour"]) == "Color3" then
-				stroke.Color = V["FOV Colour"]
-			end
 			ring.Position = UDim2.fromOffset(origin.X, origin.Y)
 			ring.Size = UDim2.fromOffset(radius * 2, radius * 2)
 		end
@@ -7365,73 +7599,49 @@ local function buildMenu(searchBox)
 		AngelHub.defaults[name] = value
 	end
 
-	-- Main tab: MvSD. Gun on the left, knife on the right.
+	-- Main tab: MvSD. Gun on the left, knife on the right. Defaults are the strongest settings.
 	local mainLeft = createColumn(AngelHub.pages.Main, "left")
 	local mainRight = createColumn(AngelHub.pages.Main, "right")
 	AngelHub.mainLeft, AngelHub.mainRight = mainLeft, mainRight
 
-	addSection(mainLeft, "Silent Aim")
+	addSection(mainLeft, "Gun")
 	addModule(mainLeft, "Silent Aim", nil, true)
 	addCycle(mainLeft, "Silent Aim Part", { "Head", "Torso", "Closest" })
-	addSlider(mainLeft, "Silent Aim FOV", 10, 800, 150, 0)
-	addSlider(mainLeft, "Hit Chance", 1, 100, 100, 0)
-	addToggle(mainLeft, "Silent Wall Check", nil, true)
+	addModule(mainLeft, "Auto Shoot", nil, false)
+	addModule(mainLeft, "Quick Shot", nil, false)
+	addKeybind(mainLeft, "Quick Shot Key", "Q")
+	addNote(mainLeft, "Quick Shot = take out the gun, shoot, hide it")
 
 	addSection(mainLeft, "Aimbot")
 	addModule(mainLeft, "Aimbot", nil, true)
-	addCycle(mainLeft, "Aimbot Mode", { "Hold", "Toggle", "Always" })
 	addKeybind(mainLeft, "Aimbot Key", "MouseButton2")
 	addCycle(mainLeft, "Aimbot Part", { "Head", "Torso", "Closest" })
-	addSlider(mainLeft, "Aimbot FOV", 10, 600, 120, 0)
-	addSlider(mainLeft, "Aimbot Smoothness", 1, 30, 5, 1)
-	addToggle(mainLeft, "Aimbot Wall Check", nil, true)
+	addSlider(mainLeft, "Aimbot Smoothness", 1, 30, 1, 1)
 
 	addSection(mainLeft, "Targeting")
 	addCycle(mainLeft, "Target Priority", { "Crosshair", "Near", "Health" })
-	addToggle(mainLeft, "FOV Range", nil, true)
-	addNote(mainLeft, "Off = no FOV limit, only Target Priority")
+	addToggle(mainLeft, "Wall Check", nil, true)
+	addSlider(mainLeft, "Hit Chance", 1, 100, 100, 0)
+	addSlider(mainLeft, "Reaction Time", 0, 500, 0, 0)
+	addToggle(mainLeft, "FOV Range", nil, false)
+	addSlider(mainLeft, "FOV Size", 10, 800, 800, 0)
 	addToggle(mainLeft, "FOV Circle", nil, true)
-	addColor(mainLeft, "FOV Colour", Color3.fromRGB(255, 255, 255))
+	addNote(mainLeft, "FOV Range off = no limit, only Target Priority")
 
-	addSection(mainLeft, "Auto Shoot")
-	addModule(mainLeft, "Auto Shoot", nil, false)
-	addSlider(mainLeft, "Reaction Time", 0, 500, 80, 0)
-	addToggle(mainLeft, "Offthread Fire", nil, true)
-	addNote(mainLeft, "Gun + knife fire from a spawned thread (off = direct)")
-
-	addSection(mainLeft, "Gun Macro")
-	addModule(mainLeft, "Gun Macro", nil, false)
-	addKeybind(mainLeft, "Gun Macro Key", "Q")
-	addToggle(mainLeft, "Hide After Shot", nil, false)
-	addSlider(mainLeft, "Equip Delay", 0, 500, 80, 0)
-	addSlider(mainLeft, "Hide Delay", 0, 1000, 50, 0)
-	addNote(mainLeft, "Delays are in milliseconds")
-
-	addSection(mainRight, "Knife Silent Aim")
+	addSection(mainRight, "Knife")
 	addModule(mainRight, "Knife Silent Aim", nil, true)
 	addCycle(mainRight, "Knife Aim Part", { "Torso", "Head", "Closest" })
-	addSlider(mainRight, "Knife FOV", 10, 800, 200, 0)
-	addSlider(mainRight, "Knife Prediction", 0, 150, 100, 0)
-	addToggle(mainRight, "Knife Wall Check", nil, true)
-
-	addSection(mainRight, "Knife Aura")
-	addModule(mainRight, "Knife Aura", nil, false)
-	addSlider(mainRight, "Aura Range", 4, 20, 9, 0)
-
-	addSection(mainRight, "Auto Throw")
+	addSlider(mainRight, "Prediction", 0, 150, 100, 0)
 	addModule(mainRight, "Auto Throw", nil, false)
-	addSlider(mainRight, "Auto Throw Range", 10, 150, 60, 0)
-
-	addSection(mainRight, "Knife Macro")
-	addModule(mainRight, "Knife Macro", nil, false)
-	addKeybind(mainRight, "Knife Macro Key", "V")
-	addCycle(mainRight, "Knife Macro Mode", { "Throw", "Stab" })
+	addSlider(mainRight, "Auto Throw Range", 10, 150, 80, 0)
+	addNote(mainRight, "Only throws when the knife can arrive")
+	addModule(mainRight, "Auto Stab", nil, false)
+	addSlider(mainRight, "Stab Range", 4, 20, 9, 0)
 
 	addSection(mainRight, "Knife Defense")
 	addModule(mainRight, "Knife Warning", nil, true)
 	addModule(mainRight, "Auto Dodge", nil, false)
 	addSlider(mainRight, "Dodge Distance", 2, 10, 5, 0)
-
 
 	-- Extra tab: movement (left), utilities (right).
 	local extraLeft = createColumn(AngelHub.pages.Extra, "left")
